@@ -6323,3 +6323,17 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 **Effects**: each cut drops the walkie's server for minutes; the watch's alerts run on the same box, so nobody hears about it.
 
 **Fix (on site)**: its own USB-C supply firmly seated, straight into the wall, then a small UPS if cuts continue. `journalctl --list-boots` and the last lines of each boot show whether it is still happening.
+
+## T1.60: Testers on TestFlight (2026-12-05)
+
+**Status**: `proposal` (blocked on Mario: Apple account, demo VM, demo OpenAI org, sign-off on one server per tester) · **Effort**: L (MVP ~6-7 days of ours once unblocked)
+
+**Validated**: a technical tester in San Francisco wants to try Huxley from their iPhone. Today nobody but Mario can: the app runs only in live-reload against the Mac (a bundled build dials `ws://localhost/ws`), the Mac has only 7-day free-team profiles (no TestFlight), the server takes one person per process, and grandpa's OpenAI org (credit, $30 enforced limit) would pay for and could be exhausted by any tester.
+
+**Plan**: [`docs/testers.md`](./testers.md): a demo VM in US-West, a small gateway (`server/demo/`) mapping each tester's invite code to their own always-on `huxley` (own personas dir, data, logs, timezone), message filter, per-tester daily cap, a separate OpenAI org; a tester build of the app (typed code, panels hidden, screen awake, every connection state said); five "try this" moments and the story; privacy page and 30-day deletion; dress rehearsal on cellular before the invite.
+
+**Critic** (fresh agent, cold brief): 20+ findings, all folded into the doc's "Critic pass" section. Biggest: on-demand processes would miss the app's 3 s hello watchdog and kill reminders (now always-on units); the runtime kill switch can't cap a tester (the gateway does); the whitelist missed `wake_word`, `delete_session` and the persona/language reconnects; skills don't read the persona's top-level timezone; no persona had both timers and books.
+
+**DoD**: the SF tester installs from TestFlight and uses it unassisted on cellular; `huxley-demo list` shows their replies, minutes, cost and errors; a revoked code is refused with a spoken reason; grandpa's server, Pi and OpenAI org untouched (no connection, no spend).
+
+**Docs**: `docs/testers.md` (new), `docs/README.md`, `CLAUDE.md` layout. ADR in `decisions.md` once Mario signs off on one server per tester.
