@@ -67,7 +67,7 @@ huxley-users feedback                             # the latest "Report a problem
 
 ## Is it secure
 
-- **Every hop is encrypted or local.** Phone to Cloudflare: TLS. Cloudflare to the Pi: the tunnel, which the Pi dials out; nothing on the Pi listens on the internet. The front to each person's Huxley: loopback. The Pi to OpenAI: TLS.
+- **Every hop is encrypted or local.** Phone to Cloudflare: TLS (plain `http://` is redirected to `https://` by the front, `308`, and every answer carries HSTS; the zone itself doesn't force https, so Mario's other sites are unchanged). Cloudflare to the Pi: the tunnel, which the Pi dials out; nothing on the Pi listens on the internet. The front to each person's Huxley: loopback. The Pi to OpenAI: TLS.
 - **Getting in takes a personal link.** Tokens are 256-bit random; the database keeps only their SHA-256 digests, so a copy of it signs nobody in. A link is spent by a POST from the front's own page; the sign-in is an `HttpOnly`, `Secure`, `SameSite=Lax` cookie the app never sees.
 - **Only the app's own page can use a sign-in.** Every POST and the socket must carry the front's `Origin` (or, from a browser that hides it, `Sec-Fetch-Site: same-origin`, which no page can set): no cross-site request forgery, no cross-site socket hijacking. `Referrer-Policy: same-origin` keeps URLs away from other sites; the front's access log is off, so links never reach a log (only an 8-character digest prefix does).
 - **Only the front can reach a person's Huxley.** Each listens on 127.0.0.1 and refuses any request without its own connect secret (`HUXLEY_CONNECT_SECRET`, [protocol](./protocol.md#connect-secret)): other processes on the Pi can reach loopback too.
@@ -132,7 +132,7 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 
 ## What's left
 
-- [ ] **Mario: the public URL.** Create the tunnel `huxley-try` with one route, `try.ma-r-s.com -> http://localhost:8790` (in the Cloudflare dashboard's Tunnels page; or run `cf auth login` on the Mac and Claude does it), put its token in `~/.config/huxley-try-tunnel/env` on the Pi as `TUNNEL_TOKEN=...`, run `~/huxley-front/scripts/pi/try-tunnel.sh`.
+- [x] **The public URL** (2026-12-05): tunnel `huxley-try` (dashboard-managed) with one route, `try.ma-r-s.com -> http://localhost:8790`, anything else 404; a proxied CNAME `try`; its token in `~/.config/huxley-try-tunnel/env` on the Pi (mode 600, written straight from the API, never displayed); the connector is the container `huxley-try-tunnel`. Made with `cf zero-trust tunnels cloudflared create/configurations update/token get` and `cf dns records create`.
 - [ ] **Mario: the OpenAI key.** Project `huxley-testers` in grandpa's org, a key for it into `~/.config/huxley-front/openai.env` on the Pi as `HUXLEY_OPENAI_API_KEY=...`, the project's monthly budget ($25), and the org limit raised by the same amount.
 - [ ] **P2 (Mario, 2 minutes on the iPhone)**: open your own link, talk (speaker or earpiece?), add to home screen and open it (still signed in? mic prompt?), lock and unlock.
 - [ ] **The Librarian's books**: a public-domain LibriVox recording (e.g. _The Adventures of Sherlock Holmes_) in `~/huxley-library` on the Pi, and `library = "~/huxley-library"` in `front.toml`. Until then the Librarian's shelf is empty.

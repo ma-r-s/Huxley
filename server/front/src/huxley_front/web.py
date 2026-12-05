@@ -56,10 +56,18 @@ _SECURITY_HEADERS = {
 async def _headers(
     request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]
 ) -> web.StreamResponse:
+    cfg = request.app[STATE].cfg
+    if cfg.secure_cookies and request.headers.get("X-Forwarded-Proto") == "http":
+        # Plain http at Cloudflare's edge (the zone doesn't force https):
+        # the sign-in would fail there (wrong origin, a Secure cookie).
+        # 308 keeps a POST a POST.
+        raise web.HTTPPermanentRedirect(f"{cfg.public_origin}{request.rel_url}")
     response = await handler(request)
     if not response.prepared:
         for key, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(key, value)
+        if cfg.secure_cookies:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return response
 
 

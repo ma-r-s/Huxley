@@ -6326,7 +6326,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.60: Other people on their phones, one Huxley each (2026-12-05)
 
-**Status**: `in_progress` (2026-12-05: built, tested, deployed to the Pi at 031525a with nobody added; live once Mario creates the tunnel and the OpenAI key) · **Effort**: L
+**Status**: `in_progress` (2026-12-05: built, tested, deployed to the Pi at 031525a with nobody added; try.ma-r-s.com up through its own tunnel; live once Mario creates the OpenAI key) · **Effort**: L
 
 **Validated**: a technical tester in San Francisco wants to try Huxley from their iPhone. Nobody but Mario could: the app ran only against the Mac in live reload, the Mac has only 7-day Apple profiles (no TestFlight), the server takes one person per process, and grandpa's OpenAI org (his credit, a $30 enforced limit) would pay for and could be exhausted by any tester.
 
@@ -6348,4 +6348,4 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 **Docs**: `docs/multi-user.md` (v3), `docs/protocol.md` (Connect secret), `docs/observability.md` (The front door), `docs/decisions.md` (2026-12-05 ADR), `docs/vision.md` (Not multi-user, clarified), `docs/README.md`, `CLAUDE.md`, `server/front/README.md`, `scripts/pi/README.md`, `docs/skills/search.md` (private hosts).
 
-**Left**: the tunnel `huxley-try` and the OpenAI project key (Mario); P2 on Mario's iPhone; the Librarian's public-domain books; rehearsal on cellular; then the invite.
+**Left**: the OpenAI project key (Mario); P2 on Mario's iPhone; the Librarian's public-domain books; rehearsal on cellular; then the invite.

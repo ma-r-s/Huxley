@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -173,3 +174,20 @@ async def test_the_app_is_served(client: TestClient) -> None:  # type: ignore[ty
     assert (await client.get("/../front.db")).status in (403, 404)
     assert (await client.get("/privacy")).status == 200
     assert await (await client.get("/api/health")).json() == {"ok": True}
+
+
+async def test_plain_http_at_the_edge_goes_to_https(
+    db: Database,
+    cfg: FrontConfig,
+) -> None:
+    secure = replace(cfg, public_origin="https://try.example")
+    app = build_app(secure, db=db, read_spend=False)
+    async with TestClient(TestServer(app)) as c:
+        plain = await c.get(
+            "/join/abc?x=1", headers={"X-Forwarded-Proto": "http"}, allow_redirects=False
+        )
+        assert plain.status == 308
+        assert plain.headers["Location"] == "https://try.example/join/abc?x=1"
+        tls = await c.get("/api/health", headers={"X-Forwarded-Proto": "https"})
+        assert tls.status == 200
+        assert tls.headers["Strict-Transport-Security"] == "max-age=31536000"
