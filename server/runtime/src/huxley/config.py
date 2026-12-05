@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     # keeps another process on a shared box, or a tailnet device, from
     # driving the walkie's console. On the Pi, scripts/pi/admin.sh sends it.
     admin_token: SecretStr | None = None
+    # Set, every request to this server (the voice socket, `/health`, all
+    # of it) must carry `X-Huxley-Connect-Secret: <secret>`, or it gets
+    # 401. For a server that only one trusted process may reach, such as
+    # a person's own Huxley behind huxley-front (docs/multi-user.md):
+    # other processes on the box can reach loopback too. Unset: no change.
+    connect_secret: SecretStr | None = None
 
     # --- Session ---
     # OpenAI ends a Realtime session at 60 minutes. After this many

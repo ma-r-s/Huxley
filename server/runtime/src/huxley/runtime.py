@@ -135,6 +135,7 @@ class Runtime:
             firmware_dir=Path.cwd() / "firmware",
             device_token=config.device_token,
             admin_token=config.admin_token,
+            connect_secret=config.connect_secret,
         )
         self.current_app: Application | None = None
         # Process facts for `/health`. Wall clock for `started_at`, the

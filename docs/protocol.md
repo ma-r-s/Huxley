@@ -42,6 +42,14 @@ and given a role:
 
 `/health` and `/admin/*` stay local-only and refuse anything relayed by a proxy, token or not; `/firmware/*` takes the token from any source ([`/firmware` and `/admin`](#http-firmware-and-admin)).
 
+### Connect secret
+
+**Status**: built 2026-12-05 ([multi-user.md](./multi-user.md), T1.60).
+
+`HUXLEY_CONNECT_SECRET` set: every request to the server (the voice socket, `/health`, `/firmware`, `/admin`, any path) must carry `X-Huxley-Connect-Secret: <secret>` (one header, compared in constant time over digests), or it gets HTTP `401` and `server.auth.refused` with `reason=connect_secret` and `presented` (whether the header came at all; never its value). The check runs before everything above, roles included. Unset (the default, and production's walkie server): nothing changes.
+
+It's for a server that exactly one trusted process may reach: each person's own Huxley behind `huxley-front` listens on loopback, and other processes on the same box (containers on the host network) can reach loopback too.
+
 ## HTTP: `/health`
 
 `GET /health` on the voice port is answered as plain HTTP, never upgraded: `200`, `Content-Type: application/json`, `Cache-Control: no-store`. It is read-only and never touches the voice socket: the WebSocket at `/` works as before, and a health request never evicts the connected client (a second WebSocket client would). For the deploy script (after a restart: `ok` and `commit`) and `huxley-watch` ([remote-operation.md](./remote-operation.md) W1, W6), which must not open the voice socket.

@@ -201,6 +201,8 @@ def iso_utc(ms: int) -> str:
 # the tunnel's ingress rules say. 100.64.0.0/10 is also carrier-grade NAT
 # space, but those addresses never reach this socket directly.
 HEALTH_PATH = "/health"
+# `HUXLEY_CONNECT_SECRET`'s header (docs/protocol.md "Connect secret").
+CONNECT_SECRET_HEADER = "X-Huxley-Connect-Secret"
 _HEALTH_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
     ipaddress.ip_network("127.0.0.0/8"),
     ipaddress.ip_network("::1/128"),
@@ -615,6 +617,9 @@ class AudioServer:
         # The admin routes' secret (`HUXLEY_ADMIN_TOKEN`); None: any
         # `X-Huxley-Admin` value will do.
         admin_token: SecretStr | None = None,
+        # `HUXLEY_CONNECT_SECRET`: set, every request (upgrade, `/health`,
+        # everything) must carry it in CONNECT_SECRET_HEADER, or 401.
+        connect_secret: SecretStr | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -742,6 +747,8 @@ class AudioServer:
         # Production: `?evict=1` must come with it (X-Huxley-Admin), like
         # the admin routes; without one configured nobody may evict.
         self._admin_token = configured_token(admin_token)
+        # Only a process holding this secret may reach this server at all.
+        self._connect_secret = configured_token(connect_secret)
         # Connections still writing a firmware image (aborted at shutdown,
         # so the listener's close doesn't wait out a slow download).
         self._long_sends: set[ServerConnection] = set()
@@ -966,6 +973,19 @@ class AudioServer:
         """
         get_health = self._get_health
         path = _url_path(request.path)
+        secret = self._connect_secret
+        if secret is not None and not header_secret_ok(
+            request.headers, CONNECT_SECRET_HEADER, secret
+        ):
+            # Never the value: only that it was missing or wrong.
+            logger.warning(
+                "server.auth.refused",
+                reason="connect_secret",
+                presented=bool(request.headers.get_all(CONNECT_SECRET_HEADER)),
+                path=(path or "?")[:64],
+                remote=str(connection.remote_address),
+            )
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "connect secret required\n")
         if get_health is not None and path == HEALTH_PATH:
             return self._health_response(connection, request, get_health)
         if self._firmware is not None and path is not None and is_firmware_path(path):
