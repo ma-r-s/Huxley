@@ -1,6 +1,6 @@
 # Letting other people use Huxley (T1.60)
 
-**Status**: `built` (2026-12-05, v3), on the Pi once Mario does the two steps in [What's left](#whats-left). v1 was a TestFlight plan; Mario's calls the same day reshaped it: no TestFlight, a web app; the home server behind Cloudflare; testers' OpenAI spend in a project of grandpa's org; a real multi-user shape with painless sign-up, control over who gets in, and a quota per person. v2 (Cloudflare Access sign-in, Huxleys started on demand) was replaced after a critic pass and research on iPhone web apps; [Decisions](#decisions) says why.
+**Status**: `live` (2026-12-05, v3) at https://try.ma-r-s.com on the Pi; Mario is its first tester. [What's left](#whats-left) lists the rest before the first invite. v1 was a TestFlight plan; Mario's calls the same day reshaped it: no TestFlight, a web app; the home server behind Cloudflare; testers' OpenAI spend in a project of grandpa's org; a real multi-user shape with painless sign-up, control over who gets in, and a quota per person. v2 (Cloudflare Access sign-in, Huxleys started on demand) was replaced after a critic pass and research on iPhone web apps; [Decisions](#decisions) says why.
 
 ## The goal
 
@@ -133,8 +133,11 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 ## What's left
 
 - [x] **The public URL** (2026-12-05): tunnel `huxley-try` (dashboard-managed) with one route, `try.ma-r-s.com -> http://localhost:8790`, anything else 404; a proxied CNAME `try`; its token in `~/.config/huxley-try-tunnel/env` on the Pi (mode 600, written straight from the API, never displayed); the connector is the container `huxley-try-tunnel`. Made with `cf zero-trust tunnels cloudflared create/configurations update/token get` and `cf dns records create`.
-- [ ] **The OpenAI key.** Done 2026-12-05: project `huxley-testers` in grandpa's org, its $10 enforced limit, the front's $8 monthly cap. Left: Mario creates the key (service account `huxley-front-pi`, prepared in the dashboard) and puts it in `~/.config/huxley-front/openai.env` on the Pi (`pbpaste | ssh ...`, never displayed).
-- [ ] **P2 (Mario, 2 minutes on the iPhone)**: open your own link, talk (speaker or earpiece?), add to home screen and open it (still signed in? mic prompt?), lock and unlock.
+- [x] **The OpenAI key** (2026-12-05): project `huxley-testers` in grandpa's org, its $10 enforced limit, the front's $8 monthly cap; Mario made the key (service account `huxley-front-pi`) and piped it into `~/.config/huxley-front/openai.env` on the Pi (mode 600, never displayed).
+- [x] **First real calls over the internet** (2026-12-05, from the Mac through Cloudflare's San Jose edge, synthesized speech, nothing played): "What time is it right now?" answered with the tester's Pacific time; "Set a timer for 10 seconds." set it and the timer spoke up on its own 10 s later, through the proxy; the allowance updated live; the front's count (9 replies, $0.016) matched the Huxley's log. Release to first sound: about 1.05 s on the Pi (model and the Pi's trip to OpenAI included) plus the network. The Pi through Cloudflare's Miami edge: 91 ms round trip on an open socket; from San Jose the best sample was 143 ms. Found and fixed: Chief asked "Do you want me to do that?" before a 10-second timer (its safety rule named reminders; now only messages and what can't be undone).
+- [ ] **P2 (Mario, 2 minutes on the iPhone)**: your link as a QR code to scan, in your own terminal so the link stays out of logs and chats:
+  `ssh mario@100.75.152.70 '~/.local/bin/huxley-users link mario' | grep -o 'https://try.ma-r-s.com/join/[A-Za-z0-9_-]*' | qrencode -t ansiutf8`
+  Then talk (speaker or earpiece?), add to home screen and open it (still signed in? mic prompt?), lock and unlock.
 - [ ] **The Librarian's books**: a public-domain LibriVox recording (e.g. _The Adventures of Sherlock Holmes_) in `~/huxley-library` on the Pi, and `library = "~/huxley-library"` in `front.toml`. Until then the Librarian's shelf is empty.
 - [ ] **Rehearsal** (Mario and one friend, on cellular), then the SF invite.
 
