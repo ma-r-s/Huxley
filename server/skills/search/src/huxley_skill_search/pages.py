@@ -22,9 +22,12 @@ read, not reproduce the article.
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import math
 import re
+import socket
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -198,25 +201,48 @@ async def _refuse_private_host(request: Any) -> None:
 
     Page text goes to the model; a result (or a redirect from one) that
     points at localhost or a private address would hand it whatever is
-    served there (the caregiver page runs on 127.0.0.1). Hostnames that
-    resolve to private addresses are not checked (that needs a DNS
-    lookup per hop); literal IPs and local names are.
+    served there (the caregiver page runs on 127.0.0.1, and people other
+    than its owner may be the ones asking). Literal IPs and local names
+    are refused outright; any other host is resolved first, and refused
+    if any address it has isn't on the public internet
+    (`127.0.0.1.nip.io`). A name that changes its answer between this
+    lookup and the connection (DNS rebinding) is not covered.
     """
     host = (request.url.host or "").lower().strip("[]")
     if _is_private_host(host):
         raise PageFetchError("private_host")
+    if _ip(host) is not None:
+        return
+    scheme = request.url.scheme
+    port = request.url.port or (443 if scheme == "https" else 80)
+    loop = asyncio.get_running_loop()
+    try:
+        infos = await asyncio.wait_for(
+            loop.getaddrinfo(host, port, type=socket.SOCK_STREAM), timeout=5.0
+        )
+    except (OSError, TimeoutError, UnicodeError):
+        return  # the fetch fails on its own, with its own reason
+    for info in infos:
+        ip = _ip(str(info[4][0]))
+        if ip is None or not ip.is_global:
+            raise PageFetchError("private_host")
+
+
+def _ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
 
 
 def _is_private_host(host: str) -> bool:
-    import ipaddress
-
     if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return not ip.is_global
+    ip = _ip(host)
+    return ip is not None and not ip.is_global
 
 
 _META_CHARSET_RE = re.compile(rb"<meta[^>]+charset=[\"']?([A-Za-z0-9_-]+)", re.IGNORECASE)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from huxley_skill_search.pages import (
     EXCERPT_MAX_CHARS,
     date_from_url,
@@ -272,6 +274,36 @@ class TestFetcherGuards:
             ):
                 with pytest.raises(PageFetchError) as info:
                     await fetcher.fetch(url, timeout_s=1.0)
+                assert info.value.reason == "private_host"
+        finally:
+            await fetcher.aclose()
+
+    async def test_names_that_resolve_to_this_machine_are_refused(self, monkeypatch: Any) -> None:
+        # "127.0.0.1.nip.io" is a public name for 127.0.0.1: resolved, then refused.
+        import asyncio
+        import socket
+
+        import pytest
+
+        from huxley_skill_search.pages import HttpxPageFetcher, PageFetchError
+
+        answers = {
+            "127.0.0.1.nip.io": "127.0.0.1",
+            "mapped.example": "::ffff:10.1.2.3",
+            "tailnet.example": "100.64.0.1",
+        }
+        loop = asyncio.get_running_loop()
+
+        async def fake_getaddrinfo(host: str, port: int, **_: Any) -> list[Any]:
+            family = socket.AF_INET6 if ":" in answers[host] else socket.AF_INET
+            return [(family, socket.SOCK_STREAM, 6, "", (answers[host], port))]
+
+        monkeypatch.setattr(loop, "getaddrinfo", fake_getaddrinfo)
+        fetcher = HttpxPageFetcher()
+        try:
+            for host in answers:
+                with pytest.raises(PageFetchError) as info:
+                    await fetcher.fetch(f"http://{host}:8780/", timeout_s=1.0)
                 assert info.value.reason == "private_host"
         finally:
             await fetcher.aclose()
