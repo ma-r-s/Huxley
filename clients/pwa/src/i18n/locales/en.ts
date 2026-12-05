@@ -7,18 +7,18 @@
 // stay recognizable.
 const en = {
   translation: {
-    // Orb status labels — fallback when the persona doesn't provide one.
+    // Orb status labels: fallback when the persona doesn't provide one.
     orbStatus: {
       idle: "Hold to talk",
-      listening: "Listening — release to send",
-      thinking: "Sent — awaiting response",
+      listening: "Listening, release to send",
+      thinking: "Sent, waiting for the answer",
       speaking: "Responding",
-      live: "Live — hold to end",
+      live: "Live, hold to end",
       playing: "Playing…",
       error: "Reconnecting…",
       paused: "Paused",
       wake: "Connecting",
-      notReady: "Server not ready — see log",
+      notReady: "Server not ready. See the log.",
     },
     orbHint: "Press & hold the circle. Or hold space.",
     // Active-call banner: "Talking with Mario"
@@ -27,8 +27,8 @@ const en = {
     },
     mic: {
       cannotOpen: "Could not open microphone for the call",
-      accessDenied: "Mic access denied — check browser permissions",
-      pressAgain: "Mic ready — let go and press again",
+      accessDenied: "Mic access denied. Check the browser's permissions.",
+      pressAgain: "Mic ready. Let go and press again.",
     },
     header: {
       sessions: "Sessions",
@@ -38,7 +38,7 @@ const en = {
     sessions: {
       title: "Conversations",
       recent: "Recent",
-      empty: "Nothing yet — hold the orb to begin.",
+      empty: "Nothing yet. Hold the orb to begin.",
       loading: "Loading…",
       live: "live",
       noTranscript: "(no transcript)",
@@ -64,7 +64,7 @@ const en = {
     logs: {
       title: "Logs",
       recent: "Current session",
-      empty: "No events yet — start a turn or send a client_event.",
+      empty: "No events yet. Start a turn or send a client_event.",
       clear: "Clear",
       statusTag: "status",
     },
@@ -83,7 +83,7 @@ const en = {
       },
       persona: {
         disabledHint:
-          "Finish the current call or audio first — switching personas closes the active connection.",
+          "Finish the current call or audio first: switching personas closes the active connection.",
       },
       skills: {
         manage: "Manage skills",
@@ -148,7 +148,7 @@ const en = {
       cancel: "Cancel",
       unsavedHint: "Unsaved changes.",
       savedHint: "All changes saved.",
-      savingHint: "Saving — applying changes…",
+      savingHint: "Saving, applying changes…",
       writesDisabledHint:
         "Editing skills interrupts an active call or audio stream. Wait for it to finish, then make your changes.",
       secretSave: "Save secret",
@@ -176,7 +176,7 @@ const en = {
       errorGeneric: "uv add returned an error. Check the server log.",
       restartTimedOutTitle: "Server didn't come back",
       restartTimedOutBody:
-        "The install completed but the server hasn't responded in 30 seconds. Check the server log (~/Library/Logs/Huxley/huxley.log) — the new skill may have a broken setup.",
+        "The install completed but the server hasn't responded in 30 seconds. Check the server log (~/Library/Logs/Huxley/huxley.log): the new skill may have a broken setup.",
       dismiss: "Done",
     },
     skillsSheet: {
@@ -202,11 +202,114 @@ const en = {
         empty:
           "Registry is empty. Submit a PR at ma-r-s/huxley-registry to add a skill.",
         retry: "Retry",
-        staleHint: "Showing cached registry — couldn't reach the live feed.",
+        staleHint: "Showing cached registry. Couldn't reach the live feed.",
         installed: "Installed ✓",
         tierFirst: "First-party",
         tierCommunity: "Community",
         tierExperimental: "Experimental",
+      },
+    },
+    // Front mode (try.ma-r-s.com, invited testers). English only: the
+    // other catalogs fall back to these.
+    front: {
+      inviteOnly: {
+        title: "Invite only",
+        body: "Huxley is invite-only for now. Open the personal link you were sent, or ask Mario for one.",
+      },
+      unreachable: {
+        title: "Can't reach Huxley",
+        body: "Check your connection and try again.",
+        retry: "Try again",
+      },
+      waking: "Waking up your Huxley…",
+      wakingHint: "This takes a few seconds.",
+      connecting: "Connecting…",
+      notReady: "Your Huxley didn't start properly. Try again in a minute.",
+      overQuota: "That's today's time. Back tomorrow.",
+      checkAgain: "Check again",
+      busy: "Huxley is busy right now.",
+      error: "Something went wrong on our side.",
+      retryIn: "Trying again in {{seconds}} s",
+      retrying: "Trying again…",
+      tryAgain: "Try again",
+      allowanceToday: "You've used most of today's time.",
+      allowanceTotal: "You've used most of your time with Huxley.",
+      links: {
+        tryThis: "Try this",
+        about: "About",
+        report: "Report a problem",
+      },
+      welcome: {
+        label: "Welcome",
+        greeting: "Hi, {{name}}.",
+        line: "A voice assistant you talk to like a walkie-talkie.",
+        howTitle: "How to talk",
+        how: "Hold the circle, speak, then let go. It answers out loud.",
+        why: "No wake word and no open mic, on purpose: it only listens while you hold.",
+        safariTip:
+          "Tip: tap aA in the address bar > Website Settings > Microphone > Allow, so Safari stops asking.",
+        start: "Start",
+      },
+      tries: {
+        eyebrow: "Try this",
+        hide: "Hide",
+        then: "then",
+        chief: {
+          weather: "What's the weather and the news today?",
+          search: "Search the web for the latest on something you care about.",
+          interrupt:
+            "Interrupt me: ask something long, then press again while I'm talking.",
+          remind: "Remind me in two minutes to stretch.",
+        },
+        librarian: {
+          timer: "Set a timer for one minute.",
+          book: "Read me The Adventures of Sherlock Holmes.",
+          bookNote:
+            "The timer will cut into the book, then the book picks up where it was.",
+          skip: "Skip ahead two minutes.",
+          more: "What else do you have?",
+        },
+        buddy: {
+          octopus: "Tell me a fun fact about octopuses.",
+          timer: "Set a timer for 30 seconds.",
+          dragon:
+            "Tell me a short story about a dragon who's afraid of the dark.",
+        },
+        any: {
+          switch:
+            "Switch personas (top of the screen): same server, a different voice, personality and set of skills.",
+        },
+      },
+      personas: {
+        eyebrow: "Persona",
+        title: "Who to talk to",
+        close: "Close",
+      },
+      about: {
+        eyebrow: "About",
+        title: "About Huxley",
+        story1: "Huxley started as a voice assistant for a blind grandfather.",
+        story2:
+          "He uses it every day on a walkie-talkie with custom ESP32 firmware and a 3D-printed case, run from far away with over-the-air updates.",
+        story3: "This app talks to the same server through the same protocol.",
+        story4:
+          "Huxley is an open-source framework (MIT): a persona is one YAML file, and each skill is a Python package.",
+        site: "huxley.ma-r-s.com",
+        code: "github.com/ma-r-s/Huxley",
+        privacy: "Privacy",
+        signedInAs: "Signed in as {{name}}",
+        close: "Close",
+      },
+      feedback: {
+        eyebrow: "Report a problem",
+        title: "What went wrong?",
+        placeholder: "What happened, and what did you expect?",
+        label: "Describe the problem",
+        send: "Send",
+        sending: "Sending…",
+        thanks: "Thanks, Mario will see it.",
+        failed: "Couldn't send it. Try again in a moment.",
+        close: "Close",
       },
     },
   },

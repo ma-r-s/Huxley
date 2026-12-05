@@ -19,7 +19,17 @@ import type {
   InstallUIState,
 } from "../types.js";
 import { WsLog, type WsLogSnapshot } from "./wsLog.js";
-import { deviceSnapshot } from "./device.js";
+import { deviceSnapshot, IS_IOS } from "./device.js";
+import {
+  FRONT_ALIVE_WATCHDOG_MS,
+  FRONT_CLOSE,
+  FRONT_RECONNECT_BACKOFF_MS,
+  FRONT_RETRY_MS,
+  parseAllowance,
+  type FrontAllowance,
+  type FrontMessage,
+  type FrontState,
+} from "./front.js";
 
 const EXPECTED_PROTOCOL = 2;
 // T1.21 — heartbeat ping interval. Every PING_INTERVAL_MS we send a
@@ -39,11 +49,7 @@ const FOREGROUND_PROBE_TIMEOUT_MS = 2_000;
 // The server's close code when a newer client takes over (server.py).
 const CLOSE_EVICTED = 1001;
 // iOS freezes a backgrounded web app outright; its socket is usually dead
-// on return, so there it is replaced without probing.
-const IS_IOS =
-  typeof navigator !== "undefined" &&
-  (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+// on return, so there it is replaced without probing (IS_IOS, device.ts).
 const PING_TIMEOUT_MS = 5_000;
 const PING_MAX_MISSES = 3;
 // T1.20 — how long after `onopen` we'll wait for the server's `hello`
@@ -68,6 +74,17 @@ export function defaultWsUrl(): string {
   if (typeof window === "undefined") return "ws://localhost:8765/ws";
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
   return `${scheme}://${window.location.host}/ws`;
+}
+
+// Front mode (lib/front.ts): the last `front` status worth showing, and
+// the close that stopped the socket (with when it retries, if it does).
+export interface FrontStatus {
+  state: FrontState;
+  message: string | null;
+}
+export interface FrontHalt {
+  code: number;
+  retryAt: number | null;
 }
 
 export interface ActiveStream {
@@ -177,9 +194,17 @@ type ServerMessage =
       error_code: string | null;
       error_message: string | null;
       restart_required: boolean;
-    };
+    }
+  | FrontMessage;
 
-export function useWs() {
+export interface UseWsOptions {
+  // Served by huxley-front (lib/front.ts): no admin frames, the front's
+  // `front` messages and close codes handled. Fixed for the hook's life.
+  front?: boolean;
+}
+
+export function useWs(opts: UseWsOptions = {}) {
+  const frontModeRef = useRef(opts.front === true);
   // ── Render state ────────────────────────────────────────────────────────
   const [connected, setConnected] = useState(false);
   const [appState, setAppState] = useState<AppState>("IDLE");
@@ -247,8 +272,48 @@ export function useWs() {
   // `sessionError` carries the human-readable reason when not ready.
   // Default `true` so old servers (pre-T1.16) that don't emit the
   // field stay usable — the new field is strictly additive.
-  const [sessionReady, setSessionReady] = useState(true);
+  // Front mode starts not-ready: the person's Huxley may still be waking
+  // up, and only its hello says it can take a press.
+  const [sessionReady, setSessionReady] = useState(!frontModeRef.current);
   const [sessionError, setSessionError] = useState<string | null>(null);
+
+  // Front mode. `frontStatus`: the latest `front` state worth showing
+  // (waking, or a refusal with its message); cleared by hello.
+  // `frontAllowance`: the latest allowance the front pushed. `frontHalt`:
+  // the front closed the socket (FRONT_CLOSE); `retryAt` null = for good.
+  const [frontStatus, setFrontStatus] = useState<FrontStatus | null>(null);
+  const [frontAllowance, setFrontAllowance] = useState<FrontAllowance | null>(
+    null,
+  );
+  const [frontHalt, setFrontHaltState] = useState<FrontHalt | null>(null);
+  // Mirror for callbacks: a halted socket must not be revived by the
+  // foreground refresh.
+  const frontHaltRef = useRef<FrontHalt | null>(null);
+  const setFrontHalt = useCallback((v: FrontHalt | null) => {
+    frontHaltRef.current = v;
+    setFrontHaltState(v);
+  }, []);
+  const frontRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A new connection attempt (retry, Try again, persona switch) supersedes
+  // whatever closed the last one: no stale halt, timer or refusal text.
+  const clearFrontHalt = useCallback(() => {
+    if (frontRetryTimerRef.current !== null) {
+      clearTimeout(frontRetryTimerRef.current);
+      frontRetryTimerRef.current = null;
+    }
+    setFrontHalt(null);
+    setFrontStatus(null);
+  }, [setFrontHalt]);
+  // Front mode reconnect backoff: whether the current socket got its hello,
+  // and how many sockets in a row closed without one.
+  const helloOnSocketRef = useRef(false);
+  const frontBackoffStepRef = useRef(0);
+  // When the current socket was created; null once it opened or closed.
+  // Lets the app spot a socket stuck in CONNECTING (iOS, lib/front.ts).
+  const connectingSinceRef = useRef<number | null>(null);
+  // The last turn id any server frame carried (none do today); sent with
+  // "Report a problem" so the note lands on that moment in the log.
+  const lastTurnIdRef = useRef<string | null>(null);
 
   // ── Refs (callback-readable without stale closures) ─────────────────────
   const socketRef = useRef<WebSocket | null>(null);
@@ -330,6 +395,8 @@ export function useWs() {
   const onModelSpeakingFalseRef = useRef<((done: () => void) => void) | null>(
     null,
   );
+  // Fired after every hello is processed (front mode logs from it).
+  const onHelloRef = useRef<(() => void) | null>(null);
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   const pushStatus = useCallback((text: string) => {
@@ -451,6 +518,7 @@ export function useWs() {
       // This prevents StrictMode's second mount from racing the first.
       const rs = socketRef.current?.readyState;
       if (rs === WebSocket.CONNECTING || rs === WebSocket.OPEN) return;
+      if (frontModeRef.current) clearFrontHalt();
       const params = new URLSearchParams();
       if (activeLanguageRef.current) {
         params.set("lang", activeLanguageRef.current);
@@ -463,9 +531,28 @@ export function useWs() {
         ? `${activeUrlRef.current}${activeUrlRef.current.includes("?") ? "&" : "?"}${qs}`
         : activeUrlRef.current;
       const ws = new WebSocket(full);
+      connectingSinceRef.current = Date.now();
+      helloOnSocketRef.current = false;
+
+      // T1.20 hello watchdog: if no hello arrives within `ms`, the socket
+      // is half-dead; force-close it so the reconnect path heals it.
+      const armHelloWatchdog = (ms: number, reason: string) => {
+        if (helloWatchdogRef.current !== null) {
+          clearTimeout(helloWatchdogRef.current);
+        }
+        helloWatchdogRef.current = setTimeout(() => {
+          helloWatchdogRef.current = null;
+          if (socketRef.current !== ws) return; // already replaced
+          if (ws.readyState !== WebSocket.OPEN) return; // already closed
+          pushStatus("Connection unhealthy, reconnecting\u2026");
+          wsLogRef.current?.recordLifecycle("watchdog-fired", { reason });
+          ws.close(4002, "no-hello-watchdog");
+        }, ms);
+      };
 
       ws.onopen = () => {
         if (socketRef.current !== ws) return; // stale socket
+        connectingSinceRef.current = null;
         setConnected(true);
         pushStatus(`Connected to ${activeUrlRef.current}`);
         // T1.21 — lifecycle log entry so the diag panel timeline
@@ -474,33 +561,26 @@ export function useWs() {
           url: activeUrlRef.current,
         });
         // T1.20 — arm the hello watchdog. Cleared on hello arrival
-        // (case "hello" below) and on close. If it fires, the socket
-        // is half-dead and we force-close to trigger reconnect.
-        if (helloWatchdogRef.current !== null) {
-          clearTimeout(helloWatchdogRef.current);
-        }
-        helloWatchdogRef.current = setTimeout(() => {
-          helloWatchdogRef.current = null;
-          if (socketRef.current !== ws) return; // already replaced
-          if (ws.readyState !== WebSocket.OPEN) return; // already closed
-          pushStatus("Connection unhealthy — reconnecting…");
-          wsLogRef.current?.recordLifecycle("watchdog-fired", {
-            reason: "no-hello-after-3s",
-          });
-          ws.close(4002, "no-hello-watchdog");
-        }, HELLO_WATCHDOG_MS);
+        // (case "hello" below) and on close; pushed out by every
+        // `front` message while the front wakes the person's Huxley.
+        armHelloWatchdog(HELLO_WATCHDOG_MS, "no-hello-after-3s");
         // T1.16 — refetch skills_state on every open, not just on
         // sheet mount. The previous fire-on-mount-only path lost the
         // response when StrictMode's double-mount eviction landed
         // the reply on a socket that had already been closed —
-        // leaving the panel "Loading…" forever.
-        try {
-          const reqEncoded = JSON.stringify({ type: "get_skills_state" });
-          ws.send(reqEncoded);
-          wsLogRef.current?.recordTx(reqEncoded, { type: "get_skills_state" });
-        } catch {
-          // Socket closed between OPEN check and send; the next
-          // reconnect's onopen will retry.
+        // leaving the panel "Loading…" forever. Never in front mode:
+        // testers get no admin surface, and the front drops the frame.
+        if (!frontModeRef.current) {
+          try {
+            const reqEncoded = JSON.stringify({ type: "get_skills_state" });
+            ws.send(reqEncoded);
+            wsLogRef.current?.recordTx(reqEncoded, {
+              type: "get_skills_state",
+            });
+          } catch {
+            // Socket closed between OPEN check and send; the next
+            // reconnect's onopen will retry.
+          }
         }
         // T1.21 — start the heartbeat loop. Every PING_INTERVAL_MS
         // we send a `ping` and arm a per-ping timeout. On miss,
@@ -531,7 +611,7 @@ export function useWs() {
               socketRef.current === ws &&
               ws.readyState === WebSocket.OPEN
             ) {
-              pushStatus("Connection unhealthy — reconnecting…");
+              pushStatus("Connection unhealthy, reconnecting\u2026");
               wsLogRef.current?.recordLifecycle("watchdog-fired", {
                 reason: `ping-miss-${pingMissesRef.current}`,
               });
@@ -563,6 +643,7 @@ export function useWs() {
         });
         setConnected(false);
         socketRef.current = null;
+        connectingSinceRef.current = null;
         cancelSilenceTimer("socket_close");
         // T1.20 — clear the hello watchdog if a close pre-empted it
         // (normal close, server-side eviction, or our own watchdog
@@ -593,6 +674,37 @@ export function useWs() {
         setSessionReady(false);
         setSessionError(null);
         if (switchingRef.current || noReconnectRef.current) return;
+        // Front mode: the front's own close codes. No access or no
+        // allowance left: stay closed (the app says why). Busy or a
+        // front-side error: retry, but slowly.
+        if (frontModeRef.current) {
+          if (
+            ev.code === FRONT_CLOSE.NO_ACCESS ||
+            ev.code === FRONT_CLOSE.OVER_QUOTA
+          ) {
+            wsLogRef.current?.recordLifecycle("front-halt", { code: ev.code });
+            setFrontHalt({ code: ev.code, retryAt: null });
+            return;
+          }
+          if (ev.code === FRONT_CLOSE.BUSY || ev.code === FRONT_CLOSE.ERROR) {
+            wsLogRef.current?.recordLifecycle("front-retry-scheduled", {
+              code: ev.code,
+              in_ms: FRONT_RETRY_MS,
+            });
+            setFrontHalt({
+              code: ev.code,
+              retryAt: Date.now() + FRONT_RETRY_MS,
+            });
+            if (frontRetryTimerRef.current !== null) {
+              clearTimeout(frontRetryTimerRef.current);
+            }
+            frontRetryTimerRef.current = setTimeout(() => {
+              frontRetryTimerRef.current = null;
+              connect(); // clears the halt
+            }, FRONT_RETRY_MS);
+            return;
+          }
+        }
         // The server takes one client at a time. A copy the user isn't
         // looking at (an old Safari tab beside the home-screen app) that
         // reconnects after being EVICTED kicks out the copy they are
@@ -600,11 +712,32 @@ export function useWs() {
         // wait until shown (`refreshAfterForeground` reconnects them).
         // Any other close (server restart, network blip) still reconnects
         // while hidden so a minimized desktop tab keeps getting reminders.
-        if (ev.code === CLOSE_EVICTED && document.visibilityState === "hidden") {
+        if (
+          ev.code === CLOSE_EVICTED &&
+          document.visibilityState === "hidden"
+        ) {
           wsLogRef.current?.recordLifecycle("reconnect-deferred-hidden", {});
           return;
         }
-        pushStatus("Disconnected — retrying in 2s\u2026");
+        // Front mode: a socket that never got its hello (front down, or
+        // refused at the edge as 1006) backs off; workbench keeps 2 s.
+        let delayMs = 2000;
+        if (frontModeRef.current) {
+          if (helloOnSocketRef.current) {
+            frontBackoffStepRef.current = 0;
+          } else {
+            const steps = FRONT_RECONNECT_BACKOFF_MS;
+            delayMs =
+              steps[Math.min(frontBackoffStepRef.current, steps.length - 1)];
+            frontBackoffStepRef.current += 1;
+          }
+          wsLogRef.current?.recordLifecycle("front-reconnect-scheduled", {
+            code: ev.code,
+            in_ms: delayMs,
+            had_hello: helloOnSocketRef.current,
+          });
+        }
+        pushStatus(`Disconnected, retrying in ${delayMs / 1000}s\u2026`);
         setTimeout(() => {
           if (
             ev.code === CLOSE_EVICTED &&
@@ -613,7 +746,7 @@ export function useWs() {
             return;
           }
           connect();
-        }, 2000);
+        }, delayMs);
       };
 
       ws.onmessage = (ev) => {
@@ -639,7 +772,40 @@ export function useWs() {
         if (socketRef.current !== ws) return;
         try {
           const msg = JSON.parse(ev.data as string) as ServerMessage;
+          // Front mode's "Report a problem" quotes the latest turn id.
+          const turnId = (msg as { turn_id?: unknown }).turn_id;
+          if (typeof turnId === "string" && turnId !== "") {
+            lastTurnIdRef.current = turnId;
+          }
           switch (msg.type) {
+            case "front": {
+              // Front mode: the front speaks for the person's Huxley
+              // until that Huxley's own hello arrives. Any of these is
+              // a sign of life: push the hello watchdog out (only while
+              // it is waiting for hello).
+              if (helloWatchdogRef.current !== null) {
+                armHelloWatchdog(FRONT_ALIVE_WATCHDOG_MS, "front-silent");
+              }
+              const allowance = parseAllowance(msg.allowance);
+              if (allowance !== null) setFrontAllowance(allowance);
+              if (msg.state === "ready" || msg.state === "allowance") break;
+              if (msg.state === "waking") {
+                // Not ready until the person's Huxley says hello.
+                setSessionReady(false);
+                setSessionError(null);
+              }
+              setFrontStatus({
+                state: msg.state,
+                message:
+                  typeof msg.message === "string" && msg.message !== ""
+                    ? msg.message
+                    : null,
+              });
+              pushStatus(
+                `Front: ${msg.state}${msg.message ? ` (${msg.message})` : ""}`,
+              );
+              break;
+            }
             case "hello":
               // T1.20 — disarm the hello watchdog. Frames are
               // flowing, the socket is healthy.
@@ -647,6 +813,10 @@ export function useWs() {
                 clearTimeout(helloWatchdogRef.current);
                 helloWatchdogRef.current = null;
               }
+              setFrontStatus(null);
+              setFrontHalt(null);
+              helloOnSocketRef.current = true;
+              frontBackoffStepRef.current = 0;
               sendClientEvent("device", deviceSnapshot());
               if (foregroundAwayMsRef.current !== null) {
                 sendClientEvent("foreground_reconnect", {
@@ -733,6 +903,7 @@ export function useWs() {
                 setSessionReady(true);
                 setSessionError(null);
               }
+              onHelloRef.current?.();
               break;
             case "audio":
               // Not the end of "thinking": the server's waiting cue (T1.41)
@@ -940,8 +1111,24 @@ export function useWs() {
 
       socketRef.current = ws;
     },
-    [pushStatus, pushDevEvent, cancelSilenceTimer, setThinkingActiveSync, sendClientEvent],
+    [
+      pushStatus,
+      pushDevEvent,
+      cancelSilenceTimer,
+      setThinkingActiveSync,
+      sendClientEvent,
+      setFrontHalt,
+      clearFrontHalt,
+    ],
   );
+
+  // Front mode: "Try again" after a busy / error close, instead of waiting
+  // out FRONT_RETRY_MS.
+  const retryNow = useCallback(() => {
+    wsLogRef.current?.recordLifecycle("front-retry-now", {});
+    clearFrontHalt();
+    connect();
+  }, [connect, clearFrontHalt]);
 
   const disconnect = useCallback(() => {
     // T1.22 — debounce. StrictMode's mount-cleanup-mount calls
@@ -958,6 +1145,10 @@ export function useWs() {
     pendingDisconnectRef.current = setTimeout(() => {
       pendingDisconnectRef.current = null;
       noReconnectRef.current = true;
+      if (frontRetryTimerRef.current !== null) {
+        clearTimeout(frontRetryTimerRef.current);
+        frontRetryTimerRef.current = null;
+      }
       cancelSilenceTimer("disconnect");
       setThinkingActiveSync(false);
       setActiveStream(null);
@@ -980,7 +1171,10 @@ export function useWs() {
     (reason: string, awayMs: number) => {
       const old = socketRef.current;
       foregroundAwayMsRef.current = awayMs;
-      wsLogRef.current?.recordLifecycle("foreground-refresh", { awayMs, reason });
+      wsLogRef.current?.recordLifecycle("foreground-refresh", {
+        awayMs,
+        reason,
+      });
       socketRef.current = null;
       try {
         old?.close(4004, "foreground-refresh");
@@ -999,6 +1193,9 @@ export function useWs() {
   const refreshAfterForeground = useCallback(
     (awayMs: number) => {
       if (noReconnectRef.current || switchingRef.current) return;
+      // Front mode: closed by the front (no access, no allowance) or
+      // waiting out its retry delay. The app owns what happens next.
+      if (frontHaltRef.current !== null) return;
       const sock = socketRef.current;
       if (sock === null || sock.readyState !== WebSocket.OPEN) {
         if (sock !== null && sock.readyState === WebSocket.CONNECTING) return;
@@ -1008,6 +1205,15 @@ export function useWs() {
       if (awayMs < FOREGROUND_REFRESH_MIN_AWAY_MS) return;
       if (IS_IOS) {
         replaceSocket("ios_frozen", awayMs);
+        return;
+      }
+      // Front mode, no hello yet on this socket: the person's Huxley is
+      // waking and the front only queues the ping, so a missing pong says
+      // nothing. The hello watchdog covers this socket until hello.
+      if (frontModeRef.current && helloWatchdogRef.current !== null) {
+        wsLogRef.current?.recordLifecycle("foreground-probe-skipped", {
+          reason: "awaiting_hello",
+        });
         return;
       }
       if (foregroundProbeRef.current !== null) return;
@@ -1041,6 +1247,7 @@ export function useWs() {
       }
       requestedPersonaRef.current = name;
       activePersonaRef.current = name;
+      if (frontModeRef.current) clearFrontHalt();
       switchingRef.current = true;
       pushStatus(`Switching to ${name}\u2026`);
       // Set CONNECTING (not IDLE) during the swap window. CONVERSING\u2192IDLE
@@ -1063,7 +1270,13 @@ export function useWs() {
         connect(undefined, undefined, name);
       }, 50);
     },
-    [pushStatus, cancelSilenceTimer, setThinkingActiveSync, connect],
+    [
+      pushStatus,
+      cancelSilenceTimer,
+      setThinkingActiveSync,
+      connect,
+      clearFrontHalt,
+    ],
   );
 
   // Language switch — reconnect with the new `?lang=` so the server
@@ -1239,14 +1452,28 @@ export function useWs() {
     installState,
     sessionReady,
     sessionError,
+    frontStatus,
+    frontAllowance,
+    frontHalt,
     get activeUrl() {
       return activeUrlRef.current;
+    },
+    get lastTurnId() {
+      return lastTurnIdRef.current;
+    },
+    /** How long the current socket has been CONNECTING, or null. */
+    connectingForMs: (): number | null => {
+      const since = connectingSinceRef.current;
+      if (since === null) return null;
+      if (socketRef.current?.readyState !== WebSocket.CONNECTING) return null;
+      return Date.now() - since;
     },
 
     // Connection
     connect,
     disconnect,
     refreshAfterForeground,
+    retryNow,
     selectPersona,
     setLanguage,
     pushStatus,
@@ -1336,6 +1563,9 @@ export function useWs() {
     },
     setOnModelSpeakingFalse: (fn: (done: () => void) => void) => {
       onModelSpeakingFalseRef.current = fn;
+    },
+    setOnHello: (fn: (() => void) | null) => {
+      onHelloRef.current = fn;
     },
   };
 }

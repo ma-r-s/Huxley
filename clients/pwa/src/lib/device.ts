@@ -12,6 +12,21 @@
 import { Capacitor } from "@capacitor/core";
 import { isNativeAudioAvailable } from "./audio/native.js";
 
+// iPhone/iPad, including iPadOS reporting itself as a Mac.
+export const IS_IOS =
+  typeof navigator !== "undefined" &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+/** Running as a home-screen web app (no browser chrome). */
+export function isStandalone(): boolean {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return (
+    nav.standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches
+  );
+}
+
 function probePx(css: string): number {
   const el = document.createElement("div");
   el.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;${css}`;
@@ -22,11 +37,8 @@ function probePx(css: string): number {
 }
 
 export function deviceSnapshot(): Record<string, unknown> {
-  const nav = navigator as Navigator & { standalone?: boolean };
   const vv = window.visualViewport;
-  const standalone =
-    nav.standalone === true ||
-    window.matchMedia("(display-mode: standalone)").matches;
+  const standalone = isStandalone();
   return {
     shell: Capacitor.isNativePlatform()
       ? "native_app"

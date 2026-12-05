@@ -24,11 +24,43 @@ import { DiagnosticPanel } from "./components/DiagnosticPanel.js";
 import type { OrbState, Appearance, AppState } from "./types.js";
 import type { Tweaks } from "./components/TweaksPanel.js";
 import { DEFAULT_APPEARANCE } from "./types.js";
-import {
+import i18next, {
   SUPPORTED_LANGUAGES,
   type LanguageCode,
   saveLanguage,
 } from "./i18n/index.js";
+import { IS_IOS } from "./lib/device.js";
+import {
+  IOS_BROWSER_MIC_ECHO_CANCELLATION,
+  allowanceWarning,
+  detectFront,
+  ensureTimezone,
+  frontStore,
+  initialPersona,
+  type FrontDetection,
+  type FrontMe,
+} from "./lib/front.js";
+import {
+  InviteOnlyScreen,
+  OverQuotaScreen,
+  UnreachableScreen,
+  WelcomeScreen,
+} from "./components/front/FrontScreens.js";
+import { TryCards } from "./components/front/TryCards.js";
+import {
+  AboutSheet,
+  FeedbackSheet,
+  PersonaSheet,
+} from "./components/front/FrontSheets.js";
+import {
+  FrontStatusBlock,
+  frontPhase,
+} from "./components/front/FrontStatus.js";
+import {
+  useHaltedReturnReload,
+  useStuckSocketReload,
+  useWakeLock,
+} from "./components/front/useFrontEffects.js";
 
 // T1.13: the runtime pushes `available_personas` + `current_persona`
 // in every hello payload, so the PWA discovers personas at runtime.
@@ -89,8 +121,50 @@ function ensureCallMic(trigger: string): void {
     .catch(() => undefined);
 }
 
+// Front mode on an iOS browser (Safari / home-screen web app; the native
+// shell records through its plugin): see IOS_BROWSER_MIC_ECHO_CANCELLATION.
+const FRONT_IOS_BROWSER = IS_IOS && !NATIVE_APP;
+function configureFrontMic(): void {
+  if (FRONT_IOS_BROWSER && mic instanceof MicCapture) {
+    mic.echoCancellation = IOS_BROWSER_MIC_ECHO_CANCELLATION;
+  }
+}
+// Once per page, after the first hello (lib/front.ts).
+let frontMicLogged = false;
+
+// Which world we're in decides everything else (lib/front.ts): served by
+// huxley-front to an invited tester, or the developer workbench. Nothing
+// renders and no socket opens until `/api/me` answers.
 export function App() {
-  const ws = useWs();
+  const [detection, setDetection] = useState<FrontDetection | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void detectFront().then((d) => {
+      if (!alive) return;
+      if (d.kind !== "workbench") {
+        // Testers get the English UI whatever the phone's language; not
+        // saved, so the workbench keeps its own pick.
+        void i18next.changeLanguage("en");
+      }
+      // Before anything can acquire the mic (the first tap does).
+      if (d.kind === "front") configureFrontMic();
+      setDetection(d);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (detection === null) return null;
+  if (detection.kind === "signed_out") return <InviteOnlyScreen />;
+  if (detection.kind === "unreachable") return <UnreachableScreen />;
+  return <HuxleyApp front={detection.kind === "front" ? detection.me : null} />;
+}
+
+// `front`: set when served by huxley-front (tester mode): the workbench's
+// developer surfaces are hidden and the front's own screens shown.
+function HuxleyApp({ front }: { front: FrontMe | null }) {
+  const isFront = front !== null;
+  const ws = useWs({ front: isFront });
   const { t, i18n } = useTranslation();
 
   // ── PTT state ────────────────────────────────────────────────────────────
@@ -116,6 +190,9 @@ export function App() {
     | "logs"
     | "skills"
     | "skill-config"
+    | "front-personas"
+    | "front-about"
+    | "front-feedback"
     | null;
   const [activeSheet, setActiveSheet] = useState<SheetKind>(null);
   // Sheet-mount fade-up animation should only run when entering the
@@ -156,7 +233,7 @@ export function App() {
   // installState.status === "success-restarting" + ws.connected goes
   // false (server os.execv) → true (reconnect).
   useEffect(() => {
-    if (!ws.installState) return;
+    if (isFront || !ws.installState) return;
     if (ws.installState.status === "success-restarting" && ws.connected) {
       // Reconnected after restart. Refresh the registry feed (cache
       // was wiped by the restart) so the card shows installed=true.
@@ -168,7 +245,7 @@ export function App() {
       return () => clearTimeout(t);
     }
     return undefined;
-  }, [ws.installState, ws.connected, ws]);
+  }, [isFront, ws.installState, ws.connected, ws]);
   const [booted, setBooted] = useState(false);
   const [bootOrbState, setBootOrbState] = useState<OrbState>("wake");
 
@@ -185,6 +262,7 @@ export function App() {
   // ── Tweaks (dev panel) ────────────────────────────────────────────────────
   const [tweaksOpen, setTweaksOpen] = useState(
     () =>
+      !isFront &&
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).has("tweaks"),
   );
@@ -198,7 +276,7 @@ export function App() {
   // connection lifecycle, ping RTT, server snapshot. Opens initially
   // when the URL has `?diag=1` so a screenshot link can include it.
   const [diagOpen, setDiagOpen] = useState(() => {
-    if (typeof window === "undefined") return false;
+    if (isFront || typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
     return params.get("diag") === "1";
   });
@@ -234,16 +312,23 @@ export function App() {
   // name (the chip text). Both arrive in every `hello` payload so
   // they refresh on (re)connect; null until the first hello.
   const personas = ws.availablePersonas ?? [];
+  // Front mode: the personas /api/me offers; the first connection asks for
+  // the one picked last time (or the front's default).
+  const [frontStartPersona] = useState(() =>
+    front ? initialPersona(front, frontStore.persona()) : null,
+  );
   // Defensive fallback only matters for the boot window before the
   // first hello arrives. Once connected, `ws.currentPersona` is the
   // canonical answer.
-  const selectedPersonaId = ws.currentPersona ?? personas[0]?.name ?? "abuelos";
+  const selectedPersonaId =
+    ws.currentPersona ?? frontStartPersona ?? personas[0]?.name ?? "abuelos";
   // Header chip + status messages should show the human-readable
   // display_name ("Basic", "Abuelo"), NOT the canonical id ("basic",
   // "abuelos") which is the picker's wire identity. Resolve via the
   // available_personas list; fall back to the id capitalized if the
   // hello hasn't arrived yet (boot window).
   const selectedPersonaLabel =
+    front?.personas.find((p) => p.name === selectedPersonaId)?.label ??
     personas.find((p) => p.name === selectedPersonaId)?.display_name ??
     ws.currentPersona ??
     "huxley";
@@ -275,6 +360,53 @@ export function App() {
   // for the row identified by `activeSessionId`. Server is the source
   // of truth — no local cache beyond what useWs holds.
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
+
+  // -- Front mode (tester) UI --
+  const [welcomed, setWelcomed] = useState(
+    () => !isFront || frontStore.welcomed(),
+  );
+  const [triesHidden, setTriesHidden] = useState<string[]>(() =>
+    isFront ? frontStore.triesHidden() : [],
+  );
+  // First visit: the time zone goes to the front before the socket opens
+  // (the front restarts the person's Huxley for it). Shown as connecting.
+  const [frontTzPending, setFrontTzPending] = useState(
+    () => front !== null && front.timezone === null,
+  );
+  const phase = !isFront
+    ? null
+    : frontTzPending
+      ? ({ kind: "connecting" } as const)
+      : frontPhase({
+          frontStatus: ws.frontStatus,
+          frontHalt: ws.frontHalt,
+          connected: ws.connected,
+          sessionReady: ws.sessionReady,
+          sessionError: ws.sessionError,
+        });
+  // A full-screen front page is up: the orb behind it takes no presses.
+  const frontCovered =
+    isFront &&
+    (!welcomed || phase?.kind === "invite" || phase?.kind === "over_quota");
+  const allowanceNote = isFront
+    ? allowanceWarning(ws.frontAllowance ?? front.allowance)
+    : null;
+  // Screen stays on while connected and visible (lib/front.ts).
+  useWakeLock(isFront && ws.connected, ws.sendClientEvent);
+  // iOS: a socket stuck connecting after a background return reloads the page.
+  useStuckSocketReload(isFront && IS_IOS, ws.connectingForMs);
+  // No access / out of time: coming back to the page asks the front again
+  // (a home-screen app resumed the next morning must not stay "out of time").
+  useHaltedReturnReload(
+    isFront && ws.frontHalt !== null && ws.frontHalt.retryAt === null
+      ? ws.frontHalt.code
+      : null,
+  );
+  // The stage behind a full-screen front page takes no focus or input.
+  const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    stageRef.current?.toggleAttribute("inert", frontCovered);
+  }, [frontCovered]);
 
   // ── Boot wake animation ───────────────────────────────────────────────────
   useEffect(() => {
@@ -321,8 +453,35 @@ export function App() {
     // Subsequent language flips go through `ws.setLanguage()`;
     // persona swaps go through `ws.selectPersona(name)`. Both close
     // the WS and reopen with the relevant query param.
-    ws.connect(undefined, language);
+    // Front mode: no `?lang=` (each persona speaks its own language) and
+    // the persona chosen above, once the time zone is with the front.
+    let unmounted = false;
+    if (front !== null) {
+      ws.setOnHello(() => {
+        if (!frontMicLogged) {
+          frontMicLogged = true;
+          ws.sendClientEvent("front.mic_constraints", {
+            echo_cancellation:
+              mic instanceof MicCapture ? mic.echoCancellation : null,
+            ios_browser: FRONT_IOS_BROWSER,
+            audio: NATIVE_AUDIO ? "native" : "web",
+          });
+        }
+        const reload = frontStore.takeReloadNote();
+        if (reload !== null) {
+          ws.sendClientEvent("front.page_reload", reload);
+        }
+      });
+      // StrictMode runs this effect twice; only the live mount connects.
+      void ensureTimezone(front).then(() => {
+        setFrontTzPending(false);
+        if (!unmounted) ws.connect(undefined, null, frontStartPersona);
+      });
+    } else {
+      ws.connect(undefined, language);
+    }
     return () => {
+      unmounted = true;
       ws.disconnect();
       mic.release("unmount");
       playback.destroy();
@@ -366,7 +525,8 @@ export function App() {
   }, [ws.appState]);
   useEffect(
     () => () => {
-      if (dropToneTimerRef.current !== null) clearTimeout(dropToneTimerRef.current);
+      if (dropToneTimerRef.current !== null)
+        clearTimeout(dropToneTimerRef.current);
     },
     [],
   );
@@ -394,12 +554,13 @@ export function App() {
 
   // ── Keyb shortcut: Ctrl+Shift+T toggles tweaks ────────────────────────────
   useEffect(() => {
+    if (isFront) return undefined; // no developer panels for testers
     const h = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key === "T") setTweaksOpen((v) => !v);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, []);
+  }, [isFront]);
 
   // ── Keyb shortcut: Shift+E toggles the client-event dev panel ────────────
   // Looser binding than Ctrl+Shift+T (no Ctrl) because the panel is
@@ -408,6 +569,7 @@ export function App() {
   // when a panel is open, so opening this panel doesn't accidentally
   // fire PTT.
   useEffect(() => {
+    if (isFront) return undefined; // no developer panels for testers
     const h = (e: KeyboardEvent) => {
       // Ignore if focus is in a typeable element — let the user type
       // capital E into existing inputs without launching the panel.
@@ -443,7 +605,7 @@ export function App() {
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, []);
+  }, [isFront]);
 
   // ── PTT logic ─────────────────────────────────────────────────────────────
   const activatePtt = useCallback(() => {
@@ -674,13 +836,13 @@ export function App() {
   // Pointer events (orb touch/click)
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
-      if (activeSheet || tweaksOpen || eventPanelOpen) return;
+      if (activeSheet || tweaksOpen || eventPanelOpen || frontCovered) return;
       if (!booted) return;
       e.preventDefault();
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       void pressPtt();
     },
-    [activeSheet, tweaksOpen, eventPanelOpen, booted, pressPtt],
+    [activeSheet, tweaksOpen, eventPanelOpen, frontCovered, booted, pressPtt],
   );
 
   const handlePointerUp = useCallback(
@@ -717,7 +879,7 @@ export function App() {
     };
     const down = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat || isFormEl(e.target)) return;
-      if (activeSheet || tweaksOpen || eventPanelOpen) return;
+      if (activeSheet || tweaksOpen || eventPanelOpen || frontCovered) return;
       e.preventDefault();
       void pressPtt();
     };
@@ -732,7 +894,14 @@ export function App() {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [activeSheet, tweaksOpen, eventPanelOpen, pressPtt, releasePtt]);
+  }, [
+    activeSheet,
+    tweaksOpen,
+    eventPanelOpen,
+    frontCovered,
+    pressPtt,
+    releasePtt,
+  ]);
 
   // ── Orb state derivation ──────────────────────────────────────────────────
   const liveOrbState: OrbState = booted
@@ -748,8 +917,14 @@ export function App() {
       })
     : bootOrbState;
 
+  // Front mode: the orb turns slowly while the person's Huxley wakes up.
+  const frontOrbState: OrbState | null =
+    booted && (phase?.kind === "waking" || phase?.kind === "connecting")
+      ? "thinking"
+      : null;
   // Tweaks demo-state override (dev panel only)
-  const effectiveOrbState: OrbState = tweaks.demoState ?? liveOrbState;
+  const effectiveOrbState: OrbState =
+    tweaks.demoState ?? frontOrbState ?? liveOrbState;
 
   // ── CSS vars from appearance ───────────────────────────────────────────────
   const eff = { ...appearance, ...tweaks }; // tweaks take precedence for live editing
@@ -851,18 +1026,28 @@ export function App() {
   const handlePersonaPick = useCallback(
     (name: string) => {
       playback.playPersonaSwap();
+      if (isFront) frontStore.setPersona(name);
       ws.selectPersona(name);
       setActiveSheet(null);
     },
-    [ws],
+    [ws, isFront],
   );
+  const triesShown = isFront && !triesHidden.includes(selectedPersonaId);
+  const setTriesShown = useCallback((persona: string, shown: boolean) => {
+    setTriesHidden((prev) => {
+      const next = prev.filter((p) => p !== persona);
+      if (!shown) next.push(persona);
+      frontStore.setTriesHidden(next);
+      return next;
+    });
+  }, []);
 
   // ── Orb scale when transcript is open ────────────────────────────────────
   const orbScale = transcriptOpen ? 0.62 : 1;
 
   return (
     <div className="hux-root">
-      <div className="hux-stage">
+      <div className="hux-stage" ref={stageRef}>
         {/* Top chrome */}
         <header className="hux-topbar">
           <button
@@ -874,17 +1059,70 @@ export function App() {
           <div className="hux-brand">
             <div className="hux-wordmark">huxley</div>
           </div>
-          <button className="hux-chip" onClick={() => setActiveSheet("device")}>
+          <button
+            className="hux-chip"
+            onClick={() =>
+              setActiveSheet(isFront ? "front-personas" : "device")
+            }
+          >
             {selectedPersonaLabel}
             <span className="hux-chip-arrow">{"\u203a"}</span>
           </button>
         </header>
-        <div className="hux-subbar" title={ws.activeUrl ?? undefined}>
+        <div
+          className="hux-subbar"
+          title={isFront ? undefined : (ws.activeUrl ?? undefined)}
+        >
           <span className={`hux-conn-dot ${ws.connected ? "on" : "off"}`} />
-          <span className="hux-conn-host">{connLabel}</span>
-          <span className="hux-conn-sep">{"\u00b7"}</span>
+          {/* The server's host is a workbench detail; testers get the dot. */}
+          {!isFront && (
+            <>
+              <span className="hux-conn-host">{connLabel}</span>
+              <span className="hux-conn-sep">{"\u00b7"}</span>
+            </>
+          )}
           <span className="hux-conn-time">{timeStr}</span>
         </div>
+        {isFront && (
+          <>
+            <nav className="hux-front-links">
+              <button
+                className={`hux-front-link${triesShown ? " on" : ""}`}
+                aria-pressed={triesShown}
+                onClick={() => setTriesShown(selectedPersonaId, !triesShown)}
+              >
+                {t("front.links.tryThis")}
+              </button>
+              <button
+                className="hux-front-link"
+                onClick={() => setActiveSheet("front-about")}
+              >
+                {t("front.links.about")}
+              </button>
+              <button
+                className="hux-front-link"
+                onClick={() => setActiveSheet("front-feedback")}
+              >
+                {t("front.links.report")}
+              </button>
+            </nav>
+            {allowanceNote && (
+              <div className="hux-front-allowance" role="status">
+                {t(
+                  allowanceNote === "today"
+                    ? "front.allowanceToday"
+                    : "front.allowanceTotal",
+                )}
+              </div>
+            )}
+            {triesShown && (
+              <TryCards
+                persona={selectedPersonaId}
+                onHide={() => setTriesShown(selectedPersonaId, false)}
+              />
+            )}
+          </>
+        )}
 
         {/* Orb hero */}
         <main className="hux-hero">
@@ -908,34 +1146,44 @@ export function App() {
             />
           </div>
 
-          <div className="hux-status" key={effectiveOrbState}>
-            <div className="hux-status-line">{statusLabel}</div>
-            {/* T1.16 — when the server says session_ready=false, the
+          {phase !== null &&
+          phase.kind !== "invite" &&
+          phase.kind !== "over_quota" ? (
+            <FrontStatusBlock
+              key={`front-${phase.kind}`}
+              phase={phase}
+              onRetry={ws.retryNow}
+            />
+          ) : (
+            <div className="hux-status" key={effectiveOrbState}>
+              <div className="hux-status-line">{statusLabel}</div>
+              {/* T1.16: when the server says session_ready=false, the
                 "Hold to talk" hint is a lie. Show the server's
                 session_error (or a generic "not ready" fallback)
                 instead, so the user sees a real reason rather than
                 pressing PTT and getting silence. */}
-            {effectiveOrbState === "idle" &&
-              booted &&
-              (ws.sessionReady ? (
-                <div className="hux-hint">{t("orbHint")}</div>
-              ) : (
+              {effectiveOrbState === "idle" &&
+                booted &&
+                (ws.sessionReady ? (
+                  <div className="hux-hint">{t("orbHint")}</div>
+                ) : (
+                  <div
+                    className="hux-hint"
+                    style={{ color: "var(--hux-fg)", opacity: 0.9 }}
+                  >
+                    {ws.sessionError ?? t("orbStatus.notReady")}
+                  </div>
+                ))}
+              {micError && (
                 <div
                   className="hux-hint"
                   style={{ color: "var(--hux-fg)", opacity: 0.9 }}
                 >
-                  {ws.sessionError ?? t("orbStatus.notReady")}
+                  {micError}
                 </div>
-              ))}
-            {micError && (
-              <div
-                className="hux-hint"
-                style={{ color: "var(--hux-fg)", opacity: 0.9 }}
-              >
-                {micError}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </main>
 
         {/* Transcript drawer */}
@@ -976,7 +1224,7 @@ export function App() {
             sheetClassName={sheetClass}
           />
         )}
-        {activeSheet === "device" && (
+        {!isFront && activeSheet === "device" && (
           <DeviceSheet
             onClose={() => setActiveSheet(null)}
             device={{
@@ -1006,7 +1254,7 @@ export function App() {
             sheetClassName={sheetClass}
           />
         )}
-        {activeSheet === "skills" && (
+        {!isFront && activeSheet === "skills" && (
           <SkillsSheet
             skillsState={ws.skillsState}
             marketplaceState={ws.marketplaceState}
@@ -1036,7 +1284,8 @@ export function App() {
             sheetClassName={sheetClass}
           />
         )}
-        {activeSheet === "skill-config" &&
+        {!isFront &&
+          activeSheet === "skill-config" &&
           ws.skillsState &&
           activeSkillName !== null &&
           (() => {
@@ -1069,7 +1318,7 @@ export function App() {
               />
             );
           })()}
-        {activeSheet === "logs" && (
+        {!isFront && activeSheet === "logs" && (
           <LogsSheet
             onClose={() => setActiveSheet(null)}
             statusLog={ws.statusLog}
@@ -1078,10 +1327,56 @@ export function App() {
             sheetClassName={sheetClass}
           />
         )}
+        {front && activeSheet === "front-personas" && (
+          <PersonaSheet
+            personas={front.personas}
+            current={selectedPersonaId}
+            onPick={handlePersonaPick}
+            onClose={() => setActiveSheet(null)}
+            disabled={ws.activeClaimId !== null || ws.activeStream !== null}
+            sheetClassName={sheetClass}
+          />
+        )}
+        {front && activeSheet === "front-about" && (
+          <AboutSheet
+            name={front.person.name}
+            privacyUrl={front.privacy_url}
+            onClose={() => setActiveSheet(null)}
+            sheetClassName={sheetClass}
+          />
+        )}
+        {front && activeSheet === "front-feedback" && (
+          <FeedbackSheet
+            persona={selectedPersonaId}
+            getTurnId={() => ws.lastTurnId}
+            onClose={() => setActiveSheet(null)}
+            sheetClassName={sheetClass}
+          />
+        )}
       </div>
 
+      {/* Front mode full-screen pages, over everything else. */}
+      {isFront && phase?.kind === "invite" && (
+        <InviteOnlyScreen message={phase.message} />
+      )}
+      {isFront && phase?.kind === "over_quota" && (
+        <OverQuotaScreen message={phase.message} />
+      )}
+      {front &&
+        !welcomed &&
+        phase?.kind !== "invite" &&
+        phase?.kind !== "over_quota" && (
+          <WelcomeScreen
+            name={front.person.name}
+            onStart={() => {
+              frontStore.setWelcomed();
+              setWelcomed(true);
+            }}
+          />
+        )}
+
       {/* Tweaks panel (dev) */}
-      {tweaksOpen && (
+      {!isFront && tweaksOpen && (
         <TweaksPanel
           tweaks={tweaks}
           onChange={(patch) => setTweaks((t) => ({ ...t, ...patch }))}
@@ -1094,7 +1389,7 @@ export function App() {
           registered via ctx.subscribe_client_event. Incoming server_event
           messages already surface in the existing dev-event log via
           useWs.ts's `server_event:<key>` push. */}
-      {eventPanelOpen && (
+      {!isFront && eventPanelOpen && (
         <ClientEventPanel
           onClose={() => setEventPanelOpen(false)}
           onSend={(event, data) => {
@@ -1107,15 +1402,17 @@ export function App() {
       {/* T1.21 — diagnostic panel. Ctrl+Shift+\ toggles, ?diag=1 auto-
           opens. Renders on top of everything (zIndex 9999) so it's
           never covered by an active sheet. */}
-      <DiagnosticPanel
-        ws={ws}
-        open={diagOpen}
-        onClose={() => setDiagOpen(false)}
-      />
+      {!isFront && (
+        <DiagnosticPanel
+          ws={ws}
+          open={diagOpen}
+          onClose={() => setDiagOpen(false)}
+        />
+      )}
 
       {/* Marketplace v2 Phase D — install flow overlays. Sit on top of
           every sheet at zIndex 100 so they're never visually covered. */}
-      {pendingInstall !== null && ws.installState === null && (
+      {!isFront && pendingInstall !== null && ws.installState === null && (
         <InstallConfirmModal
           entry={pendingInstall}
           onConfirm={() => {
@@ -1125,7 +1422,7 @@ export function App() {
           onCancel={() => setPendingInstall(null)}
         />
       )}
-      {ws.installState !== null && (
+      {!isFront && ws.installState !== null && (
         <InstallProgressOverlay
           state={ws.installState}
           connected={ws.connected}

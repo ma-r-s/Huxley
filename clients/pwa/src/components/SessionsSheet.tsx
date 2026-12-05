@@ -211,7 +211,7 @@ function formatDuration(
   if (!endedAt) return t("sessions.live");
   const start = parseSqliteUtc(startedAt);
   const end = parseSqliteUtc(endedAt);
-  if (!start || !end) return "—";
+  if (!start || !end) return "?"; // unparseable timestamps
   const ms = end.getTime() - start.getTime();
   const minutes = Math.max(1, Math.round(ms / 60000));
   if (minutes < 60) return `${minutes}m`;

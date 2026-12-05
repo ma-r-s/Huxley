@@ -78,6 +78,14 @@ export class MicCapture {
    */
   releaseWhenIdle = false;
 
+  /**
+   * getUserMedia's echoCancellation. Off by default: the model gets the
+   * raw voice. Front mode turns it on for iOS browsers only, see
+   * IOS_BROWSER_MIC_ECHO_CANCELLATION in lib/front.ts. Read at the next
+   * stream acquisition.
+   */
+  echoCancellation = false;
+
   // Press-to-first-frame telemetry: if re-opening the mic per press clips
   // the first word, this number shows it.
   private openedAt: number | null = null;
@@ -189,7 +197,7 @@ export class MicCapture {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
-            echoCancellation: false,
+            echoCancellation: this.echoCancellation,
             noiseSuppression: false,
             autoGainControl: false,
           },
