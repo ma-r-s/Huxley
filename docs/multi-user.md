@@ -78,11 +78,11 @@ huxley-users feedback                             # the latest "Report a problem
 
 ## Money (Mario's call: a project in grandpa's org)
 
-Grandpa's org has a **$30/month enforced limit** and the only credit. Three guards, strongest first:
+Grandpa's org has a **$30/month enforced limit** and the only credit, and **the credit is shared**: on 2026-12-05 the balance was **$19.13 with auto-reload off**, and grandpa's walkie stops when it reaches $0, whatever the monthly limits say. Grandpa's own use is small ($0.01 in the first five days of December). So the testers' caps are kept under the balance, not just under the org limit. Three guards, strongest first:
 
-1. **The front's caps**, per person per day (their midnight) and in total, and for everyone per month. Spend is each Huxley's `cost.response_done` lines, read by the front every 5 s, plus an estimate for transcribing what people say ($0.006 per minute of speech it forwarded), which those lines don't include. Past a cap, the **next press** is refused with a reason the app shows and the call ends (`4402`). The front also checks every 5 s during a call, so replies nobody pressed for (a reminder firing, a reconnect playing what was queued) end the call too: a call can overrun a cap by at most about 5 s of spend. Default: $1 a day and $5 in all per person, $20 a month for everyone (`front.toml`).
-2. **The project's budget** in OpenAI, a few dollars above the monthly cap: the backstop if the front's accounting is ever wrong (OpenAI's enforcement lags).
-3. **The org limit raised by the same amount**, so grandpa keeps his full $30.
+1. **The front's caps**, per person per day (their midnight) and in total, and for everyone per month. Spend is each Huxley's `cost.response_done` lines, read by the front every 5 s, plus an estimate for transcribing what people say ($0.006 per minute of speech it forwarded), which those lines don't include. Past a cap, the **next press** is refused with a reason the app shows and the call ends (`4402`). The front also checks every 5 s during a call, so replies nobody pressed for (a reminder firing, a reconnect playing what was queued) end the call too: a call can overrun a cap by at most about 5 s of spend. Default: $1 a day and $5 in all per person, $20 a month for everyone (`front.toml`). **On the Pi the monthly cap for everyone is $8** until more credit is bought, so grandpa keeps at least $11 of the balance.
+2. **The project's hard limit** in OpenAI (`huxley-testers`, **$10/month, enforced**, an email at $10), a little above the front's monthly cap: the backstop if the front's accounting is ever wrong (OpenAI's enforcement lags). Grandpa keeps at least $9 of today's balance even if both fail.
+3. **More credit before more testers.** Raising the testers' caps means buying credit (or turning on auto-reload) first; the org limit ($30) only matters after that.
 
 What the caps don't see: the conversation summary a Huxley writes when a session ends (one small text call). Measured: **$0.0053 per reply** on average (204 production replies); a 15-minute try is about 30 replies, about **$0.16**. The local end-to-end run on 2026-12-05 counted $0.0055 for two questions: the Huxley's own $0.0051 (three replies) plus $0.0004 of transcription estimate for 4.1 s of speech.
 
@@ -133,7 +133,7 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 ## What's left
 
 - [x] **The public URL** (2026-12-05): tunnel `huxley-try` (dashboard-managed) with one route, `try.ma-r-s.com -> http://localhost:8790`, anything else 404; a proxied CNAME `try`; its token in `~/.config/huxley-try-tunnel/env` on the Pi (mode 600, written straight from the API, never displayed); the connector is the container `huxley-try-tunnel`. Made with `cf zero-trust tunnels cloudflared create/configurations update/token get` and `cf dns records create`.
-- [ ] **Mario: the OpenAI key.** Project `huxley-testers` in grandpa's org, a key for it into `~/.config/huxley-front/openai.env` on the Pi as `HUXLEY_OPENAI_API_KEY=...`, the project's monthly budget ($25), and the org limit raised by the same amount.
+- [ ] **The OpenAI key.** Done 2026-12-05: project `huxley-testers` in grandpa's org, its $10 enforced limit, the front's $8 monthly cap. Left: Mario creates the key (service account `huxley-front-pi`, prepared in the dashboard) and puts it in `~/.config/huxley-front/openai.env` on the Pi (`pbpaste | ssh ...`, never displayed).
 - [ ] **P2 (Mario, 2 minutes on the iPhone)**: open your own link, talk (speaker or earpiece?), add to home screen and open it (still signed in? mic prompt?), lock and unlock.
 - [ ] **The Librarian's books**: a public-domain LibriVox recording (e.g. _The Adventures of Sherlock Holmes_) in `~/huxley-library` on the Pi, and `library = "~/huxley-library"` in `front.toml`. Until then the Librarian's shelf is empty.
 - [ ] **Rehearsal** (Mario and one friend, on cellular), then the SF invite.

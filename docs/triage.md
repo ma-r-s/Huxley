@@ -6348,4 +6348,4 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 **Docs**: `docs/multi-user.md` (v3), `docs/protocol.md` (Connect secret), `docs/observability.md` (The front door), `docs/decisions.md` (2026-12-05 ADR), `docs/vision.md` (Not multi-user, clarified), `docs/README.md`, `CLAUDE.md`, `server/front/README.md`, `scripts/pi/README.md`, `docs/skills/search.md` (private hosts).
 
-**Left**: the OpenAI project key (Mario); P2 on Mario's iPhone; the Librarian's public-domain books; rehearsal on cellular; then the invite.
+**Found 2026-12-05**: the org's credit ($19.13, auto-reload off) is shared with grandpa, so the caps were set under it: project hard limit $10, the front's monthly cap $8 on the Pi. **Left**: the OpenAI key itself (Mario: create and copy; the dialog is prepared); P2 on Mario's iPhone; the Librarian's public-domain books; rehearsal on cellular; then the invite.
