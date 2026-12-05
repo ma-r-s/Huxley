@@ -611,6 +611,36 @@ Gaps: what a card would need that the server does not log yet (each a candidate 
 - **Spotify logged out at start**: fixed 2026-10-17. `spotify.auth_state` is now logged on every answer (it used to be only on a change, so a player logged out from the first message showed only when a play was refused), and `spotify.not_logged_in` warns after 2 minutes logged out.
 - **`connection_failed` has a structured reason only for a refusal** (`refused=<code>`, T1.43); otherwise quota versus network is read from the traceback. A refused answer can also come as a failed `response.done`: the provider logs it as `session.response_refused via=response_done`, which the watch does not read yet (it reads `session.rx.error code=`).
 - **Battery** (F-0025), **rollback and update probation** (T1.43 W4): no signal yet. (The box's disk the watcher reads itself.)
+## The front door (huxley-front)
+
+The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to the journal: `journalctl --user -u huxley-front -o cat`. Every line about a person carries `person` (their id); no line carries a link, a sign-in or a connect secret: a link appears as `token`, the first 8 hex digits of its SHA-256. A refused origin is logged as `origin` (the header and `site=` its `Sec-Fetch-Site`).
+
+| Event | When | Key fields |
+| --- | --- | --- |
+| `front.start` | The front started. | `bind`, `origin`, `people` |
+| `front.join.page` | Someone opened a link (a preview opens it too; nothing is spent). | `token`, `reason` (`ok`, `unknown`, `expired`, `used_up`, `revoked`, `ended`), `person` |
+| `front.join.redeemed` | A link signed someone in. | `person`, `token`, `uses`, `ua` |
+| `front.join.refused` | A sign-in POST refused. | `token`, `reason` (as above, or `origin`), `origin` |
+| `front.join.already_in` | A link opened by someone already signed in as that person: sent to the app, nothing spent. | `person`, `token` |
+| `front.auth.refused` | `/api/me`, a POST or the socket without a valid sign-in or from another site. | `path`, `reason` (`unknown`, `expired`, `revoked`, `ended`, `origin`), `origin` |
+| `front.ws.open` / `front.ws.closed` | A call through the front. `closed` is the call's summary. | `persona`, `lang`; `by` (`client`, `upstream`, `front`), `code` sent to the app, `upstream_code`, `seconds`, `waited_ms` (for their Huxley), `frames_in`, `frames_out`, `audio_s` (speech forwarded), `dropped` (type: count) |
+| `front.ws.waking` / `front.ws.upstream_up` | Their Huxley wasn't answering yet (starting, restarting); then it did. | `error`, `port`; `waited_ms`, `attempts` |
+| `front.ws.wake_timeout` (error) | Their Huxley didn't come up within `wake_timeout_seconds`: the app got `4500`. Read their `logs/console.log` and `systemctl --user status huxley-person@<id>`. | `attempts`, `error`, `port` |
+| `front.ws.upstream_refused` (error) | Their Huxley refused the connect secret: their `huxley.env` and the database disagree (`huxley-users render <id> --restart`). | `status` |
+| `front.ws.signed_out` | An open call's person was revoked, wiped or their invite ended: closed `4401`. | `reason` |
+| `front.ws.forward_failed` / `front.ws.task_failed` (error) / `front.ws.watch_failed` | Their Huxley went away while the front was sending; a part of the call failed unexpectedly (the call ends, `by=front_error`); the every-5-s check couldn't read the database (next tick). | `error`; `task`, `error`; `error` |
+| `front.rx.dropped` | The app sent something the front doesn't forward (first of each type per call; the count is in `front.ws.closed`): a type it doesn't forward, `client_event:<name>` (not the app's telemetry), `rate:<type>` (over the call's rate), `inbox_full`, `oversize`. | `type` |
+| `front.cap.refused` | A call, a press, or an open call at its every-5-s check refused for an allowance: `4402`. | `reason` (`daily`, `total`, `all`), `today_usd`, `total_usd`, `month_all_usd` |
+| `front.spend.read` | New replies or errors read from a person's log. | `replies`, `usd`, `errors`, `rotated` |
+| `front.spend.read_failed` / `front.spend.loop_failed` | Reading a log failed (the next pass retries). | `error` |
+| `front.timezone.set` / `front.timezone.kept` / `front.timezone.refused` | The phone's timezone, first visit only: their personas re-rendered and their Huxley restarting in the background (a call meanwhile waits, "waking"); a later, different one ignored (`huxley-users set` changes it); not a timezone. | `timezone`; `timezone`, `sent`; `value` |
+| `front.feedback` | "Report a problem". The note is also in the database (`huxley-users feedback`). | `persona`, `turn_id`, `note` (first 500 characters) |
+| `front.unit.failed` / `front.unit.skipped` | A `systemctl --user` call failed; or wasn't made (`systemctl = false`). | `args`, `code`, `stderr` |
+
+The app adds its own `client_event`s, in the person's Huxley log as `client.front.*`: `front.mic_constraints` (`echo_cancellation`, `ios_browser`), `front.wake_lock` (`acquired`, `failed`, `unsupported`), `front.page_reload` (`reason`: `stuck_connecting`, a socket WebKit left stuck after the background; `halt_return`, back to the front on a stopped screen).
+
+**One person's day**: `journalctl --user -u huxley-front -o cat | grep '"person": "alex-kim"'`, then their Huxley's own log, `~/huxley-people/alex-kim/logs/huxley.log`, for what was said and done.
+
 ## When something looks wrong
 
 The dev workflow:

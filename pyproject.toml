@@ -13,6 +13,7 @@ members = [
     "server/skills/stocks",
     "server/skills/spotify",
     "server/watch",
+    "server/front",
 ]
 # Standalone CAD project (build123d), not part of the server workspace.
 exclude = ["clients/firmware/enclosure"]
@@ -71,6 +72,7 @@ known-first-party = [
     "huxley_skill_stocks",
     "huxley_skill_spotify",
     "huxley_watch",
+    "huxley_front",
 ]
 
 [tool.mypy]

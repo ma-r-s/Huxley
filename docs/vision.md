@@ -18,7 +18,7 @@ The dream: **adding a capability to your voice agent should be as easy as `pip i
 
 - **Not a chatbot.** Voice-first means the conversation runs in real time, with interruption, with side effects (audio playback, notifications), not turn-by-turn text.
 - **Not Alexa.** No walled garden, no certification fees, no centralized cloud lock-in. Skills are open code; personas are your config.
-- **Not multi-user.** One person talks to one agent. Multi-tenant SaaS is a different product, out of scope.
+- **Not multi-user.** One person talks to one agent. Several people on one box each get their own agent behind a front door ([multi-user.md](./multi-user.md)); the agent itself never holds two people. Multi-tenant SaaS is a different product, out of scope.
 - **Not a model.** Huxley wraps OpenAI's Realtime API today; the architecture leaves room for other providers, but Huxley itself doesn't train or serve models.
 
 ## Who it's for

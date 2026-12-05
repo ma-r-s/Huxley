@@ -195,3 +195,30 @@ the walkie tells Mario's phone itself when it can't reach the server), and
 its unauthenticated probes filled `server.auth.refused` (about 290 a day),
 a warning meant for real intruders. Deleted with its KV namespace at
 Mario's OK, 2026-10-14. The source is in git history (41b7fb96).
+
+## Testers: huxley-front on try.ma-r-s.com (T1.60)
+
+Other people use Huxley from their phones through the front
+([docs/multi-user.md](../../docs/multi-user.md)), which never touches
+grandpa: its own checkout (`~/huxley-front`, from the `front` ref of
+`~/huxley.git`, never `main`), its own units (`huxley-front.service`,
+`huxley-person@<id>.service`, one always-on Huxley per person on
+127.0.0.1:8801 and up), its own tunnel (`huxley-try`, `try-tunnel.sh`) and
+its own OpenAI key (`~/.config/huxley-front/openai.env`). Each person's
+Huxley waits for grandpa's `/health` at boot and runs behind it for memory,
+CPU and disk; all of them share `huxley-people.slice` (4 GB at most,
+together).
+
+Deploy from the Mac, on a clean tree: `scripts/pi/deploy-front.sh` (builds
+the app, pushes the commit, syncs, installs the units, restarts the front
+and every person's Huxley).
+
+```bash
+huxley-users add "Alex Kim"                    # prints the invite message
+huxley-users list                              # who, last seen, replies, spend
+systemctl --user status huxley-front 'huxley-person@*'
+systemctl --user status huxley-people.slice        # their memory, together
+journalctl --user -u huxley-front -o cat       # JSON; events in docs/observability.md
+tail -f ~/huxley-people/<id>/logs/huxley.log   # one person's Huxley
+curl -s http://127.0.0.1:8790/api/health
+```

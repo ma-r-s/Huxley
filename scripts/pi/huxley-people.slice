@@ -1,0 +1,13 @@
+# systemd USER slice: every tester's Huxley (huxley-person@.service) runs
+# in here, so together they can't take the memory or CPU grandpa's walkie
+# needs. The Pi has 16 GB; grandpa's server peaks near 250 MB.
+# Installed by scripts/pi/deploy-front.sh (docs/multi-user.md).
+
+[Unit]
+Description=Testers' Huxleys (huxley-front)
+
+[Slice]
+MemoryHigh=3G
+MemoryMax=4G
+CPUWeight=20
+IOWeight=20

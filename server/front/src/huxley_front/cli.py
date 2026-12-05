@@ -1,0 +1,311 @@
+"""`huxley-users`: who can use Huxley through the front, and how much.
+
+    huxley-users add "Alex Kim" [--email E] [--daily 1] [--total 5] [--until 2027-01-31] [--timezone TZ]
+    huxley-users link alex-kim          a fresh personal link (the old ones keep working)
+    huxley-users list                   who, last seen, replies and spend
+    huxley-users set alex-kim --daily 2 [--total 10] [--until DATE | --no-end] [--name N] [--timezone TZ]
+    huxley-users revoke alex-kim        signed out everywhere now, links dead, their Huxley stopped
+    huxley-users restore alex-kim       active again (send a new link)
+    huxley-users wipe alex-kim --yes    their directory and record deleted (spend kept)
+    huxley-users spend                  today, this month, per person
+    huxley-users feedback               the latest "Report a problem" notes
+    huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
+
+A person is named by id, name or email.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from datetime import date
+from pathlib import Path
+from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
+from huxley_front.db import Database, Person, local_day, now_utc
+from huxley_front.people import Units, person_dir, render_person, slug
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
+class CliError(Exception):
+    pass
+
+
+def _tz(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        msg = f"unknown timezone {value!r} (e.g. America/Los_Angeles)"
+        raise CliError(msg) from exc
+    return value
+
+
+def _date(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError as exc:
+        msg = f"not a date: {value!r} (YYYY-MM-DD)"
+        raise CliError(msg) from exc
+
+
+def _person(db: Database, key: str) -> Person:
+    person = db.find_person(key)
+    if person is None:
+        msg = f"nobody called {key!r} (huxley-users list)"
+        raise CliError(msg)
+    return person
+
+
+def invite_message(cfg: FrontConfig, person: Person, token: str) -> str:
+    link = f"{cfg.public_origin}/join/{token}"
+    first = person.name.split()[0]
+    return (
+        f"Hi {first}! Here's your personal link to try Huxley, a voice assistant "
+        "you talk to like a walkie-talkie:\n\n"
+        f"{link}\n\n"
+        "Open it on your phone (Safari or Chrome). Hold the button, talk, let go. "
+        'It runs in the browser; "Add to Home Screen" makes it full screen. '
+        f"The link is just for you and works for {cfg.invite_days} days."
+    )
+
+
+def _print_link(cfg: FrontConfig, db: Database, person: Person) -> None:
+    token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+    print("--- message to send ---")
+    print(invite_message(cfg, person, token))
+    print("-----------------------")
+
+
+def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person_id = slug(args.name)
+    if db.person(person_id) is not None:
+        msg = f"{person_id!r} exists already (huxley-users link {person_id})"
+        raise CliError(msg)
+    person = db.add_person(
+        person_id=person_id,
+        name=args.name,
+        email=args.email,
+        daily_usd=args.daily if args.daily is not None else cfg.daily_usd,
+        total_usd=args.total if args.total is not None else cfg.total_usd,
+        expires_on=_date(args.until),
+        timezone=_tz(args.timezone),
+        port=db.free_port(cfg.port_base),
+    )
+    root = render_person(cfg, person)
+    if not args.no_start:
+        units.enable_now(person.id)
+    print(
+        f"added {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
+        f"${person.total_usd:g} in all, dir {root}"
+    )
+    _print_link(cfg, db, person)
+
+
+def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    if person.status != "active":
+        msg = f"{person.id} is {person.status} (huxley-users restore {person.id})"
+        raise CliError(msg)
+    _print_link(cfg, db, person)
+
+
+def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    people = db.people()
+    if not people:
+        print("nobody yet: huxley-users add NAME")
+        return
+    rows = db.spend_rows()
+    print(
+        f"{'id':<16} {'status':<8} {'last seen':<17} {'replies':>7} {'errors':>6} "
+        f"{'today $':>8} {'total $':>8} {'limits':<14} until"
+    )
+    for p in people:
+        today = local_day(p.timezone, now_utc())
+        mine = [r for r in rows if r.person_id == p.id]
+        replies = sum(r.replies for r in mine)
+        errors = sum(r.errors for r in mine)
+        today_usd = sum(r.usd for r in mine if r.day == today)
+        total = sum(r.usd for r in mine)
+        seen = (p.last_seen_at or "never")[:16].replace("T", " ")
+        limits = f"{p.daily_usd:g}/d {p.total_usd:g}"
+        print(
+            f"{p.id:<16} {p.status:<8} {seen:<17} {replies:>7} {errors:>6} "
+            f"{today_usd:>8.3f} {total:>8.3f} {limits:<14} {p.expires_on or '-'}"
+        )
+    print(f"\nall testers this month: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g}")
+
+
+def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    fields: dict[str, object] = {}
+    if args.daily is not None:
+        fields["daily_usd"] = args.daily
+    if args.total is not None:
+        fields["total_usd"] = args.total
+    if args.until is not None:
+        fields["expires_on"] = _date(args.until)
+    if args.no_end:
+        fields["expires_on"] = None
+    if args.name is not None:
+        fields["name"] = args.name
+    if args.email is not None:
+        fields["email"] = args.email
+    tz_changed = args.timezone is not None and args.timezone != person.timezone
+    if args.timezone is not None:
+        fields["timezone"] = _tz(args.timezone)
+    if not fields:
+        msg = "nothing to set"
+        raise CliError(msg)
+    person = db.update_person(person.id, **fields)
+    if tz_changed:
+        render_person(cfg, person)
+        if person.status == "active":
+            units.restart(person.id)
+    print(f"{person.id}: " + ", ".join(f"{k}={v}" for k, v in fields.items()))
+
+
+def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    db.revoke(person.id)
+    units.stop_disable(person.id)
+    print(
+        f"{person.id} revoked: signed out, links dead, Huxley stopped. Open calls end within seconds."
+    )
+
+
+def cmd_restore(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    person = db.update_person(person.id, status="active")
+    render_person(cfg, person)
+    units.enable_now(person.id)
+    print(f"{person.id} active again. Send a new link: huxley-users link {person.id}")
+
+
+def cmd_wipe(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    if not args.yes:
+        msg = f"this deletes {person_dir(cfg, person.id)} and {person.id}'s record: add --yes"
+        raise CliError(msg)
+    db.revoke(person.id)
+    units.stop_disable(person.id)
+    root = person_dir(cfg, person.id)
+    if root.is_dir():
+        shutil.rmtree(root)
+    db.delete_person(person.id)
+    print(f"{person.id} wiped: directory and record deleted (spend kept for the monthly total).")
+
+
+def cmd_spend(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    month = now_utc().strftime("%Y-%m")
+    rows = db.spend_rows(f"{month}-01")
+    by: dict[str, tuple[float, int, float]] = {}
+    for r in rows:
+        usd, replies, audio = by.get(r.person_id, (0.0, 0, 0.0))
+        by[r.person_id] = (usd + r.usd, replies + r.replies, audio + r.audio_seconds)
+    print(f"{month}: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g} for everyone")
+    for person_id, (usd, replies, audio) in sorted(by.items(), key=lambda kv: -kv[1][0]):
+        print(f"  {person_id:<16} ${usd:.3f}  {replies} replies  {audio / 60:.1f} min spoken")
+
+
+def cmd_feedback(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    notes = db.feedback(args.limit)
+    if not notes:
+        print("no notes yet")
+    for n in notes:
+        print(f"{n['at']}  {n['person_id']}  {n['persona'] or '-'}  turn {n['turn_id'] or '-'}")
+        print(f"    {n['note']}")
+
+
+def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    people = [_person(db, args.who)] if args.who else db.people()
+    for person in people:
+        if person.status != "active":
+            continue
+        render_person(cfg, person)
+        if args.restart:
+            units.restart(person.id)
+        print(f"rendered {person.id}" + (" and restarted" if args.restart else ""))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="huxley-users",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    add = sub.add_parser("add", help="invite someone")
+    add.add_argument("name")
+    add.add_argument("--email")
+    add.add_argument("--daily", type=float)
+    add.add_argument("--total", type=float)
+    add.add_argument("--until", help="last day, YYYY-MM-DD")
+    add.add_argument("--timezone", help="IANA name; otherwise their phone's, at first visit")
+    add.add_argument("--no-start", action="store_true", help="don't start their Huxley")
+    add.set_defaults(func=cmd_add)
+
+    for name, func, text in (
+        ("link", cmd_link, "a fresh personal link"),
+        ("revoke", cmd_revoke, "cut someone off now"),
+        ("restore", cmd_restore, "undo revoke"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("who")
+        p.set_defaults(func=func)
+
+    wipe = sub.add_parser("wipe", help="delete someone's data and record")
+    wipe.add_argument("who")
+    wipe.add_argument("--yes", action="store_true")
+    wipe.set_defaults(func=cmd_wipe)
+
+    st = sub.add_parser("set", help="change someone's allowance, end date, name, timezone")
+    st.add_argument("who")
+    st.add_argument("--daily", type=float)
+    st.add_argument("--total", type=float)
+    st.add_argument("--until")
+    st.add_argument("--no-end", action="store_true")
+    st.add_argument("--name")
+    st.add_argument("--email")
+    st.add_argument("--timezone")
+    st.set_defaults(func=cmd_set)
+
+    sub.add_parser("list", help="everyone").set_defaults(func=cmd_list)
+    sub.add_parser("spend", help="this month's spend").set_defaults(func=cmd_spend)
+    fb = sub.add_parser("feedback", help="latest problem reports")
+    fb.add_argument("--limit", type=int, default=20)
+    fb.set_defaults(func=cmd_feedback)
+
+    rd = sub.add_parser("render", help="rewrite persona files (after a deploy)")
+    rd.add_argument("who", nargs="?")
+    rd.add_argument("--restart", action="store_true")
+    rd.set_defaults(func=cmd_render)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    cfg = load_config(args.config)
+    db = Database(cfg.db_path)
+    try:
+        args.func(cfg, db, Units(cfg), args)
+    except CliError as exc:
+        print(f"huxley-users: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

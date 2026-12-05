@@ -1,0 +1,54 @@
+# systemd USER template unit: one person's own Huxley behind huxley-front
+# (docs/multi-user.md). Instance = the person's id (`huxley-users add`
+# enables it; `revoke` and `wipe` disable it). Installed by
+# scripts/pi/deploy-front.sh to ~/.config/systemd/user/.
+#
+# Runs from the front's checkout (~/huxley-front), never grandpa's, in the
+# person's own directory: ~/huxley-people/<id>/ (personas, data, logs).
+# Only the front can reach it: 127.0.0.1 and a connect secret, both in
+# huxley.env. The OpenAI key for testers is in openai.env (mode 600,
+# written by Mario, never in the repo).
+#
+# Grandpa first: started after his server answers /health, and always
+# behind it for memory, CPU and disk. All of them together live in
+# huxley-people.slice, which caps their memory as a group.
+
+[Unit]
+Description=Huxley for %i (huxley-front)
+After=huxley.service
+# A broken one (bad persona, missing key) stops after 10 tries in 5
+# minutes instead of rotating a log every 5 s forever; the person's
+# next call resets it and tries again (Units.astart).
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+Slice=huxley-people.slice
+UMask=0077
+WorkingDirectory=%h/huxley-people/%i
+EnvironmentFile=%h/.config/huxley-front/openai.env
+EnvironmentFile=%h/huxley-people/%i/huxley.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# No RTC on the Pi: timers and reminders need the right clock.
+ExecStartPre=/bin/sh -c 'until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do sleep 2; done'
+# Up to 2 minutes for grandpa's server after a boot, then start anyway.
+ExecStartPre=/bin/sh -c 'i=0; while [ $i -lt 60 ]; do curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8765/health && exit 0; i=$((i+1)); sleep 2; done; exit 0'
+TimeoutStartSec=600
+ExecStart=%h/huxley-front/.venv/bin/huxley
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=always
+RestartSec=5
+# The log is logs/huxley.log (JSON, read by the front for spend). The
+# console copy is this run's only, so nothing outlives the 30-day logs.
+StandardOutput=null
+StandardError=truncate:%h/huxley-people/%i/logs/console.log
+MemoryMax=400M
+CPUWeight=20
+Nice=10
+OOMScoreAdjust=500
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

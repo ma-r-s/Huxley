@@ -1,0 +1,22 @@
+# systemd USER unit for huxley-front (docs/multi-user.md): invite links,
+# the app, the proxy to each person's Huxley, allowances.
+# Installed by scripts/pi/deploy-front.sh. Logs: journalctl --user -u huxley-front -o cat
+
+[Unit]
+Description=huxley-front, the front door for people trying Huxley
+
+[Service]
+Type=simple
+# Its database (and the WAL beside it) holds connect secrets.
+UMask=0077
+WorkingDirectory=%h/huxley-front
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/huxley-front/.venv/bin/huxley-front --config %h/.config/huxley-front/front.toml
+Restart=always
+RestartSec=5
+MemoryMax=300M
+CPUWeight=50
+Nice=5
+
+[Install]
+WantedBy=default.target

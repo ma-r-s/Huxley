@@ -17,7 +17,7 @@ Single source of truth for what Huxley is, what it does, and how it's built. Cod
 11. [**verifying.md**](./verifying.md) — end-to-end smoke-test for a fresh checkout / reviewer
 12. [**review-notes.md**](./review-notes.md) — honest self-assessment for a third-party reviewer: known rough edges, non-issues, how to handle feedback
 13. [**remote-operation.md**](./remote-operation.md): running a device nobody can touch: production server, reach across the internet, remote firmware updates, recording, alerts (the plan for grandpa's walkie)
-14. [**testers.md**](./testers.md): letting other people try Huxley from their iPhones through TestFlight: one server per tester behind a gateway, invite codes, budgets, what they see (T1.60 plan)
+14. [**multi-user.md**](./multi-user.md): letting other people use Huxley from their phones: one always-on Huxley per person behind huxley-front, personal invite links, allowances, what they see, how to run it (T1.60)
 
 ## Worked examples
 

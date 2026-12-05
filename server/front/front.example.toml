@@ -1,0 +1,25 @@
+# huxley-front settings (~/.config/huxley-front/front.toml). Every key is
+# optional; these are the defaults unless marked. docs/multi-user.md.
+
+public_origin = "https://try.ma-r-s.com"
+bind_host = "127.0.0.1"
+bind_port = 8790
+db_path = "~/.local/share/huxley-front/front.db"
+people_root = "~/huxley-people"
+repo_root = "~/huxley-front"
+# The Librarian's books, shared by everyone (default: none, an empty shelf).
+# library = "~/huxley-library"
+
+# Each person's Huxley listens on 127.0.0.1, from this port up.
+port_base = 8801
+default_persona = "chief"
+
+# Allowances in US dollars of OpenAI spend (measured: about $0.005 a reply).
+daily_usd = 1.0           # per person, resets at their midnight
+total_usd = 5.0           # per person, for the whole invite
+monthly_all_usd = 20.0    # everyone together, per calendar month
+invite_days = 14          # how long a link works
+invite_uses = 3           # how many devices one link can sign in
+session_days = 180        # how long a sign-in lasts (pushed out by use)
+
+owner_name = "Mario"

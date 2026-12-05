@@ -35,6 +35,7 @@ Huxley/                              # repo root
 │   │   ├── telegram/                #   huxley-skill-telegram (MTProto comms)
 │   │   └── timers/                  #   huxley-skill-timers (one-shot relative reminders)
 │   ├── watch/                       # huxley-watch: the caregiver's page + alerts (T1.42) + phone app /app/ (T1.46), its own process; reads logs + DB, never writes
+│   ├── front/                       # huxley-front: invite links, the app for testers, one always-on Huxley per person, allowances (T1.60); its own process
 │   └── personas/                    # Persona configs + assets the runtime loads
 │       ├── _shared/                 #   Framework-shared assets (palette of all personas)
 │       │   └── sounds/              #     Earcons rendered by scripts/synth_sounds.py — book_start, book_end, news_start, radio_start, search_start
@@ -68,7 +69,7 @@ Huxley/                              # repo root
 │   ├── roadmap.md                   # framework + persona roadmaps
 │   ├── skill-marketplace.md         # T1.14 spec: v1/v2 split, secrets layout, schema versioning
 │   ├── remote-operation.md          # T1.43 plan: grandpa's walkie run from afar (prod server, reach, OTA, recording, alerts)
-│   ├── testers.md                   # T1.60 plan: TestFlight testers, one server per tester behind a gateway
+│   ├── multi-user.md                # T1.60: other people on their phones, one Huxley per person behind huxley-front
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
 │   ├── skills/{README,authoring,installing,index,audiobooks,news,radio,search,spotify,telegram,timers,reminders}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
@@ -96,7 +97,7 @@ Python (uv workspace; lint/typecheck/test work from repo root):
 uv sync                                                                          # install all workspace packages
 uv run ruff check server/                                                        # lint
 uv run ruff format server/                                                       # format
-uv run mypy server/sdk/src server/runtime/src server/watch/src                    # strict type check
+uv run mypy server/sdk/src server/runtime/src server/watch/src server/front/src   # strict type check
 uv run --package huxley-sdk pytest server/sdk/tests                              # SDK tests
 uv run --package huxley pytest server/runtime/tests                              # runtime tests
 uv run --package huxley-skill-audiobooks pytest server/skills/audiobooks/tests   # audiobooks skill
@@ -109,6 +110,8 @@ uv run --package huxley-skill-stocks pytest server/skills/stocks/tests          
 uv run --package huxley-skill-spotify pytest server/skills/spotify/tests         # spotify skill
 uv run --package huxley-watch pytest server/watch/tests                          # huxley-watch
 uv run --package huxley-watch huxley-watch [--once] [--config FILE]              # the caregiver's page (127.0.0.1:8780) + alerts; server/watch/README.md
+uv run --package huxley-front pytest server/front/tests                          # huxley-front
+scripts/pi/deploy-front.sh                                                       # deploy the front + testers' Huxleys to the Pi (docs/multi-user.md); on the Pi: huxley-users --help
 uv run python scripts/privacy_scan.py                                            # BEFORE ANY PUSH: real numbers/ids in the commits to push (the repo is public)
 cd server/runtime && uv run huxley                                               # run the server (loads .env from server/runtime/)
 # Run Basic in parallel for persona A/B testing:
