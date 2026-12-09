@@ -6379,3 +6379,21 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 **DoD**: refused then redialled goes through; state left by any earlier failure is cleared before dialling; an incoming call's state is kept. The three new tests fail on the old code; Telegram suite 182 green, ruff, mypy.
 
 **Docs**: `docs/skills/telegram.md` (Calling again after a refusal).
+
+## T1.63: His phone's hotspot stays off after the phone restarts (2026-12-09)
+
+**Status**: `blocked` (needs someone with his phone for 5 minutes; which recipe depends on its brand and Android version) · **Effort**: S (phone settings, no code)
+
+**Validated** (production `client.device.hello` lines on the Pi): on his phone's hotspot "Rafael" (2026-10-14 to 11-06) the walkie got online on four days only (Oct 14, Oct 17-18, Oct 19, Nov 6), then not at all for 18 days (Oct 19 17:12Z to Nov 6 18:47Z). The hotspot takes a new random address each time it starts: six in that span, so it was switched back on by hand at least five times. Mario: every time the phone dies and is charged again the hotspot is off, grandpa (blind) can't tell, and he stops using the walkie for days. An offline press already says what to check (F-0039: "No encuentro el internet de tu teléfono..."), but he can't switch a hotspot on himself. Since Nov 8 the walkie has connected only from "Familia Ruiz", so this returns when it is back on the hotspot.
+
+**Second cause, same symptom**: Android switches a hotspot off by itself after some minutes with nothing connected, and the walkie's power switch cuts its battery (T1.57), so a walkie left switched off turns the hotspot off too.
+
+**Fix (on the phone, no code)**:
+- Samsung: Settings > Modes and Routines > Routines > +: If "Mobile hotspot" is off, Then "Mobile hotspot" on (reported working on current One UI, Samsung Community 2026). And hotspot settings > tap the network name > Advanced > "Turn off when no device connected for" > Never.
+- Other brands, Android 15 or older: MacroDroid with its Connectivity Helper (an APK installed on the phone, no PC needed): triggers Device Boot and Hotspot Disabled, action HotSpot On/Off > Enable; switch off the hotspot's own auto-off. On Android 16 and newer the private hotspot API is gone: MacroDroid offers Shizuku (it needs Wi-Fi to restart after every reboot, which he doesn't have) or an experimental "Fake UI touches"; test before relying on it.
+- Either way: the phone lives on its charger at home (a hotspot drains it); on Samsung, "Protect battery" spares the cell.
+- On-site check: restart the phone, unlock it, and the hotspot must come on by itself within a minute.
+
+**Not chosen now**: remote control of his phone (AnyDesk or TeamViewer with unattended access): a standing door into his phone for a 5-minute setup. A SIM in the walkie: a 4G modem on the board (battery, enclosure, firmware); a USB-powered 4G pocket router with its own SIM gives the same always-on network without touching the walkie (the "4G box" of remote-operation.md).
+
+**DoD**: set up on his phone and checked on site; then, in the log, his next phone restart shows as a new hotspot address followed by the walkie back online within minutes, with nobody touching the phone.
