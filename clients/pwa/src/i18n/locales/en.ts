@@ -267,7 +267,7 @@ const en = {
           bookNote:
             "The timer will cut into the book, then the book picks up where it was.",
           skip: "Skip ahead two minutes.",
-          more: "What else do you have?",
+          left: "How much of the book is left?",
         },
         buddy: {
           octopus: "Tell me a fun fact about octopuses.",

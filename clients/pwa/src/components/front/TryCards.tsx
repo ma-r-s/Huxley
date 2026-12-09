@@ -33,7 +33,7 @@ const CARDS: Record<string, Card[]> = {
       note: `${K}.librarian.bookNote`,
     },
     { lines: [{ say: `${K}.librarian.skip` }] },
-    { lines: [{ say: `${K}.librarian.more` }] },
+    { lines: [{ say: `${K}.librarian.left` }] },
   ],
   buddy: [
     { lines: [{ say: `${K}.buddy.octopus` }] },
