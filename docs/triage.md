@@ -6367,3 +6367,15 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 **Shipped**: deployed when idle at 21:27:39 (the restart also carried T1.60's runtime commits, idle for him: no connect secret set). On restart the contact resolved at startup (10 of 14, was 9), and the backfill found his two unread messages and read them to grandpa at 21:28, with the time of each. The other four unresolved contacts get through the first time they write.
 
 **Lessons**: a map built once at startup goes stale the moment anything it depends on changes later in the day; whatever resolves a contact must also teach the map.
+
+## T1.62: Calls to a contact fail after one refused call (2026-12-08)
+
+**Status**: `done` (deploy pending) · **Effort**: S
+
+**Validated** (grandpa's log, Bogotá time): 21:28:49 a call to a contact was refused by his Telegram privacy settings (`telegram.place_call_refused`). He called in at 21:31 (worked), was refused again at 21:32:04, then fixed his settings; the calls at 21:32:54 and 21:33:15 failed with `DH_G_A_HASH_INVALID` from `phone.RequestCall`. Cause, read in py-tgcalls 2.2.11 (`methods/internal/connect_call.py`): the outgoing call's key state is created with `setdefault` and popped only after the peer answers; a refused `request_call` leaves it, the next dial passes its old key hash to `init_exchange` as the peer's, and sends the result as a hash. Only a restart or his own incoming call clears it.
+
+**Fix** (`transport.py`): drop any leftover outgoing state for that person before each dial and after a failed one (`telegram.transport.stale_call_state_cleared`); a ringing incoming call's state is never touched. Trivial item: no critic.
+
+**DoD**: refused then redialled goes through; state left by any earlier failure is cleared before dialling; an incoming call's state is kept. The three new tests fail on the old code; Telegram suite 182 green, ruff, mypy.
+
+**Docs**: `docs/skills/telegram.md` (Calling again after a refusal).

@@ -23,6 +23,8 @@ When the claim ends — grandpa presses PTT, a medication reminder preempts, the
 
 **Single-slot policy**: while a call is active, a second inbound ring raises `ClaimBusyError` at the coordinator. The skill catches it and sends `reject_call` to the peer (they get a BUSY signal). The existing transport-level `_active_user_id` check is still the first line of defense; `ClaimBusyError` is defense in depth.
 
+**Calling again after a refusal** (2026-12-08): py-tgcalls keeps an outgoing call's key-exchange state until the peer answers, so a dial Telegram refuses (`USER_PRIVACY_RESTRICTED`, the contact's settings) left it behind, and every later dial to that person reused it and failed with `DH_G_A_HASH_INVALID` until a restart. The transport now drops that leftover state before each dial and after a failed one (`telegram.transport.stale_call_state_cleared when=before_dial|after_failure`), never the state of a call ringing in.
+
 **Claim-end narration**: on `NATURAL` claim end (peer hangup), the skill fires `inject_turn("la llamada con X terminó")` via `asyncio.create_task` — it cannot await inline because `on_claim_end` runs inside the FocusManager's actor callback chain; awaiting `inject_turn`'s `fm.wait_drained()` from there would deadlock on `Queue.join`. The `create_task` defers the inject to the next event-loop tick when the FM is idle. Fire-through (vs. queue) is guaranteed by the framework's `is_ended`-gated inject check — see [the focus-plane decisions ADR](../decisions.md#2026-04-24--post-smoke-test-fixes-to-the-focus-plane-is_ended-gate-playback-drain-wait-idle-inject-during-claim-claim-title-for-ui).
 
 ### Messaging

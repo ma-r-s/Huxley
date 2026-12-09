@@ -648,11 +648,14 @@ class TelegramTransport:
         if self._call_py is None:
             msg = "place_call() before connect()"
             raise TransportError(msg)
+        await self._drop_stale_outgoing_call(user_id, when="before_dial")
         try:
             await self._start_call_bridge(user_id)
         except TransportError:
+            await self._drop_stale_outgoing_call(user_id, when="after_failure")
             raise
         except Exception as exc:
+            await self._drop_stale_outgoing_call(user_id, when="after_failure")
             # Julián's privacy settings refused grandpa's call (2026-10-14):
             # the raw pyrogram error escaped and he heard only "salió un
             # error". The bridge is already torn down by now.
@@ -670,6 +673,30 @@ class TelegramTransport:
             transport="ExternalMedia",
             sample_rate=OUTBOUND_SAMPLE_RATE_HZ,
             channels=OUTBOUND_CHANNELS,
+        )
+
+    async def _drop_stale_outgoing_call(self, user_id: int, when: str) -> None:
+        """Forget py-tgcalls' half-made outgoing call to `user_id`, if any.
+
+        py-tgcalls (2.2.11) keeps the call's key-exchange state in
+        `_p2p_configs` and drops it only once the peer answers: a dial that
+        Telegram refuses (USER_PRIVACY_RESTRICTED) leaves it behind with
+        the first attempt's key hash in it. The next dial to that person
+        reuses it as if it were *their* key, and Telegram rejects the
+        request with DH_G_A_HASH_INVALID, every time, until a restart or
+        until they call in. 2026-12-08: a contact fixed his privacy
+        settings, and grandpa's next two calls to him still failed so.
+        An incoming call's state (outgoing False) is never touched.
+        """
+        configs = getattr(self._call_py, "_p2p_configs", None)
+        if not isinstance(configs, dict):
+            return
+        state = configs.get(user_id)
+        if state is None or not getattr(state, "outgoing", False):
+            return
+        configs.pop(user_id, None)
+        await logger.ainfo(
+            "telegram.transport.stale_call_state_cleared", user_id=user_id, when=when
         )
 
     async def accept_call(self, user_id: int) -> None:

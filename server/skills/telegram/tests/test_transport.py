@@ -633,3 +633,90 @@ class TestRecentMessages:
             {111, 222}, since_seconds=7 * 86400, per_chat=3, max_messages=6
         )
         assert [m.text for m in out] == ["nuevo", "otro"]
+
+
+class _StaleKeyCallPy:
+    """Mimics py-tgcalls 2.2.11's p2p dial: the key-exchange state is made
+    with `setdefault` and dropped only once the peer answers, so a refused
+    dial leaves it behind and the next dial reuses its key hash, which
+    Telegram rejects (DH_G_A_HASH_INVALID)."""
+
+    class _State:
+        def __init__(self, outgoing: bool) -> None:
+            self.outgoing = outgoing
+            self.g_a_or_b: bytes | None = None
+
+    def __init__(self) -> None:
+        self._p2p_configs: dict[int, Any] = {}
+        self.refuse = True
+        self.dials = 0
+
+    async def play(self, chat_id: int, _stream: Any) -> None:
+        self.dials += 1
+        state = self._p2p_configs.setdefault(chat_id, self._State(outgoing=True))
+        if state.g_a_or_b is not None:
+            msg = "Telegram says: [400 DH_G_A_HASH_INVALID] (caused by phone.RequestCall)"
+            raise RuntimeError(msg)
+        state.g_a_or_b = b"g_a_hash"
+        if self.refuse:
+            raise RuntimeError("Telegram says: [403 USER_PRIVACY_RESTRICTED]")
+        self._p2p_configs.pop(chat_id, None)  # answered: the library drops it
+
+    async def record(self, _chat_id: int, _stream: Any) -> None:
+        return None
+
+    async def send_frame(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def leave_call(self, _chat_id: int) -> None:
+        return None
+
+
+class TestRedialAfterRefusal:
+    """2026-12-08: a contact refused grandpa's call by his privacy settings,
+    fixed them, and the next two calls still failed with
+    DH_G_A_HASH_INVALID: py-tgcalls had kept the refused dial's key."""
+
+    @staticmethod
+    def _transport(tmp_path: Path) -> tuple[TelegramTransport, _StaleKeyCallPy]:
+        t = TelegramTransport(api_id=12345678, api_hash="abcdef0123456789", session_dir=tmp_path)
+        call_py = _StaleKeyCallPy()
+        t._call_py = call_py  # type: ignore[assignment]
+        return t, call_py
+
+    @pytest.mark.asyncio
+    async def test_a_call_after_a_refused_one_goes_through(self, tmp_path: Path) -> None:
+        from huxley_skill_telegram.transport import CallRefusedError
+
+        t, call_py = self._transport(tmp_path)
+        with pytest.raises(CallRefusedError):
+            await t.place_call(5000)
+        assert 5000 not in call_py._p2p_configs  # nothing left behind
+
+        call_py.refuse = False  # he fixed his settings
+        await t.place_call(5000)
+        assert t.is_in_call
+        await t.end_call()
+
+    @pytest.mark.asyncio
+    async def test_state_left_by_any_earlier_failure_is_cleared(self, tmp_path: Path) -> None:
+        t, call_py = self._transport(tmp_path)
+        stale = _StaleKeyCallPy._State(outgoing=True)
+        stale.g_a_or_b = b"old"
+        call_py._p2p_configs[5000] = stale
+        call_py.refuse = False
+
+        await t.place_call(5000)
+
+        assert t.is_in_call
+        await t.end_call()
+
+    @pytest.mark.asyncio
+    async def test_an_incoming_calls_state_is_never_dropped(self, tmp_path: Path) -> None:
+        t, call_py = self._transport(tmp_path)
+        ringing = _StaleKeyCallPy._State(outgoing=False)
+        call_py._p2p_configs[5000] = ringing
+
+        await t._drop_stale_outgoing_call(5000, when="before_dial")
+
+        assert call_py._p2p_configs[5000] is ringing
