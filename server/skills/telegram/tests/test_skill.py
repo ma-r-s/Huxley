@@ -1468,6 +1468,163 @@ class TestInboundMessages:
         assert "urgente" in calls[0]["prompt"]
 
 
+class HidingTransport(StubTransport):
+    """hija resolves at startup; hijo (+573001234567, user 333) hides his
+    number from strangers until `found` flips, as when he writes first."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.resolve_map = {"+573000000078": 222}
+        self.found = False
+        self.cache: dict[str, int] = {}
+        self.lookups: list[str] = []
+
+    async def resolve_cached(self, identifier: str) -> int | None:
+        return self.cache.get(identifier)
+
+    async def resolve_contact(self, identifier: str, name: str | None = None) -> int:
+        from huxley_skill_telegram.transport import TransportError
+
+        self.lookups.append(identifier)
+        if identifier == "+573001234567":
+            if not self.found:
+                raise TransportError("+573001234567 isn't on Telegram")
+            return 333
+        return self.resolve_map[identifier]
+
+
+class TestContactsFoundLater:
+    """A contact Telegram couldn't find at startup is recognised once it
+    can: on 2026-12-08 a contact's messages were dropped as an unknown
+    sender minutes after he wrote and a message to him went through,
+    because only startup filled the reverse map."""
+
+    async def _setup(
+        self, tmp_path: Path, calls: list[dict[str, Any]], **ctx_extra: Any
+    ) -> tuple[TelegramSkill, HidingTransport]:
+        captured: list[HidingTransport] = []
+
+        def factory(**kwargs: Any) -> HidingTransport:
+            t = HidingTransport(**kwargs)
+            captured.append(t)
+            return t
+
+        skill = TelegramSkill(transport_factory=factory)
+        ctx, _ = _build_ctx(
+            TestInboundMessages._inbound_config(),
+            tmp_path,
+            captured_inject_calls=calls,
+            **ctx_extra,
+        )
+        await skill.setup(ctx)
+        assert 333 not in skill._user_id_to_name  # type: ignore[attr-defined]
+        return skill, captured[0]
+
+    @pytest.mark.asyncio
+    async def test_the_reported_sequence_announces_his_messages(self, tmp_path: Path) -> None:
+        # Tonight's log: he writes (dropped), a message to him goes through,
+        # he writes again (dropped again). Now both are announced.
+        from huxley_skill_telegram.transport import InboundMessage
+
+        calls: list[dict[str, Any]] = []
+        skill, transport = await self._setup(tmp_path, calls)
+
+        transport.found = True  # writing to him made him findable
+        await transport.on_message(
+            InboundMessage(user_id=333, sender_display="Jose", text="hola", timestamp=0)
+        )
+        await asyncio.sleep(0.15)
+        result = await skill.handle("send_message", {"name": "hijo", "text": "hola"})
+        assert json.loads(result.output)["ok"] is True
+        await transport.on_message(
+            InboundMessage(user_id=333, sender_display="Jose", text="ya llegué", timestamp=0)
+        )
+        await asyncio.sleep(0.15)
+
+        prompts = " ".join(c["prompt"] for c in calls)
+        assert len(calls) == 2
+        assert "hola" in prompts and "ya llegué" in prompts
+        assert "hijo" in prompts.lower()
+
+    @pytest.mark.asyncio
+    async def test_a_message_to_him_teaches_who_he_is(self, tmp_path: Path) -> None:
+        from huxley_skill_telegram.transport import InboundMessage
+
+        calls: list[dict[str, Any]] = []
+        skill, transport = await self._setup(tmp_path, calls)
+        transport.found = True
+
+        await skill.handle("send_message", {"name": "hijo", "text": "hola"})
+        assert skill._user_id_to_name[333] == "hijo"  # type: ignore[attr-defined]
+        lookups = len(transport.lookups)
+
+        await transport.on_message(
+            InboundMessage(user_id=333, sender_display="Jose", text="gracias", timestamp=0)
+        )
+        await asyncio.sleep(0.15)
+
+        assert len(calls) == 1
+        assert "gracias" in calls[0]["prompt"]
+        assert len(transport.lookups) == lookups  # known: no lookup needed
+
+    @pytest.mark.asyncio
+    async def test_a_call_to_him_teaches_who_he_is(self, tmp_path: Path) -> None:
+        calls: list[dict[str, Any]] = []
+        skill, transport = await self._setup(tmp_path, calls)
+        transport.found = True
+
+        await skill.handle("call_contact", {"name": "hijo"})
+
+        assert skill._user_id_to_name[333] == "hijo"  # type: ignore[attr-defined]
+
+    @pytest.mark.asyncio
+    async def test_the_cache_matches_him_without_asking_telegram(self, tmp_path: Path) -> None:
+        from huxley_skill_telegram.transport import InboundMessage
+
+        calls: list[dict[str, Any]] = []
+        _, transport = await self._setup(tmp_path, calls)
+        transport.cache["+573001234567"] = 333  # pyrogram cached him as he wrote
+        lookups = len(transport.lookups)
+
+        await transport.on_message(
+            InboundMessage(user_id=333, sender_display="Jose", text="hola", timestamp=0)
+        )
+        await asyncio.sleep(0.15)
+
+        assert len(calls) == 1
+        assert len(transport.lookups) == lookups
+
+    @pytest.mark.asyncio
+    async def test_a_stranger_asks_telegram_once_per_cooldown(self, tmp_path: Path) -> None:
+        from huxley_skill_telegram.transport import InboundMessage
+
+        calls: list[dict[str, Any]] = []
+        _, transport = await self._setup(tmp_path, calls)
+        lookups = len(transport.lookups)
+
+        for text in ("spam", "spam", "spam"):
+            await transport.on_message(
+                InboundMessage(user_id=999, sender_display="Random", text=text, timestamp=0)
+            )
+        await asyncio.sleep(0.15)
+
+        assert calls == []  # still dropped
+        assert transport.lookups[lookups:] == ["+573001234567"]  # one round, hijo only
+
+    @pytest.mark.asyncio
+    async def test_his_call_is_answered_once_found(self, tmp_path: Path) -> None:
+        calls: list[dict[str, Any]] = []
+        turns: list[str] = []
+        skill, transport = await self._setup(tmp_path, calls, captured_turns=turns)
+        transport.found = True
+
+        await skill._on_incoming_ring(333)  # type: ignore[attr-defined]
+
+        assert transport.rejected_calls == []
+        assert transport.accepted_calls == [333]
+        assert "Hijo" in turns[0]
+
+
 class TestBackfill:
     @staticmethod
     def _config(**inbound_overrides: Any) -> dict[str, Any]:

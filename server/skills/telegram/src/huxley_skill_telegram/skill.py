@@ -730,8 +730,16 @@ class TelegramSkill:
         self._backfill_max: int = 50
 
         # Reverse map: user_id -> contact name. Built at connect() time
-        # from the contacts dict. Unknown callers stay absent from the map.
+        # from the contacts dict and grown later (_learn_contact) when a
+        # contact Telegram couldn't find at startup turns up: a call or
+        # message to them resolves, or they write first (_match_unknown).
+        # Unknown callers stay absent from the map.
         self._user_id_to_name: dict[int, str] = {}
+        # Last lookup of still-unresolved contacts triggered by an unknown
+        # sender (monotonic seconds), and the lock that keeps a burst of
+        # messages to one lookup. See _match_unknown.
+        self._last_rematch: float | None = None
+        self._rematch_lock = asyncio.Lock()
 
         # Per-sender debounce/coalesce buffer for inbound messages. Built
         # in setup() once we know the debounce window. None when inbound
@@ -1078,7 +1086,10 @@ class TelegramSkill:
                     "telegram.inbound.resolve_failed",
                     name=name,
                     phone=phone,
-                    hint="contact won't be recognized on incoming calls",
+                    hint=(
+                        "not recognized until Telegram finds them: when they "
+                        "write, or a call or message to them goes through"
+                    ),
                 )
         if limited is not None:
             await self._logger.awarning(
@@ -1091,6 +1102,84 @@ class TelegramSkill:
             total=len(self._contacts),
             resolved=resolved,
         )
+
+    async def _learn_contact(self, user_id: int, name: str, via: str) -> None:
+        """Add a contact resolved after startup to the reverse map.
+
+        Without this a contact Telegram couldn't find at startup stayed
+        unknown until the next restart, even after a message to them went
+        through: on 2026-12-08 a contact's messages were dropped as an
+        unknown sender for that reason, minutes after he wrote and was
+        written to (logged `telegram.inbound.unknown_dropped`).
+        """
+        assert self._logger is not None
+        if user_id in self._user_id_to_name:
+            return
+        self._user_id_to_name[user_id] = name
+        await self._logger.ainfo(
+            "telegram.inbound.contact_learned", name=name, user_id=user_id, via=via
+        )
+
+    # An unknown sender triggers a Telegram lookup of the contacts not yet
+    # resolved at most this often, so a stranger writing over and over
+    # can't run the account into a rate limit. The cache is checked every
+    # time (no request).
+    _REMATCH_COOLDOWN_S = 600.0
+
+    async def _match_unknown(self, user_id: int) -> str | None:
+        """The contact an unknown `user_id` belongs to, if any.
+
+        Contacts unresolved at startup (they hid their number from
+        strangers) become findable once they write: pyrogram caches the
+        sender, and an import may now return them. So before dropping a
+        message or call, look the unresolved contacts up again, first in
+        the cache, then (at most every _REMATCH_COOLDOWN_S) with Telegram.
+        """
+        assert self._logger is not None
+        if self._transport is None:
+            return None
+        async with self._rematch_lock:
+            known = self._user_id_to_name.get(user_id)
+            if known is not None:
+                return known
+            mapped = set(self._user_id_to_name.values())
+            unresolved = {n: p for n, p in self._contacts.items() if n not in mapped}
+            if not unresolved:
+                return None
+            learned: list[str] = []
+            for name, phone in unresolved.items():
+                uid = await self._transport.resolve_cached(phone)
+                if uid is not None:
+                    await self._learn_contact(uid, name, via="cache")
+                    learned.append(name)
+            asked = False
+            now = time.monotonic()
+            if user_id not in self._user_id_to_name and (
+                self._last_rematch is None or now - self._last_rematch >= self._REMATCH_COOLDOWN_S
+            ):
+                self._last_rematch = now
+                asked = True
+                for name, phone in unresolved.items():
+                    if name in learned:
+                        continue
+                    try:
+                        uid = await self._transport.resolve_contact(phone, name=name)
+                    except TransportRateLimitedError:
+                        break
+                    except TransportError:
+                        continue
+                    await self._learn_contact(uid, name, via="lookup")
+                    learned.append(name)
+            match = self._user_id_to_name.get(user_id)
+            await self._logger.ainfo(
+                "telegram.inbound.rematch",
+                user_id=user_id,
+                unresolved=len(unresolved),
+                asked_telegram=asked,
+                learned=learned,
+                matched=match,
+            )
+            return match
 
     async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
         assert self._logger is not None
@@ -1157,6 +1246,7 @@ class TelegramSkill:
         try:
             await self._transport.connect()
             user_id = await self._transport.resolve_contact(phone, name=name)
+            await self._learn_contact(user_id, name, via="call")
             await self._transport.place_call(user_id)
         except CallRefusedError:
             self._active_contact_name = None
@@ -1219,6 +1309,7 @@ class TelegramSkill:
         try:
             await self._transport.connect()
             user_id = await self._transport.resolve_contact(phone, name=name)
+            await self._learn_contact(user_id, name, via="message")
             await self._transport.send_text(user_id, text)
         except TransportError as exc:
             await self._logger.aexception("telegram.send_failed", name=name)
@@ -1361,6 +1452,8 @@ class TelegramSkill:
 
         # Reject unknown callers when auto_answer is contacts_only.
         name = self._user_id_to_name.get(user_id)
+        if name is None:
+            name = await self._match_unknown(user_id)
         if self._auto_answer == "contacts_only" and name is None:
             await self._logger.ainfo("telegram.inbound.rejected_unknown", user_id=user_id)
             if self._transport is not None:
@@ -1587,6 +1680,8 @@ class TelegramSkill:
             return
 
         contact_name = self._user_id_to_name.get(message.user_id)
+        if contact_name is None:
+            contact_name = await self._match_unknown(message.user_id)
         if contact_name is None:
             if self._unknown_messages == "drop":
                 await self._logger.ainfo(
