@@ -6354,7 +6354,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.61: A contact's messages dropped as from a stranger (2026-12-08)
 
-**Status**: `done` (deploy below) · **Effort**: S
+**Status**: `done` (387075d2, deployed to the Pi 2026-12-08 21:27 Bogotá) · **Effort**: S
 
 **Validated** (grandpa's log on the Pi, Bogotá time): at startup (08:27) Telegram couldn't find five of his contacts by number (`telegram.inbound.resolve_failed`: they let only people they have saved find them). 21:18, a call to one of them failed the same way. 21:21:11 that contact wrote: `telegram.inbound.unknown_dropped`. 21:21:25 a message to him went through, and the import now returned him (`telegram.transport.contact_imported`). 21:21:33 and 21:22:25 he wrote again: dropped again, because only startup filled the skill's user-to-name map. 21:21:48 "¿qué mensajes tengo?" answered none for the same reason. Mario: "not getting messages on Telegram from him even though he sent them".
 
@@ -6363,3 +6363,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 **DoD**: tonight's sequence (writes, is written to, writes) announces both messages; a message or call to him teaches the map; the cache matches without a request; a stranger writing three times costs one lookup round; his call is answered once found. The six new tests fail on the old code. Telegram suite 179 green, ruff, mypy.
 
 **Docs**: `docs/skills/telegram.md` (Contacts found later).
+
+**Shipped**: deployed when idle at 21:27:39 (the restart also carried T1.60's runtime commits, idle for him: no connect secret set). On restart the contact resolved at startup (10 of 14, was 9), and the backfill found his two unread messages and read them to grandpa at 21:28, with the time of each. The other four unresolved contacts get through the first time they write.
+
+**Lessons**: a map built once at startup goes stale the moment anything it depends on changes later in the day; whatever resolves a contact must also teach the map.
