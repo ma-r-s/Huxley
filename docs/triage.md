@@ -6370,7 +6370,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.62: Calls to a contact fail after one refused call (2026-12-08)
 
-**Status**: `done` (deploy pending) · **Effort**: S
+**Status**: `done` (fa96d67f, deployed to the Pi 2026-12-08 21:36 Bogotá, forced at Mario's request) · **Effort**: S
 
 **Validated** (grandpa's log, Bogotá time): 21:28:49 a call to a contact was refused by his Telegram privacy settings (`telegram.place_call_refused`). He called in at 21:31 (worked), was refused again at 21:32:04, then fixed his settings; the calls at 21:32:54 and 21:33:15 failed with `DH_G_A_HASH_INVALID` from `phone.RequestCall`. Cause, read in py-tgcalls 2.2.11 (`methods/internal/connect_call.py`): the outgoing call's key state is created with `setdefault` and popped only after the peer answers; a refused `request_call` leaves it, the next dial passes its old key hash to `init_exchange` as the peer's, and sends the result as a hash. Only a restart or his own incoming call clears it.
 
