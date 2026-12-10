@@ -359,7 +359,7 @@ around February 2027) drops the old Python bindings.
 
 Mario asked where to push (2026-12-09); a fresh critic checked the answer. About six
 to eight of these boards will ever exist. A spin that fails costs about
-US$200-250 and five weeks. Every IC swap left is worth about US$20 over
+US$180-220 and five weeks. Every IC swap left is worth about US$20 over
 the product's life, and moves a block away from its vendor's reference.
 Going from 18 to 24 part types costs at most about US$50, once. So the
 effort goes, in order, to:
@@ -430,9 +430,11 @@ What keeps it alive:
   Empty unless spin 1 asks.
 
 **The envelope, fixed now.** JLC Economic: one face, 0402 minimum, 0.4
-mm IC pitch, 0.5 mm BGA, 2-50 boards. ENIG finish (US$17 an order): the
-modem is LGA, the gauge a 0.5 mm DSBGA and the dock contacts get touched
-every day. 1.6 mm board on JLC's standard 4-layer stackup, locked now
+mm IC pitch, 0.5 mm BGA, 2-50 boards. A flat finish, because the modem is LGA and the gauge a
+0.5 mm DSBGA: OSP, free at JLC, unless bare board copper gets touched,
+which JLC rules out for OSP; then ENIG (US$17 at JLC, US$30 at
+PCBWay). The dock contacts decide it, in the floorplan; the jig's test
+pads get paste either way. 1.6 mm board on JLC's standard 4-layer stackup, locked now
 because the LTE feed's geometry depends on it. No via in pad, so the
 gauge's centre ball must route out between its neighbours (checked in
 the floorplan). All parts on one face: the board's orientation in the
@@ -440,15 +442,17 @@ case decides the mic port, how the LEDs face and whether the dock pads
 are board copper, which is why the rough floorplan comes before the
 schematic freezes.
 
-**The fab and the count are picked at the quote, with the real files.**
-Expect 22-24 part types after phase 1's first pass (13 locked plus the
-mic, LED, SIM socket, u.FL, USB-C, connectors, fuses, bulk capacitor,
-inductors, sense resistor), not 18. Landed in Colombia with IVA, spin 1
-(three boards, ENIG) is about US$246-254 at JLC and US$205-218 at
-PCBWay. JLC's jump is a cliff: over US$150 an order loses the US$12
-postal line. At JLC two boards land at US$183-191, so the third costs
-about US$63; at PCBWay about US$30. PCBWay buys parts by manufacturer
-number, so its quote must show the A7670SA-LASC sourced.
+**The fab and the count are picked at the quote, with the real files,**
+each fab at its best discount (table in "What it costs"). Expect 22-24
+part types after phase 1's first pass (13 locked plus the mic, LED, SIM
+socket, u.FL, USB-C, connectors, fuses, bulk capacitor, inductors, sense
+resistor), not 18. JLC is cheapest only while its order stays under
+US$150, the limit of its postal line to Colombia: three boards on OSP
+with at most 20 part types, about US$180-187 landed. Past that JLC needs
+a courier and PCBWay wins at US$200-220: it charges no fee per part
+type, ships postal for free and assembles both faces for the same US$29.
+PCBWay buys parts by manufacturer number, so its quote must show the
+A7670SA-LASC sourced.
 
 **Gates, in order.** After each, a change needs a reason in triage.
 
@@ -508,55 +512,75 @@ case already holds two 18650s in spring holders, with a fuse per cell on
 the board. For his walkie the cells and holders exist: US$25 saved, about
 US$13 when cells must be bought.
 
-**Spin 1 landed in Colombia: about US$205-255 for three boards,**
-from live quotes (JLC and PCBWay, 2026-12-09), Colombian IVA included,
-at the realistic 22-24 part types with ENIG (see "Where we push"):
+**Spin 1 landed in Colombia: about US$180-220 for three boards,** each
+fab at its best discount, from live quotes on 2026-12-09, Colombian IVA
+included. The row depends on the finish and the part-type count the
+design ends with:
 
-| Spin 1, three boards, landed with IVA | JLC US$ | PCBWay US$ |
-| ------------------------------------- | ------- | ---------- |
-| HASL, 18-20 part types (best case)    | 182-189 | 185-198    |
-| **ENIG, 22-24 part types (expected)** | 246-254 | 205-218    |
+| Spin 1, three boards, landed with IVA | JLC US$     | PCBWay US$       |
+| ------------------------------------- | ----------- | ---------------- |
+| OSP, at most 20 part types            | **180-187** | 200-213          |
+| OSP, 22-24 part types                 | 222-230     | **200-213**      |
+| ENIG, any count                       | 228-250     | **207-220**      |
+| Parts on both faces                   | 348-370     | same as one face |
 
-The expected JLC order, item by item:
+Best discount means:
 
-| Item                                     | US$         |
-| ---------------------------------------- | ----------- |
-| PCBs, 4-layer 60 × 60 mm, 5, ENIG        | 25          |
-| Setup 8.18 and stencil 1.53              | 10          |
-| Loading, 3.07 per extended part type     | 68-74       |
-| Placement and X-ray (gauge, modem)       | 12          |
-| Parts, 3 × 23.94, plus minimum-buy slack | 76          |
-| Monthly PCBA coupon (over US$100)        | -20         |
-| Courier (the order is over US$150)       | 37          |
-| IVA, 19 % of goods plus shipping         | 39-40       |
-| **Landed**                               | **246-254** |
+- **JLC:** the US$20 monthly PCBA coupon (one coupon per order; the
+  month's others are US$6, US$9 and US$10 for EasyEDA files) and the
+  desktop app's price (US$2 off the board).
+- **PCBWay:** the US$29 assembly offer (list US$91 for one face, US$142
+  for both) and its shipping deduction, which covers the US$16 postal
+  line.
 
-PCBWay's figure assumes its parts at 10-25 % over LCSC and its own ENIG
-at about JLC's price; its quote settles both.
+PCBWay's parts are assumed 10-25 % over LCSC; its quote after review
+settles that. A new PCBWay account's US$5 coupon comes off too.
+
+**The US$150 line.** JLC's postal line to Colombia (US$10-12, 14-18
+business days) takes parcels declared at up to US$150, and JLC declares
+the true value. Over that the cheapest is a courier at US$35-42; with
+IVA, crossing costs about US$28. Whether JLC counts the value before or
+after the coupon shows only at a signed-in checkout.
+
+The cheapest JLC order, item by item:
+
+| Item                                          | US$         |
+| --------------------------------------------- | ----------- |
+| PCBs, 4-layer 60 × 60 mm, 5, OSP, desktop app | 6           |
+| Setup 8.18 and stencil 1.53                   | 10          |
+| Loading, 3.07 per extended part type (18-20)  | 55-61       |
+| Placement and X-ray (gauge, modem)            | 12          |
+| Parts, 3 × 23.94, plus minimum-buy slack      | 76          |
+| Monthly PCBA coupon (over US$100)             | -20         |
+| Postal line (the order stays under US$150)    | 12          |
+| IVA, 19 % of goods plus shipping              | 29-30       |
+| **Landed**                                    | **180-187** |
 
 **How we order** (each rule is a saving, none costs a feature):
 
 - **Every part on one face.** JLC's Economic assembly places one side
   only; two sides is Standard assembly: US$51 setup, a US$16 stencil,
   fixtures, a fee on every part type including Basic, and a 70 mm
-  minimum board, about US$82 an order. The ring and the mics go on the
+  minimum board: about US$79 more, which also takes three boards past
+  US$200 and Colombia's 10 % duty (US$348-370 landed). PCBWay
+  assembles both faces for the same US$29; one face stays the rule
+  because it keeps JLC, the cheapest when it fits, in play. The ring and the mics go on the
   parts face, or shine and listen through the board (reverse-mount LEDs,
   bottom-port mics).
 - **JLC's defaults for the bare board, except the finish:** standard
   4-layer stackup (the LTE feed is a coplanar line designed for it), 0.3
-  mm vias, no via in pad, no castellations, no impedance order. ENIG is
-  the one paid option (US$17 an order), for the LGA modem, the 0.5 mm
-  DSBGA gauge and the dock contacts.
-- **As few extended part types as fit, 20 at most at JLC,** phase 1's
-  cost test (expect 22-24 after the first pass, so the count may pick
-  PCBWay): a JLC Basic
+  mm vias, no via in pad, no castellations, no impedance order. The
+  finish is OSP or ENIG, picked at the floorplan (the envelope above).
+- **As few extended part types as fit,** phase 1's cost test. At JLC
+  each costs US$3.07, and past 20 three boards leave the postal line,
+  where PCBWay (no fee per type) wins; expect 22-24 after the first
+  pass. A JLC Basic
   or Preferred part wherever one fits (passives, diodes, the AO3401A
   load switch), one connector family, one inductor value where two
   blocks allow it. Each type dropped saves US$3.07.
-- **The monthly US$20 PCBA coupon** (one coupon per order; JLC issues
-  them every month) and the Global Standard Direct Line, which takes
-  orders up to US$150 and 1.5 kg, 14-18 business days, against US$35-42
-  by courier. US$150 is a cliff: crossing it costs about US$30 with IVA. The flex LTE dipole and the Wi-Fi antenna ride in the same
+- **JLC's coupon and postal line:** the US$20 monthly PCBA coupon and
+  the desktop app's price (above), and the Global Standard Direct Line
+  while the order stays under US$150 and 1.5 kg. The flex LTE dipole and the Wi-Fi antenna ride in the same
   box as JLC parts.
 - **Goods under US$200** per order: Colombia charges no duty below that
   on courier imports, only IVA, which from China applies from the first
@@ -565,12 +589,13 @@ at about JLC's price; its quote settles both.
   Three boards stay under it; five go over.
 - **Two or three assembled, decided at the quote:** the third board is
   the one the power-fault tests may kill, and is worth up to about
-  US$40. At JLC it costs about US$63 (it pushes the order past US$150);
-  at PCBWay about US$30.
-- **Before paying, quote PCBWay with the same files.** Its assembly is
-  a flat US$29 for up to 20 boards with no per-type fee, but its PCBs
-  cost US$32 and it prices parts only after review; with parts 10-25 %
-  over LCSC it lands at US$185-198. The cheaper of the two wins.
+  US$40. At JLC it costs about US$33 while the order stays under US$150
+  and about US$61 when it crosses; at PCBWay US$31-36.
+- **Quote both with the same files before paying.** PCBWay's assembly
+  is US$29 for up to 20 boards, either face, with no fee per part type,
+  and its postal shipping is free; its PCBs cost US$32 with HASL, US$56
+  with OSP and US$62 with ENIG, and it prices parts only after review.
+  The cheaper of the two wins.
 - **Timing saves nothing:** JLC's coupons renew monthly and there was no
   December sale; Chinese New Year (6 February 2027) closes the factories
   for about two weeks, so order before late January or after
@@ -581,13 +606,13 @@ US$500) takes only parts its HQ Online store stocks, which has no A7670
 or SIM7670 modem and no BQ25601. No student discount exists at JLC or
 PCBWay; both sponsor student teams and open-source projects instead
 (below). Routing through a US forwarding address, whose parcels under
-US$200 skip the IVA, would add US tariffs on Chinese boards.
+US$200 skip the IVA, would add US tariffs on Chinese boards. PCBWay's KiCad
+promotion (last year: 3 % off the bare board) is worth about US$1.
 
-| At JLC, ENIG, 22-24 types | Each US$ landed | Order US$ landed |
-| ------------------------- | --------------- | ---------------- |
-| 2                         | 92-95           | 183-191          |
-| 3                         | 82-85           | 246-254          |
-| 5                         | 69-70           | 344-352          |
+| Assembled, order US$ landed | JLC, OSP, 18-20 types | PCBWay, OSP or ENIG |
+| --------------------------- | --------------------- | ------------------- |
+| 2                           | 147-154               | 169-184             |
+| 3                           | 180-187               | 200-220             |
 
 Five go over US$200, where Colombia adds 10 % duty.
 
@@ -633,7 +658,7 @@ SIM (COP 24k).
   layout it proves PPP over UART, the LTE-only lock and the modem's idle
   draw, which settles the one open tier A part, and the LTE firmware gets
   written before the boards exist. The critic's top recommendation.
-- **Money.** Two spins at about US$205-255 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
+- **Money.** Two spins at about US$180-220 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
   path.
 
 Decided here, reversible: off on the dock is silent but charging (T1.57's
