@@ -6434,7 +6434,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.65: Remind him to charge his phone (2026-12-09)
 
-**Status**: `in_progress` (2026-12-09: phone app reporting, server route and skill built, reviewed and tested; left: deploy, which needs Mario's OK and `HUXLEY_EVENT_TOKEN` plus `HUXLEY_EVENT_NAMES=phone.status` in the Pi's `.env`) · **Effort**: M (a framework route, a skill, the app's reports)
+**Status**: `in_progress` (2026-12-09: built, reviewed, tested, deployed in 836ab0e6 + 791ec8bc with both env vars set on the Pi; the phone's first real report answered `200` at 20:18:49 and reached the skill (`phone.status charging=true say=null`); left: the first real reminder heard at his home, read from the log) · **Effort**: M (a framework route, a skill, the app's reports)
 
 **Validated**: Mario, 2026-12-09: "given we already made an app, can we add a Huxley skill to remind him to charge the phone?". The walkie lives on that phone's hotspot (T1.63): a flat phone took it offline for 18 days (Oct 19 to Nov 6). The keeper app brings the hotspot back after a restart, but only once someone charges the phone, and he can't see its low-battery warning.
 
