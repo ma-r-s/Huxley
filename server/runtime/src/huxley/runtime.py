@@ -136,6 +136,8 @@ class Runtime:
             device_token=config.device_token,
             admin_token=config.admin_token,
             connect_secret=config.connect_secret,
+            event_token=config.event_token,
+            event_names=frozenset(n.strip() for n in config.event_names.split(",") if n.strip()),
         )
         self.current_app: Application | None = None
         # Process facts for `/health`. Wall clock for `started_at`, the

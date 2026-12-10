@@ -50,11 +50,13 @@ import contextlib
 import fcntl
 import ipaddress
 import json
+import re
 import socket
 import struct
 import sys
 import time
 import uuid
+import weakref
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -162,7 +164,17 @@ PROTOCOL_VERSION = 2
 # "info"; a field named `event` raised TypeError), so it is logged as
 # `client_<key>` instead. Skill handlers still get the data unchanged.
 _RESERVED_LOG_KEYS = frozenset(
-    {"event", "level", "timestamp", "logger", "exc_info", "stack_info", "conn_id"}
+    {
+        "event",
+        "level",
+        "timestamp",
+        "logger",
+        "exc_info",
+        "stack_info",
+        "conn_id",
+        "via",
+        "handled",
+    }
 )
 
 
@@ -201,6 +213,16 @@ def iso_utc(ms: int) -> str:
 # the tunnel's ingress rules say. 100.64.0.0/10 is also carrier-grade NAT
 # space, but those addresses never reach this socket directly.
 HEALTH_PATH = "/health"
+# Events over HTTP (docs/protocol.md "HTTP: /events"): a device that can't
+# hold the voice socket (a phone app reporting its battery) sends
+# `GET /events/<event>?data=<JSON object>` with `Authorization: Bearer
+# <HUXLEY_EVENT_TOKEN>`; skills get it exactly as a `client_event`.
+EVENTS_PREFIX = "/events/"
+_EVENT_NAME = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
+EVENT_NAME_MAX = 64
+EVENT_DATA_MAX = 4096
+# A refusal reason is logged at most this often (with how many it skipped).
+_EVENT_REFUSAL_LOG_S = 60.0
 # `HUXLEY_CONNECT_SECRET`'s header (docs/protocol.md "Connect secret").
 CONNECT_SECRET_HEADER = "X-Huxley-Connect-Secret"
 _HEALTH_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
@@ -237,6 +259,26 @@ def _url_path(target: str) -> str | None:
         return urlparse(target).path
     except ValueError:
         return None
+
+
+def _event_data(query: str) -> dict[str, Any] | None:
+    """The `data` of an HTTP event: the one `data=` query field, a JSON
+    object of at most EVENT_DATA_MAX bytes decoded. Absent: `{}`. Anything
+    else (several, too big, not JSON, not an object): None."""
+    try:
+        fields = parse_qs(query, keep_blank_values=True, strict_parsing=False, max_num_fields=8)
+    except ValueError:
+        return None
+    values = fields.get("data", [])
+    if not values:
+        return {}
+    if len(values) != 1 or len(values[0].encode()) > EVENT_DATA_MAX:
+        return None
+    try:
+        data = json.loads(values[0])
+    except (ValueError, RecursionError):  # deep nesting: RecursionError
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def health_source_allowed(remote: object) -> bool:
@@ -620,6 +662,11 @@ class AudioServer:
         # `HUXLEY_CONNECT_SECRET`: set, every request (upgrade, `/health`,
         # everything) must carry it in CONNECT_SECRET_HEADER, or 401.
         connect_secret: SecretStr | None = None,
+        # `HUXLEY_EVENT_TOKEN` and `HUXLEY_EVENT_NAMES`: `GET /events/<event>`
+        # with the token as the bearer, for a listed event, reaches skills
+        # as a `client_event`. Either unset: the route answers 404.
+        event_token: SecretStr | None = None,
+        event_names: frozenset[str] = frozenset(),
     ) -> None:
         self._host = host
         self._port = port
@@ -705,18 +752,33 @@ class AudioServer:
         # loop dispatches on each inbound `client_event`. Persisted on
         # the AudioServer (process-lifetime) so subscriptions survive
         # transient WebSocket disconnects without skills having to
-        # re-subscribe. The (skill_name, handler) tuple lets
+        # re-subscribe. The (skill_name, handler, owner) tuple lets
         # `unregister_client_event_subscribers` remove all of one
-        # skill's subs at teardown without scanning every entry.
+        # skill's subs at teardown. `owner` is the Application that
+        # subscribed (None from tests and tools): the server outlives
+        # every app, and during a persona swap or reload two apps share
+        # it, so the old one's teardown must remove only its own `system`
+        # subscription, never the new app's (T1.65 critic, 2026-12-09:
+        # before, any reload or swap silenced every client_event until a
+        # restart).
         self._client_event_subs: dict[
-            str, list[tuple[str, Callable[[dict[str, Any]], Awaitable[None]]]]
+            str, list[tuple[str, Callable[[dict[str, Any]], Awaitable[None]], object | None]]
         ] = {}
-        # Gate for `_dispatch_client_event`. Flipped to False by
-        # `disable_client_event_dispatch()` at the start of shutdown so
-        # late-arriving messages can't trigger handlers that would
-        # route through a half-stopped framework. Default-on so steady
-        # state is unaffected.
+        # Gates for `_dispatch_client_event`, flipped at the start of
+        # shutdown so late-arriving messages can't trigger handlers that
+        # would route through a half-stopped framework: per owner (an
+        # app stopping gates only its own handlers; weak, so a torn-down
+        # app doesn't linger here) and one for everything
+        # (`disable_client_event_dispatch()` with no owner). Default-on.
         self._dispatching_enabled: bool = True
+        self._dispatch_disabled_owners: weakref.WeakSet[Any] = weakref.WeakSet()
+        # HTTP events (`/events/*`) each arrive on their own connection's
+        # task; this keeps them in order, like the voice socket's receive
+        # loop keeps a client's.
+        self._http_event_lock = asyncio.Lock()
+        # When each refusal reason was last logged: a flood of bad requests
+        # logs one line per reason a minute, with the count it skipped.
+        self._event_refusals_logged: dict[str, tuple[float, int]] = {}
         # Recording (persona opt-in, `huxley.server.recorder`). None when
         # the running persona doesn't record: every tap is one `is None`
         # check. The context below mirrors the control frames sent to the
@@ -749,6 +811,16 @@ class AudioServer:
         self._admin_token = configured_token(admin_token)
         # Only a process holding this secret may reach this server at all.
         self._connect_secret = configured_token(connect_secret)
+        # Who may send events over HTTP (`/events/*`), and which events;
+        # no token or no names: the route is off. A token equal to the
+        # device's or the admin's would let the phone's copy stand in for
+        # them: the route stays off (logged at start).
+        self._event_token = configured_token(event_token)
+        self._event_names = frozenset(event_names)
+        self._event_token_clash = self._event_token is not None and any(
+            other is not None and other.get_secret_value() == self._event_token.get_secret_value()
+            for other in (self._device_token, self._admin_token)
+        )
         # Connections still writing a firmware image (aborted at shutdown,
         # so the listener's close doesn't wait out a slow download).
         self._long_sends: set[ServerConnection] = set()
@@ -920,7 +992,21 @@ class AudioServer:
                 firmware_dir=str(firmware.directory) if firmware is not None else None,
                 device_token_set=firmware.token_configured if firmware is not None else None,
                 admin_token_set=firmware.admin_token_configured if firmware is not None else None,
+                event_token_set=self._event_token is not None,
+                event_names=sorted(self._event_names),
             )
+            event_token = self._event_token
+            if self._event_token_clash:
+                await logger.awarning(
+                    "server.events.token_clash",
+                    note="HUXLEY_EVENT_TOKEN equals the device or admin token: /events is off",
+                )
+            elif event_token is not None and len(event_token.get_secret_value()) < MIN_TOKEN_CHARS:
+                await logger.awarning(
+                    "server.events.token_short",
+                    min_chars=MIN_TOKEN_CHARS,
+                    note="HUXLEY_EVENT_TOKEN is guessable through the tunnel: use 32+ random chars",
+                )
             if opus_error is not None:
                 # Opus clients will get PCM; this says why, once, at boot.
                 await logger.awarning("server.audio.opus_unavailable", reason=opus_error)
@@ -990,6 +1076,8 @@ class AudioServer:
             return self._health_response(connection, request, get_health)
         if self._firmware is not None and path is not None and is_firmware_path(path):
             return await self._firmware_response(connection, request, path, self._firmware)
+        if path is not None and path.startswith(EVENTS_PREFIX):
+            return await self._event_response(connection, request, path)
         refused = self._upgrade_refusal(connection, request)
         if refused is not None:
             return refused
@@ -1080,6 +1168,81 @@ class AudioServer:
             self._long_sends = {c for c in self._long_sends if not c.transport.is_closing()}
             self._long_sends.add(connection)
         return _http_response(connection, answer)
+
+    async def _event_response(
+        self, connection: ServerConnection, request: Request, path: str
+    ) -> Response:
+        """`GET /events/<event>?data=<JSON object>` (docs/protocol.md "HTTP:
+        /events"): with `Authorization: Bearer <HUXLEY_EVENT_TOKEN>`, from
+        any source (it comes through the tunnel), an event listed in
+        `HUXLEY_EVENT_NAMES` reaches skills exactly as a `client_event`
+        does: logged `client.<event>` (with `via="http"`), then dispatched
+        to subscribers, one HTTP event at a time. Never the device flows
+        (hello, firmware status), never the voice session, never the
+        pending query params. Off (no token, no names, or a token equal to
+        the device's or the admin's): 404. The query string (the data) is
+        never logged whole, nor any token."""
+        remote = forwarded_for(request.headers) or str(connection.remote_address)
+        if self._event_token is None or not self._event_names or self._event_token_clash:
+            self._event_refused("off", remote)
+            return _http_response(
+                connection, HttpAnswer(HTTPStatus.NOT_FOUND, b'{"error": "not found"}\n')
+            )
+        token = bearer_token_state(request.headers, self._event_token)
+        if token != "valid":
+            self._event_refused(token, remote)
+            return _http_response(
+                connection,
+                HttpAnswer(
+                    HTTPStatus.UNAUTHORIZED,
+                    b'{"error": "event token required"}\n',
+                    headers=(("WWW-Authenticate", "Bearer"),),
+                ),
+            )
+        event = path[len(EVENTS_PREFIX) :]
+        if (
+            len(event) > EVENT_NAME_MAX
+            or _EVENT_NAME.fullmatch(event) is None
+            or event not in self._event_names
+        ):
+            self._event_refused("not_allowed", remote, event[:EVENT_NAME_MAX])
+            return _http_response(
+                connection, HttpAnswer(HTTPStatus.NOT_FOUND, b'{"error": "not found"}\n')
+            )
+        data = _event_data(urlparse(request.path).query)
+        if data is None:
+            self._event_refused("bad_data", remote, event)
+            return _http_response(
+                connection,
+                HttpAnswer(HTTPStatus.BAD_REQUEST, b'{"error": "data must be one JSON object"}\n'),
+            )
+        async with self._http_event_lock:
+            handled = len(self._client_event_subs.get(event, ()))
+            await logger.ainfo(
+                f"client.{event}", via="http", handled=handled, **client_event_log_fields(data)
+            )
+            if handled == 0:
+                await logger.awarning("server.events.unhandled", event_name=event)
+            await self._dispatch_client_event(event, data)
+        return _http_response(connection, HttpAnswer(HTTPStatus.OK, b'{"ok": true}\n'))
+
+    def _event_refused(self, reason: str, remote: str, event: str | None = None) -> None:
+        """Log an `/events` refusal: once a minute per reason at most, with
+        how many were skipped since, so a flood can't fill the disk."""
+        now = time.monotonic()
+        last, skipped = self._event_refusals_logged.get(reason, (float("-inf"), 0))
+        if now - last < _EVENT_REFUSAL_LOG_S:
+            self._event_refusals_logged[reason] = (last, skipped + 1)
+            return
+        self._event_refusals_logged[reason] = (now, 0)
+        log = logger.info if reason == "off" else logger.warning
+        log(
+            "server.events.refused",
+            reason=reason,
+            remote=remote,
+            event_name=event,
+            skipped=skipped,
+        )
 
     def _stop_http_waits(self) -> None:
         """Shutdown: end pending dev-cmd waits and abort image downloads
@@ -2338,31 +2501,41 @@ class AudioServer:
         skill_name: str,
         key: str,
         handler: Callable[[dict[str, Any]], Awaitable[None]],
+        owner: object | None = None,
     ) -> None:
         """Register a skill's handler for a given `client_event` key.
 
-        Called from `SkillContext.subscribe_client_event`. The
-        registry is process-lifetime so subscriptions survive
-        transient WebSocket disconnects (a skill subscribed at startup
-        is still subscribed when the user reloads the PWA mid-session).
+        Called from `SkillContext.subscribe_client_event`, with the
+        Application as `owner`. The registry is process-lifetime so
+        subscriptions survive transient WebSocket disconnects (a skill
+        subscribed at startup is still subscribed when the user reloads
+        the PWA mid-session).
         """
-        self._client_event_subs.setdefault(key, []).append((skill_name, handler))
+        self._client_event_subs.setdefault(key, []).append((skill_name, handler, owner))
 
-    def unregister_client_event_subscribers(self, skill_name: str) -> None:
-        """Remove every subscription owned by `skill_name`.
+    def unregister_client_event_subscribers(
+        self, skill_name: str, owner: object | None = None
+    ) -> None:
+        """Remove every subscription of `skill_name`: only `owner`'s when
+        given (an app's teardown: the next app's skill of the same name
+        keeps its own), else all of that name.
 
         Called from the framework's shutdown path immediately before
         `skill.teardown()` so a buggy teardown can't fire handlers
         that are about to be torn down. Idempotent.
         """
         for key in list(self._client_event_subs.keys()):
-            kept = [(sk, h) for (sk, h) in self._client_event_subs[key] if sk != skill_name]
+            kept = [
+                (sk, h, o)
+                for (sk, h, o) in self._client_event_subs[key]
+                if sk != skill_name or (owner is not None and o is not owner)
+            ]
             if kept:
                 self._client_event_subs[key] = kept
             else:
                 del self._client_event_subs[key]
 
-    def disable_client_event_dispatch(self) -> None:
+    def disable_client_event_dispatch(self, owner: object | None = None) -> None:
         """Stop dispatching inbound `client_event` to skill subscribers.
 
         Called at the start of shutdown — BEFORE the per-skill
@@ -2371,9 +2544,14 @@ class AudioServer:
         whose backing skill (or shared focus_manager / coordinator)
         is mid-stop. Inbound messages still receive the existing
         `client.<event>` telemetry log; only the skill-dispatch fan-out
-        is gated. Idempotent.
+        is gated. With `owner` (an app shutting down), only that owner's
+        handlers: during a swap or reload the next app's keep running.
+        Idempotent.
         """
-        self._dispatching_enabled = False
+        if owner is None:
+            self._dispatching_enabled = False
+        else:
+            self._dispatch_disabled_owners.add(owner)
 
     async def _firmware_client_event(self, event: str, data: dict[str, Any]) -> None:
         """The device contract's update and console events, to the firmware
@@ -2425,14 +2603,19 @@ class AudioServer:
         """
         if not self._dispatching_enabled:
             return
-        subs = list(self._client_event_subs.get(event, ()))
+        disabled = self._dispatch_disabled_owners
+        subs = [
+            sub
+            for sub in self._client_event_subs.get(event, ())
+            if sub[2] is None or sub[2] not in disabled
+        ]
         if not subs:
             return
         results = await asyncio.gather(
-            *(handler(data) for (_, handler) in subs),
+            *(handler(data) for (_, handler, _) in subs),
             return_exceptions=True,
         )
-        for (skill_name, _), result in zip(subs, results, strict=True):
+        for (skill_name, _, _), result in zip(subs, results, strict=True):
             if isinstance(result, BaseException):
                 await logger.aexception(
                     "client_event.handler_failed",

@@ -40,7 +40,7 @@ and given a role:
 
 **Eviction** (production): a connection that isn't `device` never replaces a connected `device`: its upgrade gets `409`, unless it is local, its URL has `?evict=1` and it sends `X-Huxley-Admin: <HUXLEY_ADMIN_TOKEN>` (a browser can't add that header to a WebSocket upgrade, so a PWA never evicts; a tool on the box or the tailnet can). Without an admin token configured nobody evicts: anything on a shared box or the tailnet could otherwise keep knocking the walkie off, and it stays off until its next press. A `device` may replace a `device` (the walkie reconnecting). If the walkie connects while another upgrade is finishing its handshake, or while that connection waits for the client it evicts to close, it is closed with `1008` instead (`late=true` in the log). Each connection's `?lang=`, `?persona=` and `?audio=` are read from its own request, so two handshakes at once (the walkie and a PWA after a restart) never swap them.
 
-`/health` and `/admin/*` stay local-only and refuse anything relayed by a proxy, token or not; `/firmware/*` takes the token from any source ([`/firmware` and `/admin`](#http-firmware-and-admin)).
+`/health` and `/admin/*` stay local-only and refuse anything relayed by a proxy, token or not; `/firmware/*` takes the token from any source ([`/firmware` and `/admin`](#http-firmware-and-admin)); `/events/*` takes its own token from any source ([`/events`](#http-events)).
 
 ### Connect secret
 
@@ -133,6 +133,24 @@ A freshly updated image boots `pending_verify` and keeps itself only after the s
 4. At the next hello (a new connection, the same boot, still pending) the server sends `server_event ota.accept {version}`. Anything short of that and it sends nothing and logs why (`firmware.accept_withheld`).
 
 A server restart midway loses the record. The image stays pending, so the walkie should repeat steps 1 and 2 on every connection while pending: a restart then costs one more round, not a reboot.
+
+## HTTP: `/events`
+
+**Status**: built 2026-12-09 (T1.65), for the phone app ([`clients/hotspot-keeper`](../clients/hotspot-keeper/)).
+
+A device that can't hold the voice socket (an app on the user's phone) sends an event to skills over plain HTTP, answered in `process_request` like `/health`: never upgraded, the voice socket never notices.
+
+`GET /events/<event>?data=<URL-encoded JSON object>` with `Authorization: Bearer <HUXLEY_EVENT_TOKEN>`, for an event listed in `HUXLEY_EVENT_NAMES` (comma-separated).
+
+- **From any source** (it comes through the Cloudflare tunnel), so the token decides: constant-time compare, like the device token. Missing or wrong: `401` (`WWW-Authenticate: Bearer`), logged `server.events.refused reason=missing|bad_token` (never a value). Its own token on purpose: whoever holds it (the phone's APK does) can send listed events, never connect as the device or knock the walkie off; the device token is refused here.
+- **Off** (`404`, logged `reason=off`): `HUXLEY_EVENT_TOKEN` or `HUXLEY_EVENT_NAMES` unset, or the token equal to the device's or the admin's (logged `server.events.token_clash` at start). A token under 32 characters works but logs `server.events.token_short` at start.
+- **Only listed events**: anything else, the walkie's own `system.battery` included, is `404` (`reason=not_allowed`), so a leaked token can't make Abuelo say the walkie is dying. `<event>`: lowercase, dotted (`phone.status`), at most 64 characters. `data`: one JSON object, at most 4 KB, `{}` when absent; anything else `400` (`reason=bad_data`).
+- **Effect**: exactly what a `client_event` from the connected client does for skills, nothing more: logged `client.<event>` with `via="http"` and `handled=<subscribers>` (`server.events.unhandled` when none), then handed to every skill subscribed to it (`ctx.subscribe_client_event`). One HTTP event at a time, in arrival order. It never reaches the device flows (`device.hello`, `firmware.status`), never touches a session or the pending `?lang=`. During shutdown nothing is dispatched.
+- **Answer**: `200` `{"ok": true}` (never how many listen), `Cache-Control: no-store`, like every answer here.
+- Refusals are logged once a minute per reason at most, with `skipped=<count since>`.
+- GET only, because websockets refuses other methods and any body; hence the query.
+
+Events in use: `phone.status` ([skills/phone.md](./skills/phone.md)).
 
 ## Message format
 

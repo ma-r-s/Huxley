@@ -457,7 +457,7 @@ class TestReentrantSubscribeDoesNotCrashRecvLoop:
         await server._dispatch_client_event("k", {})
         other.assert_awaited_once()
         # Confirm the registry actually reflects the removal post-dispatch.
-        assert "other_skill" not in {sk for sk, _ in server._client_event_subs.get("k", ())}
+        assert "other_skill" not in {sk for sk, *_ in server._client_event_subs.get("k", ())}
 
 
 class TestDispatchGatedDuringShutdown:

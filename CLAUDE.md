@@ -29,6 +29,7 @@ Huxley/                              # repo root
 │   │   ├── radio/                   #   huxley-skill-radio (HTTP/Icecast via ffmpeg)
 │   │   ├── spotify/                 #   huxley-skill-spotify (Spotify Soloist; dev/ runs it in Docker on a Mac)
 │   │   ├── search/                  #   huxley-skill-search (ddgs: Yandex, Yahoo, then mixed; page excerpts; no API key)
+│   │   ├── phone/                   #   huxley-skill-phone (the user's phone battery, reported by hotspot-keeper; charge reminders)
 │   │   ├── reminders/               #   huxley-skill-reminders (scheduled reminders, persistent, retry escalation)
 │   │   ├── stocks/                  #   huxley-skill-stocks (Alpha Vantage; reference third-party-shape skill)
 │   │   ├── system/                  #   huxley-skill-system (volume, time)
@@ -54,6 +55,7 @@ Huxley/                              # repo root
 │           └── persona.yaml
 ├── clients/                         # Things that connect to the server
 │   ├── pwa/                         # React/Vite dev client (Progressive Web App)
+│   ├── hotspot-keeper/              # Android app on grandpa's phone: keeps its hotspot on, reports its battery (T1.63, T1.65)
 │   └── firmware/                    # ESP32-S3 client (will extract to huxley-firmware)
 │       └── enclosure/               #   3D-printed walkie case: build123d concepts, fit checks, renders
 ├── web/                             # Web app — landing (/) + docs (/docs/*) — Next.js/Fumadocs
@@ -71,7 +73,7 @@ Huxley/                              # repo root
 │   ├── remote-operation.md          # T1.43 plan: grandpa's walkie run from afar (prod server, reach, OTA, recording, alerts)
 │   ├── multi-user.md                # T1.60: other people on their phones, one Huxley per person behind huxley-front
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
-│   ├── skills/{README,authoring,installing,index,audiobooks,news,radio,search,spotify,telegram,timers,reminders}.md
+│   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
 │   └── research/sonic-ux.md
 ├── scripts/                         # One-off ops + synth_sounds.py + smoke_t114.py + launchd plist
@@ -108,6 +110,7 @@ uv run --package huxley-skill-timers pytest server/skills/timers/tests          
 uv run --package huxley-skill-reminders pytest server/skills/reminders/tests     # reminders skill
 uv run --package huxley-skill-stocks pytest server/skills/stocks/tests           # stocks skill
 uv run --package huxley-skill-spotify pytest server/skills/spotify/tests         # spotify skill
+uv run --package huxley-skill-phone pytest server/skills/phone/tests             # phone skill
 uv run --package huxley-watch pytest server/watch/tests                          # huxley-watch
 uv run --package huxley-watch huxley-watch [--once] [--config FILE]              # the caregiver's page (127.0.0.1:8780) + alerts; server/watch/README.md
 uv run --package huxley-front pytest server/front/tests                          # huxley-front

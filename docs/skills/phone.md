@@ -1,0 +1,98 @@
+# Skill: phone (`huxley-skill-phone`)
+
+**Status**: built 2026-12-09 (T1.65). In the Abuelo persona.
+
+The user's phone, as a small app on it reports it. Made for a user whose voice
+device reaches the server through the phone's Wi-Fi hotspot: when the phone's
+battery dies the device goes offline with it, and a blind user can't see a
+low-battery warning on a screen.
+
+## Where the data comes from
+
+[`clients/hotspot-keeper`](../../clients/hotspot-keeper/) (an Android app that
+also keeps the hotspot on) sends the event `phone.status` to the server's
+[`GET /events/<event>`](../protocol.md#http-events) route, with its own token
+(`HUXLEY_EVENT_TOKEN`), over mobile data, so it arrives even while the hotspot
+is off. It reports on every check (every 15 min at most apart), at once on
+plugging or unplugging the charger, on a change of percentage (at most once a
+minute), and after each attempt to switch the hotspot on.
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | 1 |
+| `pct` | 0-100; -1 unknown |
+| `plugged` | `none`, `ac`, `usb`, `wireless`, `dock`, `unknown` |
+| `battery` | `charging`, `discharging`, `full`, `not_charging`, `unknown` |
+| `hotspot` | `on`, `off`, `unknown` |
+| `failures` | failed attempts to switch the hotspot on since the last success |
+| `version`, `uptime_s`, `reason` | the app's version, the phone's uptime, why this report |
+
+## What it does
+
+"Charging" means plugged in, the phone says charging (or full), and the level
+isn't falling: plugged in yet 3 points below its level since it last rose
+(below 90 %, since a full phone dips a little on its charger) is a charger
+that can't keep up (weak charger, loose cable), and counts as not charging.
+
+- **Reminders.** At 20, 10 and 5 % (`remind_at`) on the way down, while the
+  phone isn't charging, once each: "El teléfono tiene N por ciento de
+  batería; conéctalo al cargador" (the model words it; at the lowest
+  threshold it adds that the phone is about to switch off; plugged in but
+  draining, it asks to check the charger is firmly in instead). A jump past
+  two thresholds says it once, at the lower. Taken off the charger, the
+  thresholds above the level apply again (unplugged at 25 %: all three; a
+  cable flapping at 18 % re-arms nothing). Charged back to 30 % (`rearm_at`),
+  they all apply again even if the unplug was never seen. The lowest
+  threshold said is kept in the skill's storage, so a server restart in the
+  middle of a discharge doesn't repeat it.
+- **Evening.** From 20:00 (`evening_at`) until quiet hours, once a night,
+  if the phone is below 50 % (`evening_below`; 0 turns it off) and not
+  charging: "déjalo cargando esta noche". Phones mostly run flat overnight,
+  and a nudge before bed beats a 5 % warning at 3 am. A threshold due at the
+  same report wins.
+- **Quiet hours.** 22:00-07:00 (`quiet_hours`; `off` for none), in
+  `timezone` (default America/Bogota): no reminders. A threshold crossed in
+  the night is said at the first report after 07:00, with the level then.
+- **Said when heard.** Each reminder is a proactive turn that waits for a
+  listener (the walkie may be switched off) and is dropped after 30 min: the
+  next threshold says it with a newer number. Plugging the phone in withdraws
+  a reminder still waiting to be said.
+- **Closing the loop.** When the phone starts charging after a reminder the
+  user actually heard (delivered, not expired or withdrawn), one short line:
+  "ya está cargando" (dropped after 5 min). Never otherwise.
+- **The tool** `get_phone_battery`: `{known, percent, charging}`, plus
+  `plugged_in_but_not_charging` when draining on a charger and
+  `minutes_since_report` when the last report is older than 20 min. The
+  walkie's own battery is the system skill's `get_battery`; the persona
+  prompt tells the model which is which.
+- **Nothing spoken about the hotspot**: if it is off the walkie is offline
+  and can't hear anyway. `phone.hotspot_off` is logged for the caregiver's
+  alerts.
+
+## Config
+
+```yaml
+phone:
+  remind_at: [20, 10, 5]
+  rearm_at: 30
+  evening_at: "20:00"
+  evening_below: 50
+  quiet_hours: "22:00-07:00"
+  timezone: America/Bogota
+```
+
+## Server setup
+
+The server's `.env` needs `HUXLEY_EVENT_TOKEN` (the token the phone app was
+built with) and `HUXLEY_EVENT_NAMES=phone.status`; without both the route is
+off and the skill never hears from the phone.
+
+## Logs
+
+`phone.setup` (config, `warned` restored), `phone.status` (every report:
+`pct`, `plugged`, `battery`, `charging`, `hotspot`, `failures`, `version`,
+`reason`, `warned`, `quiet`, `say` = `remind`, `draining`, `evening`,
+`charging` or null), `phone.said` (`key`, `outcome` = `delivered`, `expired`,
+`dropped`, `withdrawn`), `phone.status_bad`, `phone.hotspot_off`,
+`phone.battery_query`. The server also logs every report as
+`client.phone.status` with `via=http`.

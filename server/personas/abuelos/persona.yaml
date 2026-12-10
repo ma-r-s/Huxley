@@ -58,6 +58,10 @@ system_prompt: |
   - Cuando hables de cargar el aparato (el aviso de batería, o si pregunta
     cómo cargarlo), dile que lo deje ENCENDIDO mientras carga: apagado no
     carga.
+  - "La batería" a secas es la de este aparato (`get_battery`); "el
+    teléfono" o "el celular" es su teléfono (`get_phone_battery`), el que le
+    da internet a este aparato: si se apaga, este aparato se queda sin
+    internet.
   - Un ruido, un clic de la palanca o algo que no entendiste NUNCA cambia
     lo que suena: no pauses, no pares, no cambies de canción ni de libro.
     Solo pausa o para si dijo claro "pausa", "para", "silencio", "apaga"
@@ -1126,6 +1130,13 @@ skills:
     start_sound: radio_start
 
   system: {}
+
+  # His phone (T1.65): the hotspot keeper app on it (clients/hotspot-keeper)
+  # reports its battery and charger; this reminds him to charge it at 20,
+  # 10 and 5 %, says "ya está cargando" once he plugs it in after a
+  # reminder, and answers "¿cuánta batería tiene mi teléfono?". The walkie
+  # lives on that phone's hotspot, so a flat phone takes it offline too.
+  phone: {}
 
   # Telegram voice-call skill — `call_contact(name)` tool. Places a p2p
   # Telegram call and bridges grandpa's mic/speaker through the active

@@ -43,8 +43,9 @@ _TOOL_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "set_volume_change": "'up' para subir, 'down' para bajar, sin número",
         "get_current_time": "Devuelve la hora y fecha actual.",
         "get_battery": (
-            "Cuánta batería le queda al dispositivo, en porcentaje. Úsala cuando "
-            "pregunten por la batería o la carga."
+            "Cuánta batería le queda a este aparato (con el que el usuario habla), "
+            "en porcentaje. Úsala cuando pregunten por su batería o su carga, o "
+            "por la batería sin decir de qué."
         ),
     },
     "en": {
@@ -57,8 +58,9 @@ _TOOL_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "set_volume_change": "'up' to raise, 'down' to lower, without a number",
         "get_current_time": "Return the current time and date.",
         "get_battery": (
-            "How much battery the device has left, as a percentage. Use it when "
-            "asked about the battery or the charge."
+            "How much battery this device (the one the user talks to) has left, "
+            "as a percentage. Use it when asked about its battery or charge, or "
+            "about the battery without saying which."
         ),
     },
     "fr": {
@@ -71,8 +73,9 @@ _TOOL_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "set_volume_change": "'up' pour monter, 'down' pour baisser, sans nombre",
         "get_current_time": "Renvoie l'heure et la date actuelles.",
         "get_battery": (
-            "Combien de batterie il reste à l'appareil, en pourcentage. À utiliser "
-            "quand on demande la batterie ou la charge."
+            "Combien de batterie il reste à cet appareil (celui à qui l'utilisateur "
+            "parle), en pourcentage. À utiliser quand on demande sa batterie ou sa "
+            "charge, ou la batterie sans préciser laquelle."
         ),
     },
 }

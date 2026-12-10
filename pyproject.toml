@@ -12,6 +12,7 @@ members = [
     "server/skills/reminders",
     "server/skills/stocks",
     "server/skills/spotify",
+    "server/skills/phone",
     "server/watch",
     "server/front",
 ]
@@ -28,6 +29,7 @@ huxley-skill-search = { workspace = true }
 huxley-skill-system = { workspace = true }
 huxley-skill-timers = { workspace = true }
 huxley-skill-reminders = { workspace = true }
+huxley-skill-phone = { workspace = true }
 huxley-skill-stocks = { workspace = true }
 huxley-skill-spotify = { workspace = true }
 

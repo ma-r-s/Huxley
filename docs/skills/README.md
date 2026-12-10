@@ -537,6 +537,8 @@ async def _on_panic(self, data: dict[str, Any]) -> None:
 
 **Unsubscribing**: automatic on skill `teardown()`. Don't track subscriptions yourself.
 
+**From a device without the voice socket**: the same event can arrive over HTTP (`GET /events/<key>?data=<JSON>` with the server's event token, [protocol.md](../protocol.md#http-events)), for example from an app on the user's phone ([phone.md](phone.md)). Your handler can't tell the difference and doesn't need to; the log line carries `via=http`.
+
 **Not for PTT or audio** — those are framework-owned fixed message types. `client_event` is for everything else.
 
 **Pushing events back to the client** — use `await ctx.emit_server_event(key, data)`. Symmetric to `client_event`: same wire shape (`{type: server_event, event, data}`). No-op (with debug log) if no client is currently connected. Old clients that don't recognize `server_event` log-and-ignore on their side, so emit is safe to call without checking what the connected client supports — the worst case is the recipient drops the message.

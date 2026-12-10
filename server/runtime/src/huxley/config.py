@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     # a person's own Huxley behind huxley-front (docs/multi-user.md):
     # other processes on the box can reach loopback too. Unset: no change.
     connect_secret: SecretStr | None = None
+    # Set, `GET /events/<event>?data=<JSON>` with `Authorization: Bearer
+    # <token>` delivers an event to skills as if the connected device had
+    # sent it as a `client_event` (docs/protocol.md "HTTP: /events"): for a
+    # device that can't hold the voice socket, such as an app on the user's
+    # phone. Its own token, not the device token: whoever holds it can send
+    # events, never take the walkie's place. Unset: the route answers 404.
+    event_token: SecretStr | None = None
+    # Which events `/events` accepts, comma-separated (`phone.status`).
+    # Unset or empty: none, the route answers 404. A list, so a leaked
+    # event token can't forge the walkie's own events (`system.battery`).
+    event_names: str = ""
 
     # --- Session ---
     # OpenAI ends a Realtime session at 60 minutes. After this many

@@ -35,6 +35,14 @@ The production server for grandpa's walkie runs on the shared Orange Pi
   send that header on a WebSocket).
   Details: [`docs/protocol.md`](../../docs/protocol.md#authentication-and-roles).
   Fields in [`docs/protocol.md`](../../docs/protocol.md#http-health).
+- Phone reports (T1.65): production's `.env` sets `HUXLEY_EVENT_TOKEN`
+  (32+ random characters), the same token the phone app was built with
+  (`~/.android/hotspot-keeper.env` on the Mac, see
+  [`clients/hotspot-keeper`](../../clients/hotspot-keeper/README.md)), and
+  `HUXLEY_EVENT_NAMES=phone.status`. Either unset (or the token equal to the
+  device or admin token), `/events/*` answers 404 and the phone skill never
+  hears from the phone.
+  Route in [`docs/protocol.md`](../../docs/protocol.md#http-events).
 - Firmware updates (T1.43 W4; routes in
   [`docs/protocol.md`](../../docs/protocol.md#http-firmware-and-admin)): the
   walkie pulls images from `~/huxley/server/runtime/firmware/` with the

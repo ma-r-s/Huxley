@@ -479,7 +479,7 @@ class Application:
         def _subscribe_client_event(
             key: str, handler: Callable[[dict[str, Any]], Awaitable[None]], /
         ) -> None:
-            self.server.register_client_event_subscriber(skill_name, key, handler)
+            self.server.register_client_event_subscriber(skill_name, key, handler, owner=self)
 
         # Same signature as `TaskSupervisor.start`; while skills are being
         # set up it also records which skill started which task, so a
@@ -610,7 +610,7 @@ class Application:
         the failure with the traceback. The persona keeps running
         without it.
         """
-        self.server.unregister_client_event_subscribers(skill_name)
+        self.server.unregister_client_event_subscribers(skill_name, owner=self)
         handles = (self._setup_task_handles or {}).pop(skill_name, [])
         for handle in handles:
             handle.cancel()
@@ -660,7 +660,7 @@ class Application:
         # method's per-skill unregister loop and the actual shutdown
         # of FocusManager / coordinator where a freshly-arrived event
         # could land in a half-stopped graph.
-        self.server.disable_client_event_dispatch()
+        self.server.disable_client_event_dispatch(owner=self)
 
         if self._reconnect_task is not None and not self._reconnect_task.done():
             self._reconnect_task.cancel()
@@ -688,7 +688,7 @@ class Application:
             *self.skill_registry.skill_names,
             *self.skill_registry.disabled_skill_names,
         ]:
-            self.server.unregister_client_event_subscribers(name)
+            self.server.unregister_client_event_subscribers(name, owner=self)
 
         await self.skill_registry.teardown_all(on_error=self._on_skill_teardown_error)
         # Cancel any background tasks the skills had supervised. Skills
