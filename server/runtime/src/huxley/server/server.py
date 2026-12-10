@@ -2654,7 +2654,7 @@ class AudioServer:
                 )
 
     async def send_set_volume(self, level: int) -> None:
-        await logger.ainfo("server.tx.set_volume", level=level)
+        await logger.ainfo("server.tx.set_volume", volume=level)
         await self._send({"type": "set_volume", "level": level})
 
     async def send_input_mode(

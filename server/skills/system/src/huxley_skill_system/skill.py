@@ -359,7 +359,7 @@ class SystemSkill:
         self._volume = level
         if self._ctx is not None:
             await self._ctx.storage.set_setting("volume", str(level))
-        await self._logger.ainfo("system.volume_set", level=level, change=change, was=was)
+        await self._logger.ainfo("system.volume_set", volume=level, change=change, was=was)
         return ToolResult(
             output=json.dumps({"volume": level, "was": was, "ok": True}),
             side_effect=SetVolume(level=level),
@@ -401,7 +401,7 @@ class SystemSkill:
         self._volume = level
         if level != was and self._ctx is not None:
             await self._ctx.storage.set_setting("volume", str(level))
-        await self._logger.ainfo("system.volume_reported", level=level, was=was)
+        await self._logger.ainfo("system.volume_reported", volume=level, was=was)
 
     async def _on_battery(self, data: dict[str, Any]) -> None:
         """`client_event system.battery {mv, pct}` from the device."""

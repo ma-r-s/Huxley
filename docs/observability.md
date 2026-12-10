@@ -82,6 +82,8 @@ Every event carries the minimum context needed to be useful in isolation:
 | `state` | The current `TurnState` value                  | Passed explicitly on decision-point events (`tool_dispatch`, `interrupt`, `response_done`)      |
 | Custom  | Whatever fields make the event reconstructable | Per-event, named for what they are                                                              |
 
+Two names are taken: the pipeline writes `level` and `timestamp` itself, after the call's own fields, so a value passed under either is silently replaced (`system.volume_reported` once logged `"level": "info"` instead of the phone's volume). Name it for what it is (`volume=`); `tests/unit/test_log_reserved_keys.py` fails on any log call that passes one.
+
 Given an event like:
 
 ```
