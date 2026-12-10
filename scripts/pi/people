@@ -1,15 +1,52 @@
 #!/usr/bin/env bash
 # `huxley-users` on the Pi, from the Mac (T1.66 plan v3): one vocabulary,
 # every verb with the person first. Arguments are quoted for the Pi's
-# shell, stdin goes through (a `key@-` value), and a terminal comes along
-# when there is one (a typed password, a login code, `logs -f`).
+# shell, stdin goes through (a `-` value, a password), and a terminal
+# comes along when there is one (a typed password, a login code, `logs -f`).
 #   scripts/pi/people list
 #   scripts/pi/people show grandpa
 #   scripts/pi/people logs grandpa -f
+# Three verbs start here, on the Mac, because they need its files or LAN:
+#   scripts/pi/people firmware grandpa push [BUILD_DIR] [--offer] [--force]
+#   scripts/pi/people telegram grandpa login +573001234567 [--dry-run]
+#   scripts/pi/people deploy edge|stable [their options]
 set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
 pi="${HUXLEY_PI:-mario@100.75.152.70}"
 users="${HUXLEY_USERS_ON_PI:-~/huxley-front/.venv/bin/huxley-users}"
 [ $# -ge 1 ] || set -- --help
+
+person_ok() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "not a person's id: ${1:-}" >&2; exit 2; }; }
+
+case "$1 ${3:-}" in
+  "firmware push")
+    # The build's image and ELF go to their firmware folder on the Pi as a
+    # tar on stdin; the Pi names them after the version the image carries.
+    who="$2"; person_ok "$who"; shift 3
+    dir="$here/../../clients/firmware/build"
+    if [ $# -ge 1 ] && [ "${1#--}" = "$1" ]; then dir="$1"; shift; fi
+    flags=()
+    for f in "$@"; do
+      case "$f" in --offer|--force) flags+=("$f") ;; *) echo "firmware push: unknown option $f" >&2; exit 2 ;; esac
+    done
+    for f in huxley-firmware.bin huxley-firmware.elf; do
+      [ -f "$dir/$f" ] || { echo "no $f in $dir: build first (idf.py build)" >&2; exit 2; }
+    done
+    COPYFILE_DISABLE=1 tar --format ustar -C "$dir" -cf - huxley-firmware.bin huxley-firmware.elf \
+      | ssh "$pi" "$users firmware $who receive ${flags[*]:-}"
+    exit ;;
+  "telegram login")
+    who="$2"; person_ok "$who"; shift 3
+    exec "$here/telegram-login.sh" "$who" "$@" ;;
+esac
+if [ "$1" = deploy ]; then
+  case "${2:-}" in
+    edge) shift 2; exec "$here/deploy-front.sh" "$@" ;;
+    stable) shift 2; exec "$here/deploy.sh" "$@" ;;
+    *) echo "deploy edge|stable" >&2; exit 2 ;;
+  esac
+fi
+
 quoted=$(printf '%q ' "$@")
 if [ -t 0 ] && [ -t 1 ]; then
   exec ssh -t "$pi" "$users $quoted"

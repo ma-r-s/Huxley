@@ -421,7 +421,7 @@ In short:
    - **Linux (production):** the same as `dev/entrypoint.sh`, as a
      systemd user unit next to the server; pair once with `--pair`.
      (The Pi runs the dev container itself, one per person:
-     `scripts/pi/soloist.sh <person>` runs `run.sh` from their checkout
+     `scripts/pi/people spotify <person> restart` runs `run.sh` from their checkout
      with their container name, ports and data folder; a person file's
      `spotify: {ws, pcm}` sets the ports, rendered into their persona as
      `soloist_ws` and `pcm`. `SOLOIST_CONTAINER`, `SOLOIST_WS_PORT` and

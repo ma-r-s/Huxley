@@ -49,34 +49,25 @@ The production server for grandpa's walkie runs on the shared Orange Pi
   in `huxley-users where <person>`; grandpa's: `~/huxley/server/runtime/firmware/`)
   with the device token, `HUXLEY_DEVICE_TOKEN` in their env (unset, the
   image routes answer 503). To offer a build, from the Mac (the image and
-  its ELF, named after the version the image carries; the offer refuses a
-  misnamed image or a mismatched ELF):
+  its ELF go to their firmware folder, named after the version the image
+  carries; the offer refuses a misnamed image or a mismatched ELF):
 
   ```bash
-  cd clients/firmware/build
-  WHO=grandpa
-  VER=$(python3 -c "f=open('huxley-firmware.bin','rb'); f.seek(0x30); print(f.read(32).split(b'\0')[0].decode())")
-  FW=$(ssh mario@100.75.152.70 "~/huxley-front/.venv/bin/huxley-users where $WHO" | sed -n 's/^FIRMWARE=//p')
-  ssh mario@100.75.152.70 mkdir -p "$FW"
-  scp huxley-firmware.bin mario@100.75.152.70:"$FW/$VER.bin"
-  scp huxley-firmware.elf mario@100.75.152.70:"$FW/$VER.elf"
-  ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh $WHO firmware-offer version=$VER"
+  scripts/pi/people firmware grandpa push --offer   # clients/firmware/build, or give a folder
+  scripts/pi/people firmware grandpa                # what it runs, what's offered, the builds there
   # After a test, offer nothing again (an old offer is re-sent to any walkie on another version):
-  ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh $WHO firmware-offer withdraw=1"
+  scripts/pi/people firmware grandpa withdraw
   ```
 
-  It answers `sent: true` when the walkie got `firmware.update` now, or
-  `reason: no_device_connected` (it gets it at its next hello). Add
-  `force=1` to send an uncommitted build carrying the running version.
-  Follow it with `~/huxley-front/scripts/pi/admin.sh grandpa firmware` on
-  the Pi (offer, files, the walkie's last hello, the accept flow) and the
-  `firmware.*` log lines. A console line: `admin.sh grandpa dev-cmd
-  'line=info'`; a line carrying a secret (a Wi-Fi password) goes on stdin
-  instead, so it never sits in a command line or shell history:
-  `printf %s "$LINE" | ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh
-  grandpa dev-cmd line@-"` (the server logs only a line's first word either way).
-  `admin.sh` hands everything to `huxley-users admin` (T1.66 step 3), which
-  works for any person. The admin routes answer only loopback and Tailscale, never
+  The offer says whether the walkie got `firmware.update` now or gets it
+  at its next hello. `offer VERSION --force` sends an uncommitted build
+  carrying the running version. Follow it with `firmware grandpa` (`--json`
+  for the accept flow) and the `firmware.*` log lines (`people logs
+  grandpa -f`). A console line: `people console grandpa info`; a line
+  carrying a secret goes on stdin instead (`people console grandpa -`), so
+  it never sits in a command line or shell history (the server logs only a
+  line's first word either way). `admin.sh PERSON ROUTE key=value` (on the
+  Pi, `huxley-users admin`) still reaches any admin route directly. The admin routes answer only loopback and Tailscale, never
   through a proxy, and need `X-Huxley-Admin: <HUXLEY_ADMIN_TOKEN>` (in the
   person's env files, mode 600): `huxley-users admin` reads it there and
   sends it, with the connect secret their Huxley asks for, only in
@@ -163,7 +154,7 @@ move it to another number (grandpa's own, at the handover), from the
 Mac, in your own terminal, with that phone at hand:
 
 ```bash
-scripts/pi/telegram-login.sh grandpa +573001234567
+scripts/pi/people telegram grandpa login +573001234567   # or scripts/pi/telegram-login.sh, the same
 ```
 
 Their data folder, Python and unit come from `huxley-users where`. It
@@ -181,13 +172,15 @@ only lets the walkie recognise a caller who has written to it once.
 From the Mac, in your own terminal, while the walkie is online:
 
 ```bash
-scripts/pi/wifi.sh grandpa add "Network name"    # asks for the password twice, hidden
-scripts/pi/wifi.sh grandpa forget "Old network"  # any network but the one in use
-scripts/pi/wifi.sh grandpa list                  # what the walkie knows
+scripts/pi/people wifi grandpa add "Network name"    # asks for the password twice, hidden
+scripts/pi/people wifi grandpa forget "Old network"  # any network but the one in use
+scripts/pi/people wifi grandpa list                  # what the walkie knows
 ```
 
-The first word is the person whose walkie it is: their log, bench marks
-and clock come from `huxley-users where` on the Pi.
+(`scripts/pi/wifi.sh` is the same thing under its old name.) The person
+names whose walkie it is: their log, bench marks and clock. On the Pi,
+`huxley-users wifi` does it; `--password-stdin` reads the password from
+stdin instead of asking, and `--yes` skips the daytime question.
 
 `add` saves the network on the walkie and tries it only if the walkie hears
 it now; one not on the air yet (a new router the home announced) waits
@@ -195,12 +188,13 @@ until it is heard, so add it ahead of the change. If a try fails the walkie
 goes back to the network it was on and keeps the entry; a name it already
 knows takes the password as its second one. The walkie refuses while he is
 using it or while an update installs. Prefer the night: a try can take it
-off the air for up to two minutes (the script asks first in the daytime,
-and writes a bench window so the page doesn't alert). The answer is only
-`queued`; the result comes in the walkie's `wifi.add` log lines, which the
-script follows for two minutes. The password travels on stdin to
-`huxley-users admin <person> dev-cmd line@-` and never sits in a command
-line, shell history or log. Needs firmware with F-0036; older firmware answers
+off the air for up to two minutes (it asks first in their daytime, and
+writes a bench window so the page doesn't alert). The answer is only
+`queued`; the result comes in the walkie's `wifi.*` log lines, which it
+follows for two and a half minutes. The password is typed on the Pi's
+side of the ssh terminal (or comes on stdin) and goes only into the
+console line, in a header-authenticated request to their Huxley: never a
+command line, shell history or log. Needs firmware with F-0036; older firmware answers
 `console.wifi_addhex refused: USB console only`, and an offline walkie
 needs `clients/firmware/tools/wifi.py` over USB, on site.
 
@@ -217,9 +211,13 @@ skill's defaults (9090, 4712) and the container `huxley-soloist`, which
 only one person can have. On the Pi:
 
 ```bash
-~/huxley-front/scripts/pi/soloist.sh grandpa --dry-run   # container, ports, data folder
-~/huxley-front/scripts/pi/soloist.sh <person>            # (re)start it: cuts what it plays
+scripts/pi/people spotify grandpa status               # container, ports, data folder, running or not
+scripts/pi/people spotify grandpa restart --dry-run    # what it would run
+scripts/pi/people spotify <person> restart             # (re)start it once they're idle: cuts what it plays
 ```
+
+(On the Pi, `huxley-users spotify`; `scripts/pi/soloist.sh <person>` is
+the old name for `restart`.)
 
 It refuses when two people's containers or ports would clash (and when
 someone else's person file doesn't read, since `run.sh` replaces a
@@ -261,8 +259,19 @@ that up), their settings (for someone whose Huxley still runs elsewhere,
 the draft it moves with), their Spotify container, their money and
 folders, and a `problems` line. `restart` refuses someone whose Huxley
 runs elsewhere: grandpa restarts with his own deploy until the cutover.
-More verbs (firmware, Wi-Fi, console, Telegram, Spotify, `set` with a
-plan) replace the scripts below as plan v3's step 4 goes on.
+The walkie and its Spotify have verbs too (each detailed below):
+
+```bash
+scripts/pi/people firmware grandpa                     # what it runs, what's offered
+scripts/pi/people firmware grandpa push --offer        # the build in clients/firmware/build, offered
+scripts/pi/people console grandpa info                 # a console line (-: from stdin, for a secret)
+scripts/pi/people wifi grandpa list                    # add NAME asks for the password, hidden
+scripts/pi/people spotify grandpa status               # restart: once they're idle
+scripts/pi/people telegram grandpa login +57...        # in your own terminal, with that phone at hand
+scripts/pi/people deploy edge                          # deploy-front.sh; stable is deploy.sh (his server)
+```
+
+`set` with a plan and history comes next.
 
 ## Testers: huxley-front on try.ma-r-s.com (T1.60)
 

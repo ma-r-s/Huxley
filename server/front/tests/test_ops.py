@@ -479,36 +479,11 @@ def test_health_of_a_huxley_that_isnt_running(
     assert f"no answer on port {person.port}" in capsys.readouterr().err
 
 
-def _soloist_script(
-    tmp_path: Path, *args: str, busy: bool = False
-) -> subprocess.CompletedProcess[str]:
-    """scripts/pi/soloist.sh with a stand-in huxley-users (and no docker:
-    the real run's last step needs a checkout this one lacks)."""
-    data = tmp_path / "personas" / "abuelos" / "data"
-    (data / "secrets" / "spotify").mkdir(parents=True, exist_ok=True)
-    (data / "secrets" / "spotify" / "values.json").write_text('{"soloist_api_key": "k-123"}')
-    here = ops.Where(
-        person="ana",
-        status="active",
-        port=1,
-        timezone=None,
-        dir=tmp_path,
-        checkout=tmp_path / "no-checkout",
-        env_files=(),
-        persona="abuelos",
-        data=data,
-        logs=tmp_path,
-        firmware=tmp_path,
-        unit=None,
-        soloist=ops.Soloist("huxley-soloist-ana", 9091, 4713, "abuelos"),
-    )
+def _soloist_script(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """scripts/pi/soloist.sh, now a name for `huxley-users spotify ID
+    restart` (tests/test_walkie.py), with a stand-in huxley-users."""
     shim = tmp_path / "huxley-users"
-    shim.write_text(
-        "#!/bin/sh\n"
-        f'echo "$*" >> {tmp_path / "calls"}\n'
-        f"case $1 in where) cat <<'EOF'\n{here.shell()}EOF\n;;\n"
-        f"busy) {'echo ana: busy; exit 3' if busy else 'exit 0'} ;;\nesac\n"
-    )
+    shim.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path / "calls"}\n')
     shim.chmod(0o755)
     return subprocess.run(
         ["/bin/sh", str(REPO / "scripts" / "pi" / "soloist.sh"), *args],
@@ -519,18 +494,13 @@ def _soloist_script(
     )
 
 
-def test_soloist_script_names_their_container_and_never_the_key(tmp_path: Path) -> None:
-    done = _soloist_script(tmp_path, "ana", "--dry-run")
-    assert done.returncode == 0, done.stderr
-    assert "huxley-soloist-ana on 127.0.0.1:9091 (control) and :4713 (audio)" in done.stdout
-    assert "k-123" not in done.stdout + done.stderr
-    assert (tmp_path / "calls").read_text() == "where ana --soloist\n"
-
-
-def test_soloist_script_waits_for_them_and_takes_no_typo(tmp_path: Path) -> None:
-    done = _soloist_script(tmp_path, "ana", busy=True)
-    assert done.returncode == 3
-    assert "not now" in done.stderr
-    assert (tmp_path / "calls").read_text().splitlines() == ["where ana --soloist", "busy ana"]
+def test_soloist_script_is_the_spotify_verb_and_takes_no_typo(tmp_path: Path) -> None:
+    assert _soloist_script(tmp_path, "ana", "--dry-run").returncode == 0
+    assert _soloist_script(tmp_path, "ana").returncode == 0
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "spotify ana restart --dry-run",
+        "spotify ana restart",
+    ]
     assert _soloist_script(tmp_path, "ana", "--dryrun").returncode == 2  # never a real restart
     assert _soloist_script(tmp_path, "Ana;x").returncode == 2
+    assert (tmp_path / "calls").read_text().count("\n") == 2

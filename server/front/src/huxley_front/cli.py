@@ -8,6 +8,10 @@
     huxley-users show alex-kim [--json] everything about one person: running, settings, money, problems
     huxley-users restart alex-kim [--now] [--wait MIN]   once they aren't using it (--now: at once)
     huxley-users logs alex-kim [-n 40] [-f] [--raw]       their Huxley's log, one readable line per event
+    huxley-users console grandpa info | -                 a line on their walkie's console (-: from stdin)
+    huxley-users firmware grandpa [status|offer V [--force]|withdraw|receive [--offer]]
+    huxley-users wifi grandpa list | forget NAME | add NAME [--password-stdin] [--yes]
+    huxley-users spotify grandpa status | restart [--dry-run]
     huxley-users set alex-kim --daily 2 [--total 10] [--until DATE | --no-end] [--name N] [--timezone TZ]
     huxley-users revoke alex-kim        signed out everywhere now, links dead, their Huxley stopped
     huxley-users restore alex-kim       active again (send a new link)
@@ -37,15 +41,17 @@ The People page (docs/multi-user.md) does add, set and revoke from the owner's p
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import os
 import re
 import shutil
 import sys
 import time
 from collections import deque
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
@@ -62,7 +68,21 @@ from huxley_front.people import (
     settings_path,
 )
 from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
-from huxley_front.view import describe, render_text
+from huxley_front.view import container_state, describe, render_text
+from huxley_front.walkie import (
+    WalkieError,
+    bench_mark,
+    call,
+    check_password,
+    check_ssid,
+    console,
+    daytime,
+    firmware_text,
+    receive,
+    walkie_wifi_line,
+    wifi_add_line,
+    wifi_forget_line,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -494,15 +514,34 @@ def cmd_restart(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
     return EXIT_BUSY if left else 0
 
 
-def _log_line(raw: str) -> str:
-    """One event as `HH:MM:SS level event key=value ...`, cut to a line."""
+def _clock(stamp: object, zone: ZoneInfo | None) -> str:
+    """HH:MM:SS on their clock (as written when it isn't known)."""
+    text = str(stamp or "")
+    if zone is None:
+        return text[11:19]
+    try:
+        return datetime.fromisoformat(text).astimezone(zone).strftime("%H:%M:%S")
+    except ValueError:
+        return text[11:19]
+
+
+def _zone(person: Person) -> ZoneInfo | None:
+    try:
+        return ZoneInfo(person.timezone) if person.timezone else None
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def _log_line(raw: str, zone: ZoneInfo | None = None) -> str:
+    """One event as `HH:MM:SS level event key=value ...` (their clock),
+    cut to a line."""
     try:
         entry = json.loads(raw)
     except ValueError:
         return raw.rstrip("\n")
     if not isinstance(entry, dict):
         return raw.rstrip("\n")
-    when = str(entry.pop("timestamp", ""))[11:19]
+    when = _clock(entry.pop("timestamp", ""), zone)
     level = str(entry.pop("level", ""))
     event = str(entry.pop("event", ""))
     rest = " ".join(f"{k}={v}" for k, v in entry.items() if v not in (None, ""))
@@ -514,7 +553,11 @@ def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
     """Their Huxley's current log, readable; -f follows it across restarts."""
     person = _person(db, args.who)
     log = _where(cfg, person).logs / "huxley.log"
-    show = (lambda raw: raw.rstrip("\n")) if args.raw else _log_line
+    zone = _zone(person)
+
+    def show(raw: str) -> str:
+        return raw.rstrip("\n") if args.raw else _log_line(raw, zone)
+
     try:
         with log.open(encoding="utf-8", errors="replace") as f:
             for raw in deque(f, maxlen=args.n):
@@ -542,24 +585,224 @@ def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         return 0
 
 
+def _walkie(fn: Callable[[], Any]) -> Any:
+    try:
+        return fn()
+    except WalkieError as exc:
+        raise CliError(str(exc)) from exc
+
+
+def _print_answer(answer: Any) -> None:
+    print(answer if isinstance(answer, str) else json.dumps(answer, indent=2, ensure_ascii=False))
+
+
+def _stdin_line(what: str) -> str:
+    """One line from stdin, bytes first so a lone CR doesn't end it."""
+    try:
+        line = sys.stdin.buffer.readline().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        msg = f"{what}: not UTF-8 on stdin"
+        raise CliError(msg) from exc
+    if not line:
+        msg = f"nothing on stdin for {what}"
+        raise CliError(msg)
+    return line.removesuffix("\n")
+
+
+def cmd_console(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """A line on their walkie's console. `-` reads it from stdin, for a
+    line that carries a secret (their Huxley logs only its first word)."""
+    person = _person(db, args.who)
+    line = _stdin_line("the console line") if args.line == ["-"] else " ".join(args.line)
+    _print_answer(_walkie(lambda: console(cfg, person, line, args.timeout)))
+    return 0
+
+
+def cmd_firmware(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their walkie's firmware: what it runs and what's offered; a build
+    from the Mac put in their firmware folder; an offer and its withdrawal."""
+    person = _person(db, args.who)
+    if args.action in ("status", "withdraw") and args.version:
+        msg = f"firmware {args.action} takes no version"
+        raise CliError(msg)
+    if args.action == "status":
+        status = _walkie(lambda: call(cfg, person, "firmware", []))
+        print(json.dumps(status, indent=2) if args.json else firmware_text(status))
+        return 0
+    if args.action == "withdraw":
+        answer = _walkie(lambda: call(cfg, person, "firmware-offer", [("withdraw", "1")]))
+        old = answer.get("withdrawn") if isinstance(answer, dict) else None
+        print(f"withdrew {old['version']}" if old else "nothing was offered")
+        return 0
+    version = args.version
+    if args.action == "receive":
+        if version:
+            msg = "receive reads the version from the image itself"
+            raise CliError(msg)
+        folder = _where(cfg, person).firmware
+        version = _walkie(lambda: receive(sys.stdin.buffer, folder))
+        print(f"{version}.bin and {version}.elf are in {folder}")
+        if not args.offer:
+            print(f"offer it: huxley-users firmware {person.id} offer {version}")
+            return 0
+    elif not version:
+        msg = "firmware offer VERSION"
+        raise CliError(msg)
+    params = [("version", version)] + ([("force", "1")] if args.force else [])
+    answer = _walkie(lambda: call(cfg, person, "firmware-offer", params))
+    sent = isinstance(answer, dict) and answer.get("sent")
+    reason = answer.get("reason") if isinstance(answer, dict) else None
+    print(
+        f"offered {version}: "
+        + ("sent to the walkie now" if sent else f"it gets it at its next hello ({reason})")
+    )
+    return 0
+
+
+def _follow_wifi(log: Path, start: int, seconds: float) -> None:
+    """The walkie's `wifi.*` lines after `start` (a byte offset), for a while."""
+    deadline = time.monotonic() + seconds
+    try:
+        with log.open("rb") as f:
+            f.seek(start)
+            while time.monotonic() < deadline:
+                raw = f.readline()
+                if not raw:
+                    time.sleep(0.5)
+                    continue
+                line = walkie_wifi_line(raw.decode("utf-8", "replace"))
+                if line:
+                    print(f"  walkie: {line}", flush=True)
+    except FileNotFoundError:
+        return
+    except KeyboardInterrupt:
+        print()
+
+
+def cmd_wifi(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their walkie's Wi-Fi networks, from afar (T1.52). The password is
+    asked for twice, hidden, or read from stdin; never an argument."""
+    person = _person(db, args.who)
+    if args.action == "list":
+        if args.name is not None:
+            msg = "wifi list takes no name"
+            raise CliError(msg)
+        _print_answer(_walkie(lambda: console(cfg, person, "wifi list")))
+        return 0
+    if args.name is None:
+        msg = f"wifi {args.action} NAME"
+        raise CliError(msg)
+    _walkie(lambda: check_ssid(args.name))
+    if args.action == "forget":
+        _print_answer(_walkie(lambda: console(cfg, person, wifi_forget_line(args.name))))
+        return 0
+    if args.password_stdin:
+        password = _stdin_line("the password")
+    elif sys.stdin.isatty():
+        password = getpass.getpass(f'Password for "{args.name}": ')
+        if getpass.getpass("Again: ") != password:
+            msg = "the two didn't match: nothing sent"
+            raise CliError(msg)
+    else:
+        msg = "no terminal for the password: use --password-stdin"
+        raise CliError(msg)
+    _walkie(lambda: check_password(password))
+    now = datetime.now(UTC)
+    if not args.yes and daytime(person.timezone, now):
+        question = (
+            "It's daytime there: if the walkie hears this network now it tries it, "
+            "off the air for up to 2 minutes. Send anyway? [y/N] "
+        )
+        if not sys.stdin.isatty() or input(question).strip().lower() not in ("y", "yes"):
+            msg = "daytime there and not confirmed (--yes): nothing sent"
+            raise CliError(msg)
+    logs = _where(cfg, person).logs
+    bench_mark(logs, f"huxley-users wifi {person.id} add (a new network, from afar)", now)
+    log = logs / "huxley.log"
+    try:
+        start = log.stat().st_size
+    except OSError:
+        start = 0
+    _print_answer(_walkie(lambda: console(cfg, person, wifi_add_line(args.name, password), 20)))
+    if args.follow > 0:
+        print(
+            "Saved on the walkie if it said queued. Following its log "
+            f"for {args.follow:g} s (Ctrl-C to stop); nothing more means it doesn't hear "
+            "that network now: it tries it when it does."
+        )
+        _follow_wifi(log, start, args.follow)
+    return 0
+
+
+def _soloist(cfg: FrontConfig, db: Database, person: Person) -> Where:
+    """Their Huxley's place, with a Soloist nobody else's clashes with."""
+    here = _where(cfg, person)
+    if here.soloist is None:
+        msg = f"{person.id}: no persona of theirs has the Spotify skill"
+        raise CliError(msg)
+    # Everyone else who runs, or nothing: someone we can't read might
+    # hold the same container name, and run.sh replaces it by name.
+    others = [
+        _where(cfg, p)
+        for p in db.people()
+        if p.status in ("active", ELSEWHERE) and p.id != person.id
+    ]
+    clash = soloist_clash(here, others)
+    if clash is not None:
+        raise CliError(clash)
+    return here
+
+
+def cmd_spotify(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their Spotify Soloist: its state, or (re)start it once they aren't
+    using their Huxley (it cuts what plays)."""
+    person = _person(db, args.who)
+    here = _soloist(cfg, db, person)
+    solo, persona_data = here.soloist, here.soloist_data
+    assert solo is not None and persona_data is not None  # _soloist refused otherwise
+    secrets = persona_data / "secrets" / "spotify" / "values.json"
+    data = persona_data / "soloist"
+    state = container_state(solo.container) if cfg.systemctl else None
+    print(
+        f"{person.id}: {solo.container} on 127.0.0.1:{solo.ws} (control) and :{solo.pcm} "
+        f"(audio), data {data}" + (f" · {state or 'not there'}" if cfg.systemctl else "")
+    )
+    if not secrets.is_file():
+        msg = f"no Spotify secrets for {person.id} ({secrets}): pair first"
+        raise CliError(msg)
+    if args.action == "status":
+        return 0 if state in (None, "running") else 1
+    if args.dry_run:
+        print("dry run: nothing started")
+        return 0
+    try:
+        now = check(cfg, person)
+    except OpsError as exc:
+        raise CliError(f"not now, can't tell if {person.id} is using it: {exc}") from exc
+    if now.busy:
+        print(
+            f"not now: {person.id} is using their Huxley ({now.busy}); nothing started",
+            file=sys.stderr,
+        )
+        return EXIT_BUSY
+    run = here.checkout / "server" / "skills" / "spotify" / "dev" / "run.sh"
+    env = {
+        **os.environ,
+        "SOLOIST_CONTAINER": solo.container,
+        "SOLOIST_WS_PORT": str(solo.ws),
+        "SOLOIST_PCM_PORT": str(solo.pcm),
+        "SOLOIST_DATA": str(data),
+        "SPOTIFY_SECRETS": str(secrets),
+    }
+    sys.stdout.flush()
+    os.execve("/bin/sh", ["sh", str(run)], env)
+    return 0  # not reached
+
+
 def cmd_where(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     """Where their Huxley is, as KEY=VALUE lines a script can `eval`."""
     person = _person(db, args.who)
-    here = _where(cfg, person)
-    if args.soloist:
-        if here.soloist is None:
-            msg = f"{person.id}: no persona of theirs has the Spotify skill"
-            raise CliError(msg)
-        # Everyone else who runs, or nothing: someone we can't read might
-        # hold the same container name, and run.sh replaces it by name.
-        others = [
-            _where(cfg, p)
-            for p in db.people()
-            if p.status in ("active", ELSEWHERE) and p.id != person.id
-        ]
-        clash = soloist_clash(here, others)
-        if clash is not None:
-            raise CliError(clash)
+    here = _soloist(cfg, db, person) if args.soloist else _where(cfg, person)
     try:
         print(here.shell(), end="")
     except OpsError as exc:
@@ -741,6 +984,46 @@ def build_parser() -> argparse.ArgumentParser:
     lg.add_argument("-f", "--follow", action="store_true", help="keep following, across restarts")
     lg.add_argument("--raw", action="store_true", help="the JSON lines as written")
     lg.set_defaults(func=cmd_logs)
+
+    co = sub.add_parser("console", help="a line on their walkie's console")
+    co.add_argument("who")
+    co.add_argument("line", nargs="+", help="the line; - reads it from stdin (a secret)")
+    co.add_argument("--timeout", type=float, metavar="S", help="how long the walkie may take")
+    co.set_defaults(func=cmd_console)
+
+    fw = sub.add_parser(
+        "firmware", help="their walkie's firmware: status, offer, withdraw, receive"
+    )
+    fw.add_argument("who")
+    fw.add_argument(
+        "action", nargs="?", default="status", choices=("status", "offer", "withdraw", "receive")
+    )
+    fw.add_argument("version", nargs="?")
+    fw.add_argument("--force", action="store_true", help="offer even the version it runs")
+    fw.add_argument("--offer", action="store_true", help="with receive: offer it right away")
+    fw.add_argument("--json", action="store_true", help="status as their Huxley answers it")
+    fw.set_defaults(func=cmd_firmware)
+
+    wf = sub.add_parser("wifi", help="their walkie's Wi-Fi networks, from afar")
+    wf.add_argument("who")
+    wf.add_argument("action", choices=("list", "add", "forget"))
+    wf.add_argument("name", nargs="?", help="the network's name")
+    wf.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
+    wf.add_argument("--yes", action="store_true", help="send even in their daytime")
+    wf.add_argument(
+        "--follow",
+        type=float,
+        default=150,
+        metavar="S",
+        help="follow the walkie's answer (0: don't)",
+    )
+    wf.set_defaults(func=cmd_wifi)
+
+    sp = sub.add_parser("spotify", help="their Spotify Soloist: status, or restart when idle")
+    sp.add_argument("who")
+    sp.add_argument("action", choices=("status", "restart"))
+    sp.add_argument("--dry-run", action="store_true", help="with restart: only say what it'd run")
+    sp.set_defaults(func=cmd_spotify)
 
     wh = sub.add_parser("where", help="where their Huxley is, for scripts (KEY=VALUE, no secrets)")
     wh.add_argument("who")

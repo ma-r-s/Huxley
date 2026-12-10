@@ -147,7 +147,7 @@ def test_restart_waits_for_them_and_never_reaches_elsewhere(
 def test_logs_one_readable_line_per_event(
     cfg: FrontConfig, db: Database, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    person = add(db)
+    person = db.update_person(add(db).id, timezone="America/Bogota")
     log = log_path(cfg, person.id)
     log.parent.mkdir(parents=True, exist_ok=True)
     events = [
@@ -165,8 +165,8 @@ def test_logs_one_readable_line_per_event(
     db.close()
     assert main(["--config", config, "logs", person.id, "-n", "2"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "01:02:03 info    coord.ptt_start",
-        "01:02:09 info    cost.response_done cost_usd=0.01",
+        "20:02:03 info    coord.ptt_start",  # their clock (Bogota, UTC-5)
+        "20:02:09 info    cost.response_done cost_usd=0.01",
     ]
     assert main(["--config", config, "logs", person.id, "-n", "1", "--raw"]) == 0
     assert json.loads(capsys.readouterr().out)["event"] == "cost.response_done"

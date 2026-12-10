@@ -15,6 +15,7 @@ huxley-users --help                                          # people: add, link
 | `person_file.py` | `person.yaml`: a person's class (`tester`, `household`), personas, settings and persona overlay (T1.66) |
 | `parity.py` | `huxley-users parity`: a render (persona, env, unit) compared with what someone runs now; env by name only |
 | `view.py` | `huxley-users show`: one person, all of it (database, settings, unit, `/health`, busy, commit against its ring, Spotify, money, problems); `--json` for the page and the watch |
+| `walkie.py` | `huxley-users console`, `firmware`, `wifi`: a person's walkie through their Huxley's admin routes (a build from the Mac received as a tar, named by the version its image carries; a Wi-Fi password asked on the Pi's side, never an argument) |
 | `ops.py` | `huxley-users where`, `admin`, `health`: where anyone's Huxley is for the scripts in `scripts/pi/` (theirs, or one running elsewhere), its admin routes and `/health` asked with its secrets |
 | `idle.py` | `huxley-users busy`: is someone using their Huxley (pressed or spoke in 3 min, a stream, something waiting to be heard); deploys wait |
 | `proxy.py`  | One call: the app's socket to the person's Huxley; whitelist, allowances, revocation, "waking"              |

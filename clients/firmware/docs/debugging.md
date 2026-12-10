@@ -273,9 +273,10 @@ logged on that task (lines from other tasks, like a `hang` or the
 speaker's, go only to the log). Logs: `app.dev_cmd id=`,
 `app.dev_cmd_result id= bytes= truncated= sent=`. The server's side is
 `GET /admin/dev-cmd?line=` (loopback and Tailscale only, and in production
-the admin token: `ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh
-grandpa dev-cmd 'line=info'"`; also `admin.sh grandpa firmware-offer version=<v>`,
-`firmware-offer withdraw=1`, `firmware`; scripts/pi/README.md). Every connection
+the admin token: `scripts/pi/people console grandpa info` from the Mac; also
+`people firmware grandpa offer <v>`, `withdraw`, and `firmware grandpa` for
+its state; `admin.sh grandpa <route> key=value` on the Pi reaches any admin
+route; scripts/pi/README.md). Every connection
 also carries `Authorization: Bearer <HUX_DEVICE_TOKEN>` on the upgrade
 (`ws.token present=1` at boot; the value is never logged), and the hello
 is now `device.hello` (`app.device_hello sent= time_to_hello_ms=`). After a reconnect the hello also says what the walkie played out of its
@@ -458,9 +459,9 @@ not: on one it can't hear, the field case in reverse, it should find
 another within about 2 min (`wifi.choose why=no_ip`); a scan the radio
 refuses while a connect winds down is retried (`wifi.scan busy attempt=`).
 
-From afar (F-0036), with the walkie online: `scripts/pi/wifi.sh <person>
-add "<name>"` (the password asked twice with no echo, sent on stdin end to
-end), `forget "<name>"`, `list`. The server's `dev.cmd` is the only
+From afar (F-0036), with the walkie online: `scripts/pi/people wifi <person>
+add "<name>"` (the password asked twice with no echo, never on a command
+line), `forget "<name>"`, `list`. The server's `dev.cmd` is the only
 remote door; the LAN developer door (plain HTTP) refuses both
 (`console.wifi_addhex refused`). The walkie refuses while in use or
 updating (`app.dev_cmd refused why=press|call|playing|...|updating|pending_verify`).
