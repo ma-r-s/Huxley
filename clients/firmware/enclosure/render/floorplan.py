@@ -67,6 +67,7 @@ GROUP_RGB = {
     "conn": (0.92, 0.92, 0.88),
     "test": (0.85, 0.7, 0.3),
     "led": (0.6, 0.3, 0.9),
+    "keep": (0.5, 0.5, 0.52),
 }
 M = {
     "ghost": mat("ghost", (0.55, 0.57, 0.6), 0.3, alpha=0.06),
@@ -77,7 +78,6 @@ M = {
     "dark": mat("dark", (0.03, 0.03, 0.03), 0.45),
     "orange": mat("orange", (0.95, 0.25, 0.02), 0.4),
     "ant": mat("ant", (0.85, 0.5, 0.08), 0.3, metal=0.4),
-    "ant_wifi": mat("ant_wifi", (0.2, 0.55, 0.95), 0.3, metal=0.4),
     "dock": mat("dock", (0.95, 0.75, 0.2), 0.2, metal=1.0),
 }
 for g, rgb in GROUP_RGB.items():
@@ -96,8 +96,8 @@ for o in objs:
         m = M["pcb"]
     elif kind == "ant_lte":
         m = M["ant"]
-    elif kind == "ant_wifi":
-        m = M["ant_wifi"]
+    elif kind == "lead":
+        m = M["metal"]
     elif kind == "dock":
         m = M["dock"]
     elif kind in ("cell",):

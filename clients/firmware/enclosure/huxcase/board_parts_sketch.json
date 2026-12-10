@@ -1,0 +1,2589 @@
+{
+  "about": "Parts sketch for the walkie board's floorplan (T1.64 gate 3), 2026-12-09: every part each floorplan block needs, from the vendors' reference designs (sources per part), with KiCad 9 courtyards (IPC-7351 nominal). Input to huxcase/board_floorplan.py; the schematic replaces it with the real BOM.",
+  "blocks": {
+    "A7670SA + RF feed (u.FL, pi footprint) + VBAT decoupling": {
+      "guess_mm": [
+        28,
+        28
+      ],
+      "parts": [
+        {
+          "role": "A7670SA-LASC LTE Cat-1 module, 88-pad LGA",
+          "package": "LGA-88 24x24 mm",
+          "count": 1,
+          "body_mm": [
+            24.0,
+            24.0
+          ],
+          "courtyard_mm": [
+            25.0,
+            25.0
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.00 (EN, 2020-06) Table 2 (24x24x2.5) + Fig.4 p.20 (25x25 keep-out = courtyard)"
+        },
+        {
+          "role": "VBAT HF decoupling 10 pF (C0G)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 + Fig.8 p.27 (no package given; 0402 by our default); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBAT HF decoupling 33 pF (C0G)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 + Fig.8 p.27; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBAT decoupling 0.1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 + Fig.8 p.27; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBAT decoupling 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 + Fig.8 p.27; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBAT TVS 5 V (ESDBW5V0A1 / WS05DPF-B / ESD5611N)",
+          "package": "D_SOD-882",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.6
+          ],
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Table 10 p.27 (DFN1006-2L); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-882 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBAT ferrite bead BLM21PG300SN1D / MPZ2012S221A (only 'if VBAT has HF interference')",
+          "package": "L_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.5,
+            1.7
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 p.27; courtyard: KiCad 9.0.7 footprint Inductor_SMD:L_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        },
+        {
+          "role": "VDD_EXT (1.8 V, feeds TXS0108E A-side) series 2.2 ohm",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.33 p.54; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDD_EXT TVS",
+          "package": "D_SOD-882",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.6
+          ],
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.33 + Table 45 p.54-55; courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-882 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDD_EXT 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.33 p.54; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RF: u.FL receptacle for the flex dipole (also the conducted-test port)",
+          "package": "U.FL_Hirose_U.FL-R-SMT-1_Vertical",
+          "count": 1,
+          "body_mm": [
+            2.6,
+            3.0
+          ],
+          "courtyard_mm": [
+            4.3,
+            5.0
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.4.2 Fig.31 p.48 (RF test connector close to MAIN_ANT); courtyard: KiCad 9.0.7 footprint Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RF pi network series R1 (0 ohm default)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.31 p.48; SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.34 p.60; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RF pi network series R2 (0 ohm default; V1.04 only)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.31 p.48; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RF pi network shunt C1, C2 (not fitted by default, tuning footprints)",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.31 p.48; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "dnp": 2
+        },
+        {
+          "role": "RF series 100 pF ESD/DC block C3 (V1.09 adds it)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.34 p.60; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RF TVS D1, Cj <= 0.2 pF (BLE5V0CR05UB 0.05 pF)",
+          "package": "D_SOD-882",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.6
+          ],
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) p.48 + SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Table 57 p.61; courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-882 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 670.9,
+      "fill": 0.856,
+      "verdict": "does not fit",
+      "courtyard_mm2_with_optional": 676.9,
+      "fill_with_optional": 0.863,
+      "notes": [
+        "The 25x25 keep-out alone is 80 % of the 28x28 block, leaving a 1.5 mm ring. The u.FL courtyard (4.3x5.0) cannot sit in a 1.5 mm ring, so the RF feed needs its own bulge (about 6 x 12 mm) off the RF_ANT edge.",
+        "Bulk 2 x 100 uF of SIMCom Fig.8 is the separate bulk block. USB_DP/DM ESD (<1 pF) and VBUS TVS belong with the modem-USB jig pads, not here."
+      ]
+    },
+    "Modem bulk: 3 x 7343 tantalum/polymer (one empty), ~600 uF": {
+      "guess_mm": [
+        12.9,
+        7.5
+      ],
+      "parts": [
+        {
+          "role": "VBAT bulk ~330 uF 6.3 V polymer/tantalum, low ESR (two fitted, one empty footprint)",
+          "package": "CP_EIA-7343-31_Kemet-D",
+          "count": 3,
+          "body_mm": [
+            7.3,
+            4.3
+          ],
+          "courtyard_mm": [
+            8.82,
+            4.8
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 note p.27 (>= 600 uF if the source cannot give 2 A peaks; 300 uF if it can); courtyard: KiCad 9.0.7 footprint Capacitor_Tantalum_SMD:CP_EIA-7343-31_Kemet-D (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 127.0,
+      "fill": 1.313,
+      "verdict": "does not fit",
+      "notes": [
+        "The block equals three bodies abreast with zero gap (3 x 4.3 = 12.9). Courtyards need 14.4 x 8.8 (127 mm2). Empty footprint counted: it occupies area."
+      ]
+    },
+    "ESP32-S3-WROOM-1U module + its decoupling": {
+      "guess_mm": [
+        18,
+        19.2
+      ],
+      "parts": [
+        {
+          "role": "ESP32-S3-WROOM-1U-N16R8",
+          "package": "ESP32-S3-WROOM-1U",
+          "count": 1,
+          "body_mm": [
+            18.0,
+            19.2
+          ],
+          "courtyard_mm": [
+            19.5,
+            20.15
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.10-2 p.42 (18x19.2x3.2) + Fig.11-2 p.46 land pattern; courtyard: KiCad 9.0.7 footprint RF_Module:ESP32-S3-WROOM-1U (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "3V3 bulk 22 uF (C1)",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.9-1 p.41; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "3V3 decoupling 0.1 uF (C3)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.9-1 p.41; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 401.3,
+      "fill": 1.161,
+      "verdict": "does not fit",
+      "notes": [
+        "The guessed block is the bare module outline; the module's own courtyard (19.5 x 20.15) already overflows it. EN RC (R 10k, C 1 uF) is in the back-face 'ESP BOOT/EN' block."
+      ]
+    },
+    "ESP32-S3-WROOM-1 module (PCB antenna) + its decoupling": {
+      "guess_mm": null,
+      "parts": [
+        {
+          "role": "ESP32-S3-WROOM-1-N16R8 (PCB antenna)",
+          "package": "ESP32-S3-WROOM-1",
+          "count": 1,
+          "body_mm": [
+            18.0,
+            25.5
+          ],
+          "courtyard_mm": [
+            19.5,
+            26.45
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 (18x25.5x3.1); courtyard ESTIMATED as the 1U's KiCad margins (0.75 a side, 0.475 an end) on the 25.5 mm body",
+          "estimated": true,
+          "note": "Same pads as the 1U, 6.3 mm longer: the top 6 mm is the antenna, which overhangs the board's notch (Hardware Design Guidelines 1.4.7, Fig. 26). The 1U fits the same footprint as the fallback."
+        },
+        {
+          "role": "3V3 bulk 22 uF (C1)",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.9-1 p.41; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "3V3 decoupling 0.1 uF (C3)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.9-1 p.41; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "notes": [
+        "The guessed block is the bare module outline; the module's own courtyard (19.5 x 20.15) already overflows it. EN RC (R 10k, C 1 uF) is in the back-face 'ESP BOOT/EN' block."
+      ]
+    },
+    "USB-C receptacle (16-pin SMD) + CC resistors": {
+      "guess_mm": [
+        7.15,
+        9
+      ],
+      "parts": [
+        {
+          "role": "USB-C 16P receptacle (stand-in HRO TYPE-C-31-M-12)",
+          "package": "USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+          "count": 1,
+          "body_mm": [
+            8.94,
+            7.3
+          ],
+          "courtyard_mm": [
+            10.64,
+            9.42
+          ],
+          "source": "HRO TYPE-C-31-M-12 drawing via KiCad footprint descr; courtyard: KiCad 9.0.7 footprint Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "Every common 16P receptacle in KiCad (HRO -31-M-12, GCT USB4105, HCTL, XKB U262) has 4 through-hole shell legs; an all-SMD shell variant must be found to meet the SMD-only rule."
+        },
+        {
+          "role": "CC1/CC2 pull-down 5.1k",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "USB Type-C spec sink Rd (standard; no vendor sheet read); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 103.7,
+      "fill": 1.612,
+      "verdict": "does not fit",
+      "notes": [
+        "The receptacle normally overhangs the board edge by ~1 mm, so part of its courtyard may fall off the board; even so its 10.6 mm width exceeds the 9 mm block side."
+      ]
+    },
+    "BQ25601 + inductor + caps + TS/PSEL/pull-up parts (no ILIM pin exists)": {
+      "guess_mm": [
+        11,
+        10
+      ],
+      "parts": [
+        {
+          "role": "BQ25601RTW charger",
+          "package": "Texas_RTW_WQFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm",
+          "count": 1,
+          "body_mm": [
+            4.0,
+            4.0
+          ],
+          "courtyard_mm": [
+            5.26,
+            5.26
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (U1); courtyard: KiCad 9.0.7 footprint Package_DFN_QFN:Texas_RTW_WQFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "L 1 uH 3.2 A (MPIM252010F1R0M, 2.5x2.0)",
+          "package": "L_1008_2520Metric",
+          "count": 1,
+          "body_mm": [
+            2.5,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.9,
+            2.7
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (L2); courtyard: KiCad 9.0.7 footprint Inductor_SMD:L_1008_2520Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VBUS 1 uF 25 V",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C1); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "PMID 10 uF 25 V",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C2); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "REGN 4.7 uF 16 V",
+          "package": "C_0603_1608Metric",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.96,
+            1.46
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C3); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0603_1608Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "BTST 47 nF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C4); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "BTST series 0 ohm",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R13); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "SYS 10 uF 10 V (x2 = the datasheet's 20 uF)",
+          "package": "C_0805_2012Metric",
+          "count": 2,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C5, C6); TI SLUSCK5A BQ25601 datasheet, Table 7-1 pin functions p.5-6; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "BAT 10 uF 10 V",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (C7); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "TS divider 5.23k (REGN-TS) + 30.1k (TS-GND) for 103AT JEITA",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R2, R3); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "PSEL strap 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R4, JP1); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "INT pull-up 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R5); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "CE pull-down 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R7); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "QON series 4.7k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R23); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "PG pull-up 10k (PG says 'docked')",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUSCK5A BQ25601 datasheet, Table 7-1 pin functions p.5-6 (PG: 10k pull-up); EVM drives an LED instead; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "I2C SDA/SCL pull-ups 10k (shared bus: charger, gauge, codec, ADC; placed here)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUUBL4A BQ25601EVM-877 user guide, Table 5 BOM p.17 + Figure 16 schematic p.15 (R14, R15); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "One set for the whole bus; delete if another block holds them."
+        }
+      ],
+      "courtyard_mm2": 95.0,
+      "fill": 0.864,
+      "verdict": "does not fit",
+      "notes": [
+        "The BQ25601 has no ILIM pin. Its hardware input limit is PSEL: high = 500 mA, low = 2.4 A (SLUSCK5A Table 7-1). The spec's 'input capped in hardware by ILIM' needs rewording.",
+        "STAT LED parts (EVM D3/D4, R21/R22) omitted per spec (no LED on STAT). The NTC sits off-board on the NTC plug."
+      ]
+    },
+    "ES7210 mic ADC + its passives": {
+      "guess_mm": [
+        9,
+        9
+      ],
+      "parts": [
+        {
+          "role": "ES7210 4-ch ADC, QFN-32 4x4 0.4 mm",
+          "package": "QFN-32-1EP_4x4mm_P0.4mm_EP2.9x2.9mm",
+          "count": 1,
+          "body_mm": [
+            4.0,
+            4.0
+          ],
+          "courtyard_mm": [
+            5.2,
+            5.2
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26 (D=E=4 BSC, e=0.4, EP 2.8); courtyard: KiCad 9.0.7 footprint Package_DFN_QFN:QFN-32-1EP_4x4mm_P0.4mm_EP2.9x2.9mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDDP / VDDD 100 nF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDDA / VDDM 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "REFP12, REFQ12, REFP34, REFQ34, REFQM 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 5,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "MICBIAS12, MICBIAS34 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "AGND-GND 0 ohm tie",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "INT/RESETb pull-up 100k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26 (note **); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "MIC1 coupling 1 uF (fitted mic)",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "MIC2 coupling 1 uF (second-mic footprint, empty)",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "Unfitted but occupies area",
+          "dnp": 2
+        },
+        {
+          "role": "MIC3 coupling 1 uF (echo reference)",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES7210 datasheet Rev 21.0, sec.2 Typical Application Circuit p.5; package p.26; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "I2C/I2S EMI caps 22 pF (Waveshare C77, C78, C90-C92)",
+          "package": "C_0402_1005Metric",
+          "count": 5,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        },
+        {
+          "role": "SDOUT series 51 ohm (Waveshare R47)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        },
+        {
+          "role": "AD0/AD1 address straps (Waveshare R42/R74 0R, R35/R36 NC)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true,
+          "note": "Can be direct ties instead"
+        }
+      ],
+      "courtyard_mm2": 59.0,
+      "fill": 0.728,
+      "verdict": "tight",
+      "courtyard_mm2_with_optional": 72.6,
+      "fill_with_optional": 0.897,
+      "notes": [
+        "MIC4 coupling caps omitted (input unused). Everest's figure shows all four channels (8 coupling caps)."
+      ]
+    },
+    "ES8311 codec + its passives": {
+      "guess_mm": [
+        8,
+        8
+      ],
+      "parts": [
+        {
+          "role": "ES8311 codec, QFN-20 3x3 0.4 mm",
+          "package": "QFN-20-1EP_3x3mm_P0.4mm_EP1.65x1.65mm",
+          "count": 1,
+          "body_mm": [
+            3.0,
+            3.0
+          ],
+          "courtyard_mm": [
+            4.26,
+            4.26
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30 (D=E=3 BSC, e=0.4, EP 1.7); courtyard: KiCad 9.0.7 footprint Package_DFN_QFN:QFN-20-1EP_3x3mm_P0.4mm_EP1.65x1.65mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "DVDD / PVDD 0.1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "AVDD 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "DACVREF, ADCVREF, VMID 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 3,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "OUTP / OUTN coupling 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "AGND-GND 0 ohm tie",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Everest ES8311 datasheet Rev 10.0, sec.3 Typical Application Circuit p.7; package p.30; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "CE (I2C address) strap 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections) (R25); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "I2C, I2S and output EMI caps 22 pF (Waveshare C34, C35, C50, C51, C62-C64)",
+          "package": "C_0402_1005Metric",
+          "count": 7,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        },
+        {
+          "role": "PVDD / AVDD 0 ohm jumpers (Waveshare R72, R73)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        }
+      ],
+      "courtyard_mm2": 35.0,
+      "fill": 0.547,
+      "verdict": "comfortably inside",
+      "courtyard_mm2_with_optional": 50.3,
+      "fill_with_optional": 0.785,
+      "notes": [
+        "MIC1P/MIC1N coupling caps omitted: the ES8311 mic input is unused (mics go to the ES7210)."
+      ]
+    },
+    "Mic (GTA3526BA-2 analog MEMS, bottom port) + decoupling": {
+      "guess_mm": [
+        3.5,
+        2.65
+      ],
+      "parts": [
+        {
+          "role": "GTA3526BA-2 analog MEMS mic 3.5x2.65x0.98 bottom port",
+          "package": "Knowles_LGA-5_3.5x2.65mm (same 3.5x2.65 LGA outline)",
+          "count": 1,
+          "body_mm": [
+            2.65,
+            3.5
+          ],
+          "courtyard_mm": [
+            3.16,
+            4.0
+          ],
+          "source": "Gettop GTA3526BA-2 datasheet, Fig.9 Typical Application Circuit p.5; dimensions p.6; courtyard: KiCad 9.0.7 footprint Sensor_Audio:Knowles_LGA-5_3.5x2.65mm (same 3.5x2.65 LGA outline) (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDD decoupling 0.1 uF (C1)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Gettop GTA3526BA-2 datasheet, Fig.9 Typical Application Circuit p.5; dimensions p.6 ('strongly recommended', next to VDD pad); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Waveshare mic RF/supply filter: 2.2 uF VDD, 33 pF x2, 0R/bead, 10 pF x2, 30 pF x2 (C33, C72, C73, L7, C84-C87)",
+          "package": "C_0402_1005Metric",
+          "count": 8,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections) (MIC1 section); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": false,
+          "note": "Fitted: the board carries a +23 dBm LTE transmitter (floorplan critic, 2026-12-09)"
+        }
+      ],
+      "courtyard_mm2": 14.3,
+      "fill": 1.543,
+      "verdict": "does not fit",
+      "courtyard_mm2_with_optional": 27.7,
+      "fill_with_optional": 2.988,
+      "notes": [
+        "The block is the mic body; its courtyard alone (3.16 x 4.0) overflows it. The DC-blocking C2 (>= 1 uF) is the ES7210 MIC1 coupling cap."
+      ]
+    },
+    "TPA2013D1 boost amp + boost inductor + input network": {
+      "guess_mm": [
+        10,
+        7.5
+      ],
+      "parts": [
+        {
+          "role": "TPA2013D1RGPR, VQFN-20 4x4",
+          "package": "Texas_RGP0020D_VQFN-20-1EP_4x4mm_P0.5mm_EP2.7x2.7mm",
+          "count": 1,
+          "body_mm": [
+            4.0,
+            4.0
+          ],
+          "courtyard_mm": [
+            5.26,
+            5.26
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21; courtyard: KiCad 9.0.7 footprint Package_DFN_QFN:Texas_RGP0020D_VQFN-20-1EP_4x4mm_P0.5mm_EP2.7x2.7mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Boost inductor 4.7 uH, Isat >= 2 A (TI: 2.2 uH min, 4.7-6.8 typical; Table 7 lists 5.7x5.0 and 6x6 parts for 2-2.3 W into 4 ohm)",
+          "package": "L_Changjiang_FNR4020S",
+          "count": 1,
+          "body_mm": [
+            4.0,
+            4.0
+          ],
+          "courtyard_mm": [
+            4.6,
+            4.5
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 sec.10.2.1.2.2; courtyard: KiCad 9.0.7 footprint Inductor_SMD:L_Changjiang_FNR4020S (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "note": "4x4 mm is the smallest realistic body for 2 A; TI's own picks are bigger"
+        },
+        {
+          "role": "Boost output VCC 47 uF 10 V (Table 7, 2.3 W into 4 ohm; 10 uF working minimum)",
+          "package": "C_1210_3225Metric",
+          "count": 1,
+          "body_mm": [
+            3.2,
+            2.5
+          ],
+          "courtyard_mm": [
+            4.6,
+            3.2
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 Table 7 (GRM32ER61A476); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_1210_3225Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VCCIN 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 Fig.33; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Supply reservoir >= 10 uF before the inductor",
+          "package": "C_0805_2012Metric",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            1.25
+          ],
+          "courtyard_mm": [
+            3.4,
+            1.96
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 sec.10.2.1.2.5.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0805_2012Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDD decoupling 1 uF at the pin",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 sec.10.2.1.2.5.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VCCFB divider R1 50k / R2 500k (sets 5.5 V)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 Fig.33 + Eq.1; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Input coupling CIN 1 uF (x2)",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLOS520A TPA2013D1 datasheet, Fig.33 p.18, sec.10.2.1.2 p.19-21, Table 7 p.21 Fig.33; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Input attenuator / series R (recomputed network for the 15k input)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "SDb / SDd pull-downs (amp off until firmware enables it)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        }
+      ],
+      "courtyard_mm2": 86.9,
+      "fill": 1.159,
+      "verdict": "does not fit",
+      "notes": [
+        "Even with the smallest 2 A inductor, the courtyards exceed the block area before any routing."
+      ]
+    },
+    "Nano-SIM holder (push-push)": {
+      "guess_mm": [
+        13.5,
+        14.5
+      ],
+      "parts": [
+        {
+          "role": "Nano-SIM push-push holder, 6 contacts + detect (stand-in GCT SIM8065)",
+          "package": "SMD nano-SIM push-push",
+          "count": 1,
+          "body_mm": [
+            12.29,
+            13.72
+          ],
+          "courtyard_mm": [
+            13.59,
+            14.22
+          ],
+          "source": "GCT SIM8065 push-push nano-SIM product release (12.29 x 13.72 mm, 1.37 mm high); courtyard ESTIMATED as body + 0.25 mm",
+          "estimated": true,
+          "note": "Front face, card in and out at the top, over the Wi-Fi cut-out: swapped with the faceplate off. 1.37 mm tall against the front's 5.5 mm. Hinged-lid alternative in JLC stock: LCSC C49441372 (JBL-102316072, 1.45 mm)"
+        }
+      ],
+      "courtyard_mm2": 193.2,
+      "fill": 0.987,
+      "verdict": "does not fit",
+      "notes": [
+        "A holder-only block at ~99 % is acceptable only because routing can pass under the shell on inner layers; nothing else fits in it."
+      ]
+    },
+    "Modem PWRKEY + RESET transistors, SIM ESD array (+ SIM passives)": {
+      "guess_mm": [
+        8,
+        8
+      ],
+      "parts": [
+        {
+          "role": "PWRKEY / RESET NPN (MMBT3904), open-collector",
+          "package": "SOT-23",
+          "count": 2,
+          "body_mm": [
+            1.3,
+            2.9
+          ],
+          "courtyard_mm": [
+            3.86,
+            3.4
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.9 p.31, Fig.12 p.34; SIMCom A7670 Series Hardware Design V1.00 (EN, 2020-06) sec.3.3 (MMBT3904); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Base series 4.7k",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.9 / Fig.12; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Base-emitter 47k",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.9 / Fig.12; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "TVS at the PWRKEY and RESET pins",
+          "package": "D_SOD-882",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.6
+          ],
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.11 p.29 (PWRKEY TVS); SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) sec.3.2.3 (RESET TVS); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-882 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "SIM ESD array ESDA6V1W5 (SOT-323-5)",
+          "package": "SOT-353_SC-70-5",
+          "count": 1,
+          "body_mm": [
+            1.25,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.6,
+            2.5
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.5.1 p.37; courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-353_SC-70-5 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "V1.09 prefers one single-line TVS per SIM pin (<= 33 pF) next to the socket"
+        },
+        {
+          "role": "SIM series 22 ohm (RST, CLK, DATA, DET)",
+          "package": "R_0402_1005Metric",
+          "count": 4,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.23 p.37; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "USIM_VDD 100 nF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.23 p.37 ('must keep'); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "USIM_VDD 33 pF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.23 p.37; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "SIM line 22 pF (not fitted)",
+          "package": "C_0402_1005Metric",
+          "count": 3,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.23 p.37; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "NM footprints",
+          "dnp": 3
+        },
+        {
+          "role": "USIM_DET pull-up 47k to VDD_EXT",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) Fig.23 p.37; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 63.2,
+      "fill": 0.987,
+      "verdict": "does not fit",
+      "notes": [
+        "The SIM passives are not named in your block list; SIMCom wants them next to the socket, so they are counted here.",
+        "A dual NPN in SOT-363 (e.g. MMDT3904) instead of two SOT-23 saves ~17 mm2."
+      ]
+    },
+    "Modem power load switch: AO3401A + gate RC slew": {
+      "guess_mm": [
+        3.4,
+        5
+      ],
+      "parts": [
+        {
+          "role": "AO3401A P-FET, VBAT feed to the modem",
+          "package": "SOT-23",
+          "count": 1,
+          "body_mm": [
+            1.3,
+            2.9
+          ],
+          "courtyard_mm": [
+            3.86,
+            3.4
+          ],
+          "source": "AOS AO3401A (SOT-23); slew network: ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Gate driver N-FET/NPN (a 3.3 V GPIO cannot hold off a P-FET whose source sits at 4.2 V)",
+          "package": "SOT-23",
+          "count": 1,
+          "body_mm": [
+            1.3,
+            2.9
+          ],
+          "courtyard_mm": [
+            3.86,
+            3.4
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Gate-source pull-up 100k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Gate series R (sets slew with Cgd)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Gate-drain slew cap (10-47 nF)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Driver gate/base pull-down",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        }
+      ],
+      "courtyard_mm2": 33.2,
+      "fill": 1.951,
+      "verdict": "does not fit",
+      "notes": [
+        "The AO3401A courtyard alone (3.86 x 3.4) is wider than the 3.4 mm block in one axis and fills 77 % of it."
+      ]
+    },
+    "Level shifter TXS0108E (modem UART/control, 1.8 V to 3.3 V)": {
+      "guess_mm": [
+        8,
+        6.8
+      ],
+      "parts": [
+        {
+          "role": "TXS0108EPWR (TSSOP-20, the stocked C17206)",
+          "package": "TSSOP-20_4.4x6.5mm_P0.65mm",
+          "count": 1,
+          "body_mm": [
+            4.4,
+            6.5
+          ],
+          "courtyard_mm": [
+            7.7,
+            7.0
+          ],
+          "source": "TI SCES642L TXS0108E datasheet, Fig.8-1 Typical Application Circuit, sec.8/9 (OE pull-down at power-up); courtyard: KiCad 9.0.7 footprint Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VCCA / VCCB bypass 0.1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SCES642L TXS0108E datasheet, Fig.8-1 Typical Application Circuit, sec.8/9 (OE pull-down at power-up) Fig.8-1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "OE pull-down (held low until both rails are up)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SCES642L TXS0108E datasheet, Fig.8-1 Typical Application Circuit, sec.8/9 (OE pull-down at power-up) sec.9 power-supply recommendations; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 59.0,
+      "fill": 1.085,
+      "verdict": "does not fit",
+      "notes": [
+        "TSSOP-20 courtyard 7.7 x 7.0 cannot fit 8 x 6.8 in either orientation. TXS0108ERGYR (VQFN-20 3.5 x 4.5, courtyard 4.4 x 5.4 = 23.8 mm2) brings the block to 53 %."
+      ]
+    },
+    "2 x LM66100 ideal-diode OR (USB-C VBUS and dock) + input clamps/TVS + USB ESD": {
+      "guess_mm": [
+        7,
+        8
+      ],
+      "parts": [
+        {
+          "role": "LM66100DCKR ideal diode",
+          "package": "SOT-363_SC-70-6",
+          "count": 2,
+          "body_mm": [
+            1.25,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.6,
+            2.5
+          ],
+          "source": "TI SLVSEZ8A LM66100 datasheet, sec.9.2.1 Dual Ideal Diode ORing (RCE), sec.10 (CIN 1 uF); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-363_SC-70-6 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Input capacitor 1 uF per input",
+          "package": "C_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLVSEZ8A LM66100 datasheet, sec.9.2.1 Dual Ideal Diode ORing (RCE), sec.10 (CIN 1 uF) sec.10; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "RCE series resistor on each CE (reverse-polarity case)",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLVSEZ8A LM66100 datasheet, sec.9.2.1 Dual Ideal Diode ORing (RCE), sec.10 (CIN 1 uF) sec.9.2.1.2; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        },
+        {
+          "role": "Input TVS, USB VBUS (SMF5.0A class), at the USB-C",
+          "package": "D_SOD-123F",
+          "count": 1,
+          "body_mm": [
+            2.8,
+            1.8
+          ],
+          "courtyard_mm": [
+            4.4,
+            2.3
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-123F (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "note": "A 5 V TVS clamps at ~9 V: above the LM66100's 5.5 V abs max. A real clamp below 5.5 V needs an OVP switch, not a TVS"
+        },
+        {
+          "role": "Input TVS, dock pads (SMF5.0A class), at the dock plug",
+          "package": "D_SOD-123F",
+          "count": 1,
+          "body_mm": [
+            2.8,
+            1.8
+          ],
+          "courtyard_mm": [
+            4.4,
+            2.3
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-123F (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "note": "A 5 V TVS clamps at ~9 V: above the LM66100's 5.5 V abs max. A real clamp below 5.5 V needs an OVP switch, not a TVS"
+        },
+        {
+          "role": "USB D+/D- ESD, < 1 pF, at the USB-C",
+          "package": "D_SOD-882",
+          "count": 2,
+          "body_mm": [
+            1.0,
+            0.6
+          ],
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block) (SIMCom recommends ESD73011N-class <1 pF for USB); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-882 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        }
+      ],
+      "courtyard_mm2": 45.4,
+      "fill": 0.811,
+      "verdict": "does not fit",
+      "courtyard_mm2_with_optional": 48.9,
+      "fill_with_optional": 0.874,
+      "notes": [
+        "LM66100 is rated 1.5 A continuous; the BQ25601 defaults to 2.4 A input limit with PSEL low, so firmware must cap IINDPM at or below ~1.5 A (or PSEL high = 500 mA until firmware runs).",
+        "No output cap counted: the charger's VBUS 1 uF (EVM C1) serves."
+      ]
+    },
+    "TLV75733P 3.3 V LDO + caps": {
+      "guess_mm": [
+        5,
+        5
+      ],
+      "parts": [
+        {
+          "role": "TLV75733PDBVR",
+          "package": "SOT-23-5",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            2.9
+          ],
+          "courtyard_mm": [
+            4.1,
+            3.4
+          ],
+          "source": "TI SBVS322C TLV757P datasheet, Rec. operating conditions (CIN 1 uF, COUT 1-200 uF), sec.7.1.1; courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23-5 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "CIN 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SBVS322C TLV757P datasheet, Rec. operating conditions (CIN 1 uF, COUT 1-200 uF), sec.7.1.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "COUT 1 uF (ESP's 22 uF + 0.1 uF sit at the module)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SBVS322C TLV757P datasheet, Rec. operating conditions (CIN 1 uF, COUT 1-200 uF), sec.7.1.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "EN pull-up to SYS (EN is pulled low by the watchdog)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        }
+      ],
+      "courtyard_mm2": 19.0,
+      "fill": 0.761,
+      "verdict": "tight"
+    },
+    "2 x SMD1812 polyfuses (one per cell)": {
+      "guess_mm": [
+        3.2,
+        9.6
+      ],
+      "parts": [
+        {
+          "role": "SMD1812P300 resettable fuse, 3 A hold",
+          "package": "Fuse_1812_4532Metric",
+          "count": 2,
+          "body_mm": [
+            4.5,
+            3.2
+          ],
+          "courtyard_mm": [
+            5.9,
+            3.9
+          ],
+          "source": "LCSC C2892380 (1812); courtyard per KiCad Fuse_1812; courtyard: KiCad 9.0.7 footprint Fuse:Fuse_1812_4532Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 46.0,
+      "fill": 1.498,
+      "verdict": "does not fit",
+      "notes": [
+        "The block is two bodies end to end with no margin (2 x 4.8 by 3.2); courtyards need 3.9 x 11.8."
+      ]
+    },
+    "DW01A + 2 x FS8205A pack protection + its RCs": {
+      "guess_mm": [
+        8.3,
+        8
+      ],
+      "parts": [
+        {
+          "role": "DW01A protection IC",
+          "package": "SOT-23-6",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            2.9
+          ],
+          "courtyard_mm": [
+            4.1,
+            3.4
+          ],
+          "source": "TANI DW01A datasheet (2024), Typical Application Circuit p.2 (R1 470R, C1 0.1 uF, R2 2k); LCSC C351410 SOT-23-6L; courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23-6 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "FS8205A dual N-FET (paralleled)",
+          "package": "SOT-23-6",
+          "count": 2,
+          "body_mm": [
+            1.6,
+            2.9
+          ],
+          "courtyard_mm": [
+            4.1,
+            3.4
+          ],
+          "source": "LCSC C2830320 (SOT-23-6); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23-6 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "R1 VCC 470 ohm (>= 470 per datasheet)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TANI DW01A datasheet (2024), Typical Application Circuit p.2 (R1 470R, C1 0.1 uF, R2 2k); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "C1 VCC 0.1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TANI DW01A datasheet (2024), Typical Application Circuit p.2 (R1 470R, C1 0.1 uF, R2 2k); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "R2 CS 2k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TANI DW01A datasheet (2024), Typical Application Circuit p.2 (R1 470R, C1 0.1 uF, R2 2k); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 47.0,
+      "fill": 0.708,
+      "verdict": "tight"
+    },
+    "BQ27220 gauge (DSBGA) + 10 mOhm sense resistor + caps/NTC parts": {
+      "guess_mm": [
+        5,
+        7.5
+      ],
+      "parts": [
+        {
+          "role": "BQ27220YZFR, DSBGA-9 1.62x1.58",
+          "package": "BGA-9_1.6x1.6mm_Layout3x3_P0.5mm",
+          "count": 1,
+          "body_mm": [
+            1.62,
+            1.58
+          ],
+          "courtyard_mm": [
+            3.6,
+            3.6
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 (YZF); courtyard: KiCad 9.0.7 footprint Package_BGA:BGA-9_1.6x1.6mm_Layout3x3_P0.5mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Sense resistor 10 mOhm 1 %, TI recommends 1 W rating",
+          "package": "R_2512_6332Metric",
+          "count": 1,
+          "body_mm": [
+            6.3,
+            3.2
+          ],
+          "courtyard_mm": [
+            7.66,
+            3.86
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 sec.8.2.2.3; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_2512_6332Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "note": "A 1206 (courtyard 4.56 x 2.26) handles 0.36 W at 6 A by arithmetic but is below TI's 1 W advice; with it the block is 85 %"
+        },
+        {
+          "role": "VDD (internal LDO) 2.2 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 sec.8.2.2.2 / 9.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "BAT 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 sec.9.1; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "C3 0.47 uF (Fig.10)",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 Fig.10; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "BIN 1.8M pull-up to VDD (removable cells)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 Table pin BIN; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "GPOUT pull-up 5.1k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "TI SLUSCB7A BQ27220 datasheet, Fig.10 p.12, sec.8.2.2 p.13, sec.9-10 p.15 Fig.10 (R3); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 51.0,
+      "fill": 1.361,
+      "verdict": "does not fit",
+      "notes": [
+        "The 10k NTC is off-board (NTC plug). I2C pull-ups are in the charger block."
+      ]
+    },
+    "STWD100-class watchdog + parts (incl. QON pulse stretcher)": {
+      "guess_mm": [
+        5,
+        5
+      ],
+      "parts": [
+        {
+          "role": "STWD100NYWY3F watchdog, SOT-23-5 (confirm this order code is the open-drain WDO variant)",
+          "package": "SOT-23-5",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            2.9
+          ],
+          "courtyard_mm": [
+            4.1,
+            3.4
+          ],
+          "source": "ST STWD100 datasheet DocID14134 Rev 11, sec.3.2 (10k pull-up, open drain), Table 4 (tPW 140-280 ms); LCSC C46043; courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23-5 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VCC bypass 0.1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "standard bypass (ST shows none explicitly); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "WDO pull-up 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ST STWD100 datasheet DocID14134 Rev 11, sec.3.2 (10k pull-up, open drain), Table 4 (tPW 140-280 ms); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Stretcher: diode (fast discharge)",
+          "package": "D_SOD-523",
+          "count": 1,
+          "body_mm": [
+            1.2,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.5,
+            1.4
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); needed because tPW 140-280 ms << TI SLUSCK5A BQ25601 tQON_RST 8-12 s (p.5 Table 7-1, electrical characteristics); courtyard: KiCad 9.0.7 footprint Diode_SMD:D_SOD-523 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Stretcher: timing cap 4.7 uF X7R 16 V (0603, fits under the cell bridge)",
+          "package": "C_0603_1608Metric",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.96,
+            1.46
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0603_1608Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "note": "Hold >= 15 s worst case, past tQON_RST's 12 s maximum (TI SLUSCK5A Table 7-1: 8-12 s): tau = R x C, hold = tau x ln(V0 / Vth). 4.7 MOhm x 4.7 uF X7R 16 V (3.4-5.2 uF after tolerance and DC bias at 3.3 V) with Vth 0.5-1.0 V gives 17-46 s; total gate and capacitor leakage must stay under 50 nA. A 2N7002DW (Vth up to 2.5 V) with 10 uF 0603 6.3 V gave about 3-6 s (floorplan critic 2, 2026-12-10). bench.py measures the hold."
+        },
+        {
+          "role": "Stretcher: timing resistor 4.7M (hold >= 15 s worst case)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "note": "Hold >= 15 s worst case, past tQON_RST's 12 s maximum (TI SLUSCK5A Table 7-1: 8-12 s): tau = R x C, hold = tau x ln(V0 / Vth). 4.7 MOhm x 4.7 uF X7R 16 V (3.4-5.2 uF after tolerance and DC bias at 3.3 V) with Vth 0.5-1.0 V gives 17-46 s; total gate and capacitor leakage must stay under 50 nA. A 2N7002DW (Vth up to 2.5 V) with 10 uF 0603 6.3 V gave about 3-6 s (floorplan critic 2, 2026-12-10). bench.py measures the hold."
+        },
+        {
+          "role": "Stretcher: dual N-FET to pull QON and LDO EN, Vgs(th) <= 1 V (DMN2004DWK-7)",
+          "package": "SOT-363_SC-70-6",
+          "count": 1,
+          "body_mm": [
+            1.25,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.6,
+            2.5
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-363_SC-70-6 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true,
+          "lcsc": "C156343",
+          "note": "Vgs(th) 1 V max per JLC's data (2N7002DW's 2.5 V cut the hold to ~6 s); gate rating to confirm in the pin table"
+        }
+      ],
+      "courtyard_mm2": 35.9,
+      "fill": 1.437,
+      "verdict": "does not fit",
+      "notes": [
+        "Without the stretcher (watchdog + bypass + pull-up only) the block is 69 % (tight). The STWD100's 210 ms pulse cannot hold QON low for the BQ25601's 8-12 s reset time on its own."
+      ]
+    },
+    "ESP BOOT / EN RC parts": {
+      "guess_mm": [
+        6,
+        4
+      ],
+      "parts": [
+        {
+          "role": "EN RC: R 10k",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 sec.9 p.41; courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "EN RC: C 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 sec.9 p.41; courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "GPIO0 (BOOT) pull-up 10k (internal pull-up exists; jig pad drives it)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.9-1 (JP4 boot option); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "optional": true
+        }
+      ],
+      "courtyard_mm2": 3.4,
+      "fill": 0.143,
+      "verdict": "comfortably inside",
+      "courtyard_mm2_with_optional": 5.2,
+      "fill_with_optional": 0.215
+    },
+    "LED supply switch (AO3401A + gate resistor)": {
+      "guess_mm": [
+        5,
+        5
+      ],
+      "parts": [
+        {
+          "role": "AO3401A P-FET",
+          "package": "SOT-23",
+          "count": 1,
+          "body_mm": [
+            1.3,
+            2.9
+          ],
+          "courtyard_mm": [
+            3.86,
+            3.4
+          ],
+          "source": "AOS AO3401A (SOT-23); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "Gate series resistor",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Gate-source pull-up (LEDs off by default)",
+          "package": "R_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "Driver N-FET/NPN, needed if the LED rail is SYS (3.5-4.2 V) rather than 3.3 V",
+          "package": "SOT-23",
+          "count": 1,
+          "body_mm": [
+            1.3,
+            2.9
+          ],
+          "courtyard_mm": [
+            3.86,
+            3.4
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Package_TO_SOT_SMD:SOT-23 (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        },
+        {
+          "role": "LED rail bulk 10 uF",
+          "package": "C_0603_1608Metric",
+          "count": 1,
+          "body_mm": [
+            1.6,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.96,
+            1.46
+          ],
+          "source": "ESTIMATE (no vendor reference circuit for this part of the block); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0603_1608Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "estimated": true
+        }
+      ],
+      "courtyard_mm2": 34.1,
+      "fill": 1.363,
+      "verdict": "does not fit",
+      "notes": [
+        "If the LEDs run from 3.3 V the driver goes and the block is ~84 % with the bulk cap, ~66 % without it. A complementary pair in one SOT-363 would fit either way."
+      ]
+    },
+    "One WS2812-class LED (2020) + 100 nF (x8 on the board)": {
+      "guess_mm": [
+        2.0,
+        2.0
+      ],
+      "parts": [
+        {
+          "role": "WS2812B-2020 addressable LED",
+          "package": "LED_WS2812B-2020_PLCC4_2.0x2.0mm",
+          "count": 1,
+          "body_mm": [
+            2.0,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.04,
+            2.5
+          ],
+          "source": "Worldsemi WS2812B-2020 (2.0x2.0); KiCad footprint; courtyard: KiCad 9.0.7 footprint LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        },
+        {
+          "role": "VDD bypass 100 nF",
+          "package": "C_0402_1005Metric",
+          "count": 1,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "your spec (one per LED); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 9.3,
+      "fill": 2.319,
+      "verdict": "does not fit",
+      "notes": [
+        "Guess taken from board_floorplan.py (2.0 x 2.0 per LED). For all eight: 8 x 9.3 = 74 mm2 of courtyard."
+      ]
+    },
+    "Echo-reference network (no block in the plan)": {
+      "guess_mm": null,
+      "parts": [
+        {
+          "role": "Waveshare AEC network: 2.2k x2, 10k x2, 20k x2, 4.3k, 3.3k (NC)",
+          "package": "R_0402_1005Metric",
+          "count": 8,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections) (AEC: R37-R41, R45, R46, R75); courtyard: KiCad 9.0.7 footprint Resistor_SMD:R_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)",
+          "dnp": 1
+        },
+        {
+          "role": "Waveshare AEC network: 0.47 uF x2, 10 nF, 2.2 nF, 100 pF, 0.22 uF x2",
+          "package": "C_0402_1005Metric",
+          "count": 7,
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Waveshare ESP32-S3-AUDIO-Board schematic (Codec/ADC/AEC/MIC sections) (AEC: C75, C76, C79-C83); courtyard: KiCad 9.0.7 footprint Capacitor_SMD:C_0402_1005Metric (F.CrtYd/F.Fab; KLC courtyard rules, IPC-7351B nominal-derived)"
+        }
+      ],
+      "courtyard_mm2": 25.7,
+      "fill": null,
+      "verdict": "no block in the plan",
+      "notes": [
+        "Your spec's 'divider into ES7210 input 3' at minimum is ~4 resistors; Waveshare's filtered version is 15 footprints (~26 mm2). It needs a home near the ES7210."
+      ]
+    },
+    "Input over-voltage cut-off (USB-C and dock), ahead of the LM66100s": {
+      "guess_mm": null,
+      "parts": [
+        {
+          "role": "OVP switch, one per input (TPD1S514-class, or a P-FET cut by a 5.6 V reference)",
+          "package": "SOT-23-6 class",
+          "count": 2,
+          "body_mm": null,
+          "courtyard_mm": [
+            4.1,
+            3.4
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true,
+          "note": "A 5 V TVS clamps near 9 V, past the LM66100's 5.5 V absolute maximum, so each input needs a switch that opens above about 5.8 V"
+        },
+        {
+          "role": "OVP input and output 1 uF",
+          "package": "C_0402_1005Metric",
+          "count": 4,
+          "body_mm": null,
+          "courtyard_mm": [
+            1.82,
+            0.92
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true
+        }
+      ]
+    },
+    "Line TVS (lever and power key, the lines that leave the board)": {
+      "guess_mm": null,
+      "parts": [
+        {
+          "role": "TVS on the lever line, by its plug",
+          "package": "D_SOD-882",
+          "count": 1,
+          "body_mm": null,
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true
+        },
+        {
+          "role": "TVS on the power key line, by its plug",
+          "package": "D_SOD-882",
+          "count": 1,
+          "body_mm": null,
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true
+        }
+      ]
+    },
+    "Modem USB ESD (at its jig pads)": {
+      "guess_mm": null,
+      "parts": [
+        {
+          "role": "Modem USB D+/D- ESD, < 1 pF",
+          "package": "D_SOD-882",
+          "count": 2,
+          "body_mm": null,
+          "courtyard_mm": [
+            1.6,
+            1.2
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true
+        },
+        {
+          "role": "Modem USB VBUS sense divider",
+          "package": "R_0402_1005Metric",
+          "count": 2,
+          "body_mm": null,
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "source": "Not chosen yet: a gap the spec review found (board.md, spin 1 corrections); courtyard ESTIMATED from the likely package",
+          "estimated": true
+        }
+      ]
+    },
+    "Power key one-shot + rocker read (from BAT)": {
+      "guess_mm": [
+        5,
+        6
+      ],
+      "parts": [
+        {
+          "package": "SOT-363_SC-70-6",
+          "body_mm": [
+            1.25,
+            2.0
+          ],
+          "courtyard_mm": [
+            3.6,
+            2.5
+          ],
+          "role": "Dual N-FET: 1 pulls QON (the one-shot), 2 reads the rocker for a GPIO (DMN2004DWK-7)",
+          "count": 1,
+          "estimated": true,
+          "note": "The rocker (BAT through it when on) couples a step through C into FET 1's gate, which pulls QON low for tau x ln(Vbat / Vth): 2.0 MOhm x 1 uF with Vbat 3.0-4.2 V, Vth 0.5-1.0 V and +-15 % tau gives 1.9-4.9 s, inside tSHIPMODE (1.3 s max) .. tQON_RST (8 s min). Runs from BAT: in ship mode SYS is 0 V.",
+          "lcsc": "C156343",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        },
+        {
+          "package": "C_0603_1608Metric",
+          "body_mm": [
+            1.6,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.96,
+            1.46
+          ],
+          "role": "One-shot coupling cap 1 uF X7R 16 V",
+          "count": 1,
+          "estimated": true,
+          "note": "The rocker (BAT through it when on) couples a step through C into FET 1's gate, which pulls QON low for tau x ln(Vbat / Vth): 2.0 MOhm x 1 uF with Vbat 3.0-4.2 V, Vth 0.5-1.0 V and +-15 % tau gives 1.9-4.9 s, inside tSHIPMODE (1.3 s max) .. tQON_RST (8 s min). Runs from BAT: in ship mode SYS is 0 V.",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        },
+        {
+          "package": "R_0402_1005Metric",
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "role": "One-shot gate resistor 2.0M (sets tau)",
+          "count": 1,
+          "estimated": true,
+          "note": "The rocker (BAT through it when on) couples a step through C into FET 1's gate, which pulls QON low for tau x ln(Vbat / Vth): 2.0 MOhm x 1 uF with Vbat 3.0-4.2 V, Vth 0.5-1.0 V and +-15 % tau gives 1.9-4.9 s, inside tSHIPMODE (1.3 s max) .. tQON_RST (8 s min). Runs from BAT: in ship mode SYS is 0 V.",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        },
+        {
+          "package": "R_0402_1005Metric",
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "role": "Rocker line bleeder 1M (discharges C when off)",
+          "count": 1,
+          "estimated": true,
+          "note": "Draws 4 uA from BAT only while the rocker is on",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        },
+        {
+          "package": "R_0402_1005Metric",
+          "body_mm": [
+            1.0,
+            0.5
+          ],
+          "courtyard_mm": [
+            1.86,
+            0.94
+          ],
+          "role": "FET 2 gate resistor 100k (the GPIO uses its internal pull-up)",
+          "count": 1,
+          "estimated": true,
+          "note": "FET 2 turns BAT-level into a 3.3 V-safe read",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        },
+        {
+          "package": "D_SOD-523",
+          "body_mm": [
+            1.2,
+            0.8
+          ],
+          "courtyard_mm": [
+            2.5,
+            1.4
+          ],
+          "role": "Gate clamp diode (the off edge swings the gate negative)",
+          "count": 1,
+          "estimated": true,
+          "note": "The rocker (BAT through it when on) couples a step through C into FET 1's gate, which pulls QON low for tau x ln(Vbat / Vth): 2.0 MOhm x 1 uF with Vbat 3.0-4.2 V, Vth 0.5-1.0 V and +-15 % tau gives 1.9-4.9 s, inside tSHIPMODE (1.3 s max) .. tQON_RST (8 s min). Runs from BAT: in ship mode SYS is 0 V.",
+          "source": "ESTIMATE, board.md 'The power key' (no vendor reference circuit); courtyard as the same package elsewhere in this sketch"
+        }
+      ]
+    }
+  },
+  "modem_ant_pad": {
+    "pad": 60,
+    "name": "RF_ANT (MAIN_ANT)",
+    "neighbours": "GND pads 59 and 61 either side",
+    "edge": "Top edge of the top view (the edge carrying pads 52-68, opposite the SIM pads 30-34 on the bottom edge), at its exact middle: pad 60 is the 9th of 17 on that edge. Top-left corner holds pad 68/1 (PWRKEY), top-right holds 52/51. The VBAT pads 55-57 sit on the same edge, between RF_ANT and the top-right corner, 3-5 pads (3-5 mm at 1.0 mm pitch) from it.",
+    "source": "SIMCom A7670 Series Hardware Design V1.00 (EN, 2020-06) Fig.2 p.13 (pin assignment, top view) + Table 3 p.14; pad pitch 1.0 mm, keep-out 25x25: Fig.4 p.20. Same pad 60 in SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Table pin list.",
+    "rf_rules": {
+      "impedance": "50 ohm, module pad to antenna connector (SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.4.2 p.48)",
+      "max_length_mm": 20,
+      "max_length_source": "SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) sec.4.7 p.62: keep the ANT-to-connector trace within 20 mm and away from power and clocks; Fig.36 shows a grounded coplanar line with via fences. V1.00/V1.04 give no length, only loss.",
+      "insertion_loss": "PCB trace loss < 0.5 dB below 1 GHz, < 0.9 dB 1-2.2 GHz, < 1.2 dB 2.3-2.7 GHz (V1.04 Table 34); V1.09 relaxes to < 1 / < 1.5 dB above 1 GHz (Table 52)",
+      "pi_network": "Module -> RF test connector -> R1 series (0 ohm) with C1 shunt before and C2 shunt after (C1, C2 not fitted, values from the antenna vendor) -> R2 series (0 ohm) -> antenna, with D1 bidirectional TVS (Cj < 0.2 pF) at the antenna (V1.04 Fig.31 p.48). V1.09 Fig.34 p.60 drops R2 and adds C3 = 100 pF in series for ESD, D1 BLE5V0CR05UB (0.05 pF, DFN1006) near the antenna.",
+      "test_connector": "Place the RF test connector as close as possible to MAIN_ANT (V1.00 sec.4.2 p.42); on this board the u.FL doubles as it."
+    }
+  },
+  "wroom1u_ufl": {
+    "location": "Top-right corner of the module's top view: the short edge with no castellations (opposite the bottom pad row 15-26), on the side of the right-hand column (pads 27-40, pad 40 at the top). Connector centre 3.0 mm in from the right edge and 2.46 mm down from the top edge, in a notch of the shield can.",
+    "connector": "First-generation U.FL-compatible receptacle (Hirose U.FL / I-PEX MHF I / Amphenol AMC), 2.6 x 3.0 mm footprint (3.1 mm across the tabs), 1.25 mm tall",
+    "source": "Espressif ESP32-S3-WROOM-1/1U datasheet v1.8 Fig.10-2 p.42 (top view: '3' and '2.46' dimensions) + Fig.10-3 p.43 (connector) + Fig.11-2 p.46 (pad numbering 1/15/26/40)"
+  },
+  "modem_vbat_caps": {
+    "ceramics_at_pins": [
+      {
+        "value": "10 pF",
+        "package": "not specified by SIMCom; 0402 C0G here"
+      },
+      {
+        "value": "33 pF",
+        "package": "not specified; 0402 C0G"
+      },
+      {
+        "value": "0.1 uF",
+        "package": "not specified; 0402"
+      },
+      {
+        "value": "1 uF",
+        "package": "not specified; 0402"
+      }
+    ],
+    "bulk": "2 x 100 uF in the reference figure (V1.00 test condition: 100 uF tantalum, ESR 0.7 ohm). Total: V1.04 >= 300 uF if the supply delivers 2 A peaks, else >= 600 uF; V1.00 said 300 / 1000 uF against 2.8 A peaks; V1.09 (R2) asks >= 200 uF with >= 2 A continuous.",
+    "bead": "Optional ferrite bead BLM21PG300SN1D or MPZ2012S221A (both 0805) if VBAT carries HF noise",
+    "tvs": "One 5 V TVS on VBAT: ESDBW5V0A1, WS05DPF-B, ESD5611N (DFN1006-2L) or ESD56151W05 (SOD-323)",
+    "trace": "VBAT trace >= 3 mm wide (V1.04) / >= 2 mm (V1.00, V1.09)",
+    "source": "SIMCom A7670 Series Hardware Design V1.04 (CN, 2021-03-03, LCSC C2840705) sec.3.1.1 + Fig.8 + Table 10 p.27; SIMCom A7670 Series Hardware Design V1.00 (EN, 2020-06) Fig.6-7 p.22-23; SIMCom A7670X R2 Hardware Design V1.09 (CN, 2023-12-07; newer family doc, lists A7670SA-LASE/FASE, not -LASC) Fig.6 p.29"
+  },
+  "method": {
+    "courtyards": "Chips, ICs and connectors: KiCad 9.0.7 bundled footprints, F.CrtYd bounding box (KLC rules derived from IPC-7351B nominal: 0.25 mm excess, 0.15 mm for 0402, 1.0 mm for BGA). A7670: SIMCom's own 25x25 keep-out. SIM holder: estimated.",
+    "fill": "Sum of required-part courtyards (count included, optional parts excluded) / guessed block area. 'fill_with_optional' adds optional parts.",
+    "verdicts": "<= 60 % comfortably inside, 60-80 % tight, > 80 % does not fit"
+  },
+  "totals": {
+    "front": {
+      "courtyard_mm2": 1593.0,
+      "guessed_block_mm2": 1630.0,
+      "block_area_needed_at_60pct_mm2": 2655
+    },
+    "back_excluding_leds": {
+      "courtyard_mm2": 630.0,
+      "guessed_block_mm2": 621.0,
+      "block_area_needed_at_60pct_mm2": 1050
+    },
+    "leds_x8": {
+      "courtyard_mm2": 74.4,
+      "guessed_block_mm2": 32.0,
+      "note": "seven in the back bar, one on the front"
+    },
+    "unassigned": {
+      "echo_reference_network_mm2": 25.7,
+      "also_missing": "lever/key line TVS (spec: a TVS on each line), modem USB ESD at the jig pads, second-mic footprint + 0.1 uF (front block exists in board_floorplan.py), NTC/dock/speaker plug parts"
+    },
+    "face_area_mm2": 3140
+  }
+}
