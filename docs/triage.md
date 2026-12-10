@@ -6495,7 +6495,7 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 ## T1.67: Huxley on the button he already uses: his phone's power button (2026-12-09)
 
-**Status**: `proposal` (2026-12-09: the power-button takeover measured on his phone; Mario decides on replacing Gemini and on ending turns by silence) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
+**Status**: `in_progress` (2026-12-09: built and tested on his phone with recorded speech; Mario's own test next) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
 
 **Validated**: Mario, 2026-12-09, asked whether he should hack the Android phone instead of building custom hardware. He also set the bar for any answer: "My grandpa is 90 years old and never had any education ... He forgets things. He has trouble with motor skills." So the solution can only be built on something he already does, with one hand, one object and nothing new to remember.
 
@@ -6528,7 +6528,38 @@ Measured on his phone the same day (call log, usage stats):
   - A system update could break root while the phone is in his house.
 - **The volume keys.** Apps don't get them while the screen is off.
 
-**Open questions for Mario**:
+**Decided by Mario (2026-12-09)**: "Yes, take it over" (Huxley replaces Gemini on the hold, Gemini as the fallback, turns end on silence). "I want the phone to replace the walkie if it works well enough. But for that to happen, I need to test it on the phone."
 
-- Replacing Gemini on his button, with Gemini as the fallback.
-- Silence ending a turn on this button.
+**Critic (design v1, fresh agent)**, and what was done:
+
+- A question from the model gets answered into a closed mic: the mic reopens after an answer that ends in "?" (6 s, same tone, 3 a press).
+- Closing on the answer's end cuts off a reminder that fires at the turn's end: the session waits 3 s of nothing first.
+- The walkie and the phone on one server evict each other (one client): tested on a separate server and persona on the Mac; the production role is decided before the phone goes live (below).
+- The Gemini fallback likely fails when needed: confirmed, worse than predicted (below), and redesigned.
+- Silent zeros from the system's capture policy: an all-zero mic is an error tone.
+- The VAD: the mic runs from the press, the tone is masked by time, the floor is remembered between presses, every turn logs floor, peak, start and why it ended.
+- Interrupting an answer: every press flushes the speaker.
+- Calls: `TelecomManager.placeCall` (an activity from the background can be blocked), the default number, else a mobile; no names in the app's logs.
+- Not done yet: spoken phrases instead of tones for failures, the screen left on after a hold, a forced restart on a 10 s+ hold (measure how long he holds), the role taken back by a Google update (reported in `assistant`, not alerted).
+
+**Built (2026-12-09)**: `clients/hotspot-keeper` assistant mode (README "Assistant mode") and `call_phone_contact` in the phone skill (`calls: true` per persona; off for the walkie persona, where it could only say no). 7 new skill tests, 40 in all.
+
+**Measured on his phone, 2026-12-09** (recorded speech from `say`, played into the app instead of the mic; a test persona on the Mac without Telegram, over USB):
+
+- **A full turn from a dark, locked screen.** "Oye, ¿qué hora es?" was heard word for word, the time tool ran, the answer played, and the session closed by itself. From the hold, the mic opens in about 0.4-0.6 s. The answer started 1.4 s after he stopped talking: 2 s of silence to decide, then the model.
+- **A call to a name that isn't saved.** The app answered `not_found` in 62 ms. The model asked again, the mic reopened by itself, and the second try ended the same way. Prompt work for the real persona: it said "voy a llamarlo" before knowing, and its answers are long.
+- **The planned Gemini fallback is dead.** With Google no longer the assistant, its voice command opens the "choose your assistant" settings page instead. Once Google is the assistant again, an app starting it on a locked phone gets no window, screen on or off.
+- **What works instead: only the system's own hold** opens Gemini over the lock screen. Writing the voice-interaction setting while keeping the role does exactly that. So the app keeps the button on whichever side is up:
+  - checked at every keeper check, every 2 min while on Gemini;
+  - a press with no server switches the button to Gemini, unlocks the phone (it has no PIN) and opens Gemini: listening 1 s after the hold, with no Huxley sound;
+  - the server back: the button returns to Huxley at the next check (3.5 min after the outage press; Android delays inexact alarms).
+
+**Left**:
+
+- Mario's own test, with his voice, over USB.
+- Calling a real contact: never tried, because it would ring someone.
+- Before the phone goes live:
+  - its role on the production server (a device token for the phone, and what happens to the walkie);
+  - the persona: phone calls replacing Telegram calls in Abuelo's prompt;
+  - `wss` and the token in the build;
+  - the critic's items not yet done (above).

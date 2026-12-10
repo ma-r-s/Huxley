@@ -8,9 +8,13 @@ import android.os.Bundle;
 /**
  * Invisible trampoline: wakes the screen, dismisses the lock screen (the
  * phone has no PIN, so nothing is asked) and opens the hotspot settings page
- * for KeeperService to click.
+ * for KeeperService to click, or (EXTRA_OPEN = OPEN_GEMINI) Gemini, for a
+ * power-button press Huxley couldn't take (TalkService; T1.67).
  */
 public class WakeActivity extends Activity {
+    static final String EXTRA_OPEN = "open";
+    static final String OPEN_GEMINI = "gemini";
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -19,25 +23,45 @@ public class WakeActivity extends Activity {
         KeeperLog log = new KeeperLog(this);
         KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         if (km == null || !km.isKeyguardLocked()) {
-            openSettings(log, "unlocked");
+            open(log, "unlocked");
             return;
         }
         km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
             @Override
             public void onDismissSucceeded() {
-                openSettings(log, "dismissed");
+                open(log, "dismissed");
             }
 
             @Override
             public void onDismissError() {
-                openSettings(log, "dismiss_error");
+                open(log, "dismiss_error");
             }
 
             @Override
             public void onDismissCancelled() {
-                openSettings(log, "dismiss_cancelled");
+                open(log, "dismiss_cancelled");
             }
         });
+    }
+
+    private void open(KeeperLog log, String keyguard) {
+        if (OPEN_GEMINI.equals(getIntent().getStringExtra(EXTRA_OPEN))) {
+            openGemini(log, keyguard);
+        } else {
+            openSettings(log, keyguard);
+        }
+    }
+
+    private void openGemini(KeeperLog log, String keyguard) {
+        log.i("ui.open_gemini keyguard=" + keyguard);
+        try {
+            startActivity(new Intent(Intent.ACTION_VOICE_COMMAND)
+                    .setPackage("com.google.android.googlequicksearchbox")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            log.w("ui.open_gemini_failed err=" + e);
+        }
+        finish();
     }
 
     private void openSettings(KeeperLog log, String keyguard) {

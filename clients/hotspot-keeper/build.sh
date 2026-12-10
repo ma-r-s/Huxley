@@ -20,10 +20,23 @@ VERSION_CODE=${VERSION_CODE:-1}
 ENV_FILE=${KEEPER_ENV:-$HOME/.android/hotspot-keeper.env}
 KEEPER_REPORT_URL=""
 KEEPER_REPORT_TOKEN=""
+# Assistant mode (T1.67): the Huxley voice socket it talks to, its bearer
+# token (empty: none), and KEEPER_TALK_INJECT=1 for a test build that plays
+# files/inject.wav instead of the mic. Overridable from the environment.
+KEEPER_TALK_URL_ENV=${KEEPER_TALK_URL:-}
+KEEPER_TALK_TOKEN_ENV=${KEEPER_TALK_TOKEN:-}
+KEEPER_TALK_INJECT=${KEEPER_TALK_INJECT:-0}
+KEEPER_TALK_URL=""
+KEEPER_TALK_TOKEN=""
 if [ -f "$ENV_FILE" ]; then
   # shellcheck disable=SC1090
   . "$ENV_FILE"
 fi
+KEEPER_TALK_URL=${KEEPER_TALK_URL_ENV:-$KEEPER_TALK_URL}
+KEEPER_TALK_TOKEN=${KEEPER_TALK_TOKEN_ENV:-$KEEPER_TALK_TOKEN}
+[[ -z "$KEEPER_TALK_URL" || "$KEEPER_TALK_URL" =~ ^wss?://[A-Za-z0-9.:/_?=\&-]+$ ]] || { echo "bad KEEPER_TALK_URL" >&2; exit 1; }
+[[ -z "$KEEPER_TALK_TOKEN" || "$KEEPER_TALK_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "bad KEEPER_TALK_TOKEN" >&2; exit 1; }
+[[ "$KEEPER_TALK_INJECT" =~ ^[01]$ ]] || { echo "bad KEEPER_TALK_INJECT" >&2; exit 1; }
 [[ -z "$KEEPER_REPORT_URL" || "$KEEPER_REPORT_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]] || { echo "bad KEEPER_REPORT_URL" >&2; exit 1; }
 [[ -z "$KEEPER_REPORT_TOKEN" || "$KEEPER_REPORT_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "bad KEEPER_REPORT_TOKEN" >&2; exit 1; }
 
@@ -35,6 +48,9 @@ cat > "$OUT/res-gen/values/report.xml" <<XML
 <resources>
     <string name="report_url" translatable="false">$KEEPER_REPORT_URL</string>
     <string name="report_token" translatable="false">$KEEPER_REPORT_TOKEN</string>
+    <string name="talk_url" translatable="false">${KEEPER_TALK_URL//&/&amp;}</string>
+    <string name="talk_token" translatable="false">$KEEPER_TALK_TOKEN</string>
+    <string name="talk_inject" translatable="false">$KEEPER_TALK_INJECT</string>
 </resources>
 XML
 
@@ -57,4 +73,5 @@ fi
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android \
   --ks-key-alias keeper --out "$OUT/hotspot-keeper.apk" "$OUT/aligned.apk"
 rm -rf "$OUT/res-gen" "$OUT/res-gen.zip" # the token in clear (the APK holds it too: build/ is never committed)
-echo "$OUT/hotspot-keeper.apk reports=$([ -n "$KEEPER_REPORT_URL" ] && echo on || echo off)"
+echo "$OUT/hotspot-keeper.apk reports=$([ -n "$KEEPER_REPORT_URL" ] && echo on || echo off)" \
+  "talk=$([ -n "$KEEPER_TALK_URL" ] && echo on || echo off) inject=$KEEPER_TALK_INJECT"

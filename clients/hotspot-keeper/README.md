@@ -43,6 +43,9 @@ screen.
 Its accessibility events are limited to the Settings app; its notification
 listener is limited to ongoing notifications and reads none of them.
 
+A fourth job is in testing: **assistant mode**, Huxley on the power button
+(below).
+
 ## Build and install
 
 ```bash
@@ -126,6 +129,83 @@ without changing either of those habits.
 - **Already right and left alone:** the caller's name is announced on every
   call, the power button ends a call, and ring and call volume are at
   maximum.
+
+## Assistant mode: Huxley on the power button (T1.67, testing)
+
+He already calls people by holding the power button and talking to Gemini,
+4-5 times a day. Assistant mode puts Huxley behind the same hold, with
+nothing new to learn: hold the button, it sounds, talk, and it answers when
+he stops talking.
+
+- **The hold.** The app holds the phone's assistant role
+  (`AssistService`), so the system opens `AssistSession` on every hold, from
+  a locked dark screen too (measured: 0.1 s). The session shows nothing; it
+  starts `TalkService` (a foreground service, microphone + media) and goes.
+- **Listening.** The mic runs from the press. A rising two-note tone says
+  "Huxley hears you"; it waits for the server's socket (at most 1.5 s), so
+  in an outage he never hears it. The release of the button never reaches an
+  app, so the phone decides when he has finished: an energy detector over a
+  noise floor it remembers between presses, 2 s of quiet after speech ends
+  the turn, 30 s at most, nothing heard in 7 s drops the press (falling
+  tone). An all-zero mic (the system silencing us: a call, another app) is
+  an error tone, never a silent wait.
+- **The answer** plays on the loudspeaker (media volume). An answer that
+  ends in a question opens the mic again with the same tone for 6 s, up to 3
+  times a press, so he can just answer it. A radio or a book keeps playing
+  until it ends or the next hold. The session ends 3 s after the last sound
+  (a reminder that fires at the turn's end gets heard), or at once when a
+  call starts ringing.
+- **Calls by name.** The server's phone skill (`call_phone_contact`, on when
+  the persona sets `phone: {calls: true}`) asks the app; the app matches the
+  name against the phone's own contacts (accents and case ignored, whole
+  words or word starts; the contact's default number, else a mobile) and
+  answers `dialing`, `ambiguous` with the names, `not_found` or
+  `no_permission`. The contact list never leaves the phone. It dials
+  (`TelecomManager.placeCall`) once the answer has been said.
+- **No server: Gemini.** Only the system's own hold can open Gemini over the
+  lock screen (an app starting it gets no window, or Google's "choose an
+  assistant" page while it isn't the assistant: both measured). So the app
+  keeps the button pointed at whichever works, by writing the active
+  voice-interaction setting (the role stays ours; `WRITE_SECURE_SETTINGS`):
+  every keeper check (15 min, every 2 min while on Gemini) sends a plain
+  HTTP request to the talk URL, under 500 means up (the server answers 426;
+  the tunnel with nothing behind it answers 5xx). A press that finds no
+  server anyway (an outage that just started) switches the button to Gemini
+  and opens Gemini on the unlocked phone through `WakeActivity`, about 1 s
+  after the press, with no Huxley sound first if he heard none. Measured end
+  to end on the phone, locked and dark: no server, Gemini listening in 1 s;
+  server back, the button is Huxley's again at the next check.
+
+Build and switch:
+
+```bash
+KEEPER_TALK_URL=wss://<server> ./build.sh   # or put KEEPER_TALK_URL (and KEEPER_TALK_TOKEN) in the env file
+./install.sh
+./assistant.sh on        # Huxley on the hold (grants mic, contacts, calls)
+./assistant.sh off       # Gemini on the hold, exactly as before
+./assistant.sh status
+```
+
+**Testing against a server on the Mac**, over the USB cable:
+`KEEPER_TALK_URL=ws://localhost:8766` and `adb reverse tcp:8766 tcp:8766`
+(plain HTTP is allowed to localhost only, `res/xml/network_security.xml`).
+Unplugged, the server is unreachable and the hold goes to Gemini.
+`KEEPER_TALK_INJECT=1` builds a test app that plays
+`/sdcard/Android/data/org.huxley.keeper/files/inject.wav` (PCM16 24 kHz mono,
+44-byte header) instead of the mic when that file exists: speech made with
+`say -o` and ffmpeg, so a test plays nothing on the Mac. Press with
+`adb shell input keyevent --longpress KEYCODE_POWER`.
+
+Logs (`adb logcat -s HotspotKeeper`, and the app's log file): `assist.show`,
+`talk.press`, `talk.listen` (floor), `talk.connected`, `talk.state`,
+`talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
+mic_silenced; speech, floor and peak dB), `talk.follow_up`, `talk.call`
+(status and count only, never names), `talk.dial`, `talk.fallback`,
+`talk.done`; `assist.check` (up, HTTP code), `assist.mode` (to, why). Each
+report to the server carries `assistant` = `huxley`, `gemini` or `off`.
+
+Left alone: the 3 s very long press still opens the power menu, as it did
+with Gemini.
 
 ## Why not MacroDroid
 

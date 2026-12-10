@@ -29,7 +29,7 @@ Huxley/                              # repo root
 │   │   ├── radio/                   #   huxley-skill-radio (HTTP/Icecast via ffmpeg)
 │   │   ├── spotify/                 #   huxley-skill-spotify (Spotify Soloist; dev/ runs it in Docker on a Mac)
 │   │   ├── search/                  #   huxley-skill-search (ddgs: Yandex, Yahoo, then mixed; page excerpts; no API key)
-│   │   ├── phone/                   #   huxley-skill-phone (the user's phone battery, reported by hotspot-keeper; charge reminders)
+│   │   ├── phone/                   #   huxley-skill-phone (the user's phone battery, reported by hotspot-keeper; charge reminders; calls by name when the phone is the device)
 │   │   ├── reminders/               #   huxley-skill-reminders (scheduled reminders, persistent, retry escalation)
 │   │   ├── stocks/                  #   huxley-skill-stocks (Alpha Vantage; reference third-party-shape skill)
 │   │   ├── system/                  #   huxley-skill-system (volume, time)
@@ -55,7 +55,7 @@ Huxley/                              # repo root
 │           └── persona.yaml
 ├── clients/                         # Things that connect to the server
 │   ├── pwa/                         # React/Vite dev client (Progressive Web App)
-│   ├── hotspot-keeper/              # Android app on grandpa's phone: keeps its hotspot on, reports its battery (T1.63, T1.65)
+│   ├── hotspot-keeper/              # Android app on grandpa's phone: keeps its hotspot on, reports its battery, Huxley on the power button (T1.63, T1.65, T1.67)
 │   └── firmware/                    # ESP32-S3 client (will extract to huxley-firmware)
 │       └── enclosure/               #   3D-printed walkie case: build123d concepts, fit checks, renders
 ├── web/                             # Web app — landing (/) + docs (/docs/*) — Next.js/Fumadocs

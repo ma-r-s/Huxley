@@ -197,6 +197,7 @@ public class KeeperService extends AccessibilityService {
                 + " busy=" + busy + " failures=" + failures);
         if (busy) return;
         report(reason);
+        AssistMode.check(this, reason, log);
         if (on) {
             failures = 0;
             setTick(TICK_OK_MS);
@@ -398,6 +399,7 @@ public class KeeperService extends AccessibilityService {
             d.put("failures", failures);
             d.put("version", version);
             d.put("uptime_s", SystemClock.elapsedRealtime() / 1000);
+            d.put("assistant", AssistMode.state(this));
         } catch (JSONException e) {
             return;
         }

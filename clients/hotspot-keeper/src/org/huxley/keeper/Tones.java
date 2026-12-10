@@ -1,0 +1,32 @@
+package org.huxley.keeper;
+
+/**
+ * The few sounds the phone makes on its own (PCM16, 24 kHz, mono): a rising
+ * pair when it starts listening, a falling pair when it gives up without
+ * hearing anything, and a low pair when something went wrong. Everything
+ * else he hears comes from the server.
+ */
+final class Tones {
+    private Tones() {}
+
+    static final byte[] LISTEN = notes(new double[] {784, 1175}, 110, 0.55);
+    static final byte[] BYE = notes(new double[] {784, 523}, 140, 0.4);
+    static final byte[] ERROR = notes(new double[] {330, 0, 330}, 160, 0.55);
+
+    private static byte[] notes(double[] hz, int ms, double gain) {
+        int per = 24_000 * ms / 1000;
+        byte[] out = new byte[per * hz.length * 2];
+        int fade = 24_000 * 8 / 1000;
+        for (int k = 0; k < hz.length; k++) {
+            for (int i = 0; i < per; i++) {
+                double env = Math.min(1, Math.min(i, per - 1 - i) / (double) fade);
+                double v = hz[k] == 0 ? 0 : Math.sin(2 * Math.PI * hz[k] * i / 24_000.0) * gain * env;
+                short s = (short) (v * 32767);
+                int p = (k * per + i) * 2;
+                out[p] = (byte) s;
+                out[p + 1] = (byte) (s >> 8);
+            }
+        }
+        return out;
+    }
+}
