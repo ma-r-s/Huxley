@@ -232,6 +232,7 @@ evicts the first, so close the PWA tab while testing the board.
 
 - Echo cancellation during calls (the speaker leaks into the mic)
 - State LED via the onboard WS2812
+- A board of our own (LTE, fuel gauge, soft power): [`docs/board.md`](docs/board.md), T1.64
 - See `docs/triage.md`
 
 ## First flash after a long gap
