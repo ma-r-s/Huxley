@@ -6384,7 +6384,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.63: His phone's hotspot stays off after the phone restarts (2026-12-09)
 
-**Status**: `in_progress` (2026-12-09: the hotspot keeper app installed on his phone and passing restart tests; left: the first real dead-battery restart at his home, read from the walkie's hellos) · **Effort**: M (a small Android app; phone settings)
+**Status**: `in_progress` (2026-12-09: the hotspot keeper app v5 on his phone, passing restart, switch-off, force-stop and crash tests; left: the first real dead-battery restart at his home, read from the walkie's hellos) · **Effort**: M (a small Android app; phone settings)
 
 **Validated** (production `client.device.hello` lines on the Pi): on his phone's hotspot "Rafael" (2026-10-14 to 11-06) the walkie got online on four days only (Oct 14, Oct 17-18, Oct 19, Nov 6), then not at all for 18 days (Oct 19 17:12Z to Nov 6 18:47Z). The hotspot takes a new random address each time it starts: six in that span, so it was switched back on by hand at least five times. Mario: every time the phone dies and is charged again the hotspot is off, grandpa (blind) can't tell, and he stops using the walkie for days. An offline press already says what to check (F-0039: "No encuentro el internet de tu teléfono..."), but he can't switch a hotspot on himself.
 
@@ -6404,9 +6404,11 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 **Not chosen**: MacroDroid Pro with its experimental coordinate tapping (same screen path, less control, a purchase); remote control apps (a standing door into his phone). The walkie's own LTE is T1.64.
 
+**Never stops** (Mario 2026-12-09, "make sure from now on the hotspot never stops"; v5): every way left for it to stay off, and what covers it. Restart: the keeper (3 restart tests, on 61-65 s after boot). Switched off: back 30 s later. Auto-off when the walkie is off: setting off. The keeper force-stopped (Xiaomi's cleaner): Android then switches an accessibility service off for good (`enabled_accessibility_services` went to `null` in the test); now a notification listener (rebound by the system after a force-stop) and the boot receiver bring the app back, and it switches its own service on again (`WRITE_SECURE_SETTINGS`, granted over adb): back in 1 s. Crashed or killed: back in 14 s (Android rebinds it). Its service switched off in Settings: back at the next listener connect or alarm (at most 15 min; tested via the listener). The phone's battery dies: reminders (T1.65); the keeper also reports to the server over mobile data, so a hotspot that won't come on shows as `phone.hotspot_off` in the server log even while the walkie is offline. Not covered: a HyperOS update renaming the settings row (reported as `enable_failed`), mobile data off or out of balance, Play Protect or Xiaomi's scanner removing a sideloaded accessibility app (reports stop: the caregiver alert for a silent phone is T1.65's follow-up).
+
 **DoD**: restart tests pass on the phone (done); then, in production, his next phone restart shows as a new hotspot address in the walkie's hello with the walkie back within minutes and nobody touching the phone; then `done`.
 
-**Docs**: `clients/hotspot-keeper/README.md` (new).
+**Docs**: `clients/hotspot-keeper/README.md` (new; v5: the guard and the reports).
 
 ## T1.64: The walkie's own board: LTE, a real battery gauge, soft power (2026-12-09)
 

@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Granted once over adb (install.sh): lets the guard switch the
+         accessibility service back on after a force-stop. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <application
         android:allowBackup="false"
@@ -25,6 +30,21 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/keeper_service" />
+        </service>
+
+        <!-- The anchor the system rebinds after a force-stop (GuardListener).
+             Limited to ongoing notifications; it reads none. -->
+        <service
+            android:name=".GuardListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="ongoing" />
         </service>
 
         <activity

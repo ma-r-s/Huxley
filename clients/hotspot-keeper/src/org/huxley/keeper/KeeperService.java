@@ -1,13 +1,12 @@
 package org.huxley.keeper;
 
 import android.accessibilityservice.AccessibilityService;
-import android.app.AlarmManager;
-import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.media.AudioManager;
+import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -16,6 +15,8 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Keeps the Wi-Fi hotspot on. Android forgets the hotspot on every restart
@@ -36,6 +37,11 @@ import java.util.List;
  * interfaces being shared); WIFI_AP_STATE_CHANGED (not sticky) reports
  * changes as they happen. When neither says, the settings page does: finding
  * the switch on counts as success.
+ *
+ * It also reports the phone's battery, charger and hotspot to the Huxley
+ * server (Reporter): on each check, when the charger is plugged or
+ * unplugged, and when the percentage changes (at most once a minute), so the
+ * walkie can remind him to charge it.
  *
  * Every step logs a line to files/keeper.log (adb-pullable) and logcat.
  */
@@ -60,6 +66,8 @@ public class KeeperService extends AccessibilityService {
     private static final long UI_WINDOW_MS = 25_000;
     /** The switch must read the same for this long before we act on it. */
     private static final long STEADY_MS = 900;
+    /** A percentage change is reported at most this often (the charger, at once). */
+    private static final long REPORT_PCT_MS = 60_000;
 
     /** The hotspot row's title on the settings page, per language. */
     private static final String[] TITLES = {
@@ -78,6 +86,27 @@ public class KeeperService extends AccessibilityService {
     private long enableStarted = 0;
     private Boolean seenChecked = null;
     private long seenSince = 0;
+    private int batteryPct = -1;
+    private String plugged = "unknown";
+    private String batteryStatus = "unknown";
+    private int sentPct = -1;
+    private String sentPlugged = null;
+    private long sentAt = 0;
+    private String version = "?";
+
+    private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            readBattery(intent);
+            long now = SystemClock.elapsedRealtime();
+            if (sentPlugged != null && !plugged.equals(sentPlugged)) {
+                log.i("battery.plugged now=" + plugged + " was=" + sentPlugged + " pct=" + batteryPct);
+                report("plugged");
+            } else if (batteryPct != sentPct && now - sentAt >= REPORT_PCT_MS) {
+                report("battery");
+            }
+        }
+    };
 
     private final BroadcastReceiver apReceiver = new BroadcastReceiver() {
         @Override
@@ -114,9 +143,19 @@ public class KeeperService extends AccessibilityService {
         log = new KeeperLog(this);
         registerReceiver(apReceiver, new IntentFilter(ACTION_AP_STATE), Context.RECEIVER_NOT_EXPORTED);
         apState = -1; // nothing heard yet on this connection: don't trust an old value
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+            // keep "?"
+        }
+        readBattery(registerReceiver(batteryReceiver,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED));
         String src = refreshFromTether();
-        log.i("service.connected ap=" + name(apState) + " src=" + src
+        log.i("service.connected ap=" + name(apState) + " src=" + src + " version=" + version
+                + " pct=" + batteryPct + " plugged=" + plugged + " report=" + Reporter.configured(this)
                 + " uptime_s=" + SystemClock.elapsedRealtime() / 1000);
+        Guard.ensure(this, "connected"); // no-op unless the setting was rewritten meanwhile
+        report("connected");
         schedule("connected", FIRST_CHECK_MS);
         // Backup for the first check: a Handler delay only counts awake time.
         setTick(FIRST_CHECK_MS + 15_000);
@@ -126,10 +165,12 @@ public class KeeperService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         log.i("service.unbound busy=" + busy);
         instance = null;
-        try {
-            unregisterReceiver(apReceiver);
-        } catch (IllegalArgumentException ignored) {
-            // not registered
+        for (BroadcastReceiver r : new BroadcastReceiver[] {apReceiver, batteryReceiver}) {
+            try {
+                unregisterReceiver(r);
+            } catch (IllegalArgumentException ignored) {
+                // not registered
+            }
         }
         handler.removeCallbacksAndMessages(null);
         return super.onUnbind(intent);
@@ -155,6 +196,7 @@ public class KeeperService extends AccessibilityService {
         log.i("check reason=" + reason + " on=" + on + " ap=" + name(apState) + " src=" + src
                 + " busy=" + busy + " failures=" + failures);
         if (busy) return;
+        report(reason);
         if (on) {
             failures = 0;
             setTick(TICK_OK_MS);
@@ -223,6 +265,7 @@ public class KeeperService extends AccessibilityService {
                     + " retry_s=" + retry / 1000);
             setTick(retry);
         }
+        report(ok ? "enable_ok" : "enable_failed");
         if (!viaUi) return;
         if (inCall()) {
             // A call rang meanwhile: leave its screen alone.
@@ -318,6 +361,52 @@ public class KeeperService extends AccessibilityService {
         return null;
     }
 
+    // ---- the report ----
+
+    private void readBattery(Intent b) {
+        if (b == null) return;
+        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        if (level >= 0 && scale > 0) batteryPct = level * 100 / scale;
+        switch (b.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
+            case 0: plugged = "none"; break;
+            case BatteryManager.BATTERY_PLUGGED_AC: plugged = "ac"; break;
+            case BatteryManager.BATTERY_PLUGGED_USB: plugged = "usb"; break;
+            case BatteryManager.BATTERY_PLUGGED_WIRELESS: plugged = "wireless"; break;
+            case BatteryManager.BATTERY_PLUGGED_DOCK: plugged = "dock"; break;
+            default: plugged = "unknown"; break;
+        }
+        switch (b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+            case BatteryManager.BATTERY_STATUS_CHARGING: batteryStatus = "charging"; break;
+            case BatteryManager.BATTERY_STATUS_DISCHARGING: batteryStatus = "discharging"; break;
+            case BatteryManager.BATTERY_STATUS_FULL: batteryStatus = "full"; break;
+            case BatteryManager.BATTERY_STATUS_NOT_CHARGING: batteryStatus = "not_charging"; break;
+            default: batteryStatus = "unknown"; break;
+        }
+    }
+
+    /** One status report to the server (see Reporter); no-op when not configured. */
+    private void report(String reason) {
+        JSONObject d = new JSONObject();
+        try {
+            d.put("schema", 1);
+            d.put("reason", reason);
+            d.put("pct", batteryPct);
+            d.put("plugged", plugged);
+            d.put("battery", batteryStatus);
+            d.put("hotspot", apState == -1 ? "unknown" : isOn() ? "on" : "off");
+            d.put("failures", failures);
+            d.put("version", version);
+            d.put("uptime_s", SystemClock.elapsedRealtime() / 1000);
+        } catch (JSONException e) {
+            return;
+        }
+        sentPct = batteryPct;
+        sentPlugged = plugged;
+        sentAt = SystemClock.elapsedRealtime();
+        Reporter.send(this, d, log);
+    }
+
     // ---- helpers ----
 
     private boolean inCall() {
@@ -328,12 +417,7 @@ public class KeeperService extends AccessibilityService {
     }
 
     private void setTick(long delayMs) {
-        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
-        PendingIntent pi = PendingIntent.getBroadcast(this, 0,
-                new Intent(this, TickReceiver.class),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + delayMs, pi);
+        Ticks.arm(this, delayMs);
     }
 
     static String name(int state) {

@@ -22,6 +22,12 @@ sh dumpsys deviceidle whitelist +$P >/dev/null
 # Other phones answer "Bad operation": harmless.
 for op in 10008 10020 10021; do sh appops set $P $op allow 2>/dev/null || true; done
 
+# The guard: may rewrite the accessibility list (to switch its service back
+# on after a force-stop), and its notification listener, which the system
+# rebinds after a force-stop, is what brings the app back.
+sh pm grant $P android.permission.WRITE_SECURE_SETTINGS
+sh cmd notification allow_listener $P/$P.GuardListener
+
 # Turn the accessibility service on, keeping any others.
 cur=$(sh settings get secure enabled_accessibility_services)
 case ":$cur:" in
@@ -34,3 +40,5 @@ sh settings put secure accessibility_enabled 1
 echo "== installed"
 sh dumpsys package $P | grep -m1 versionName
 sh dumpsys accessibility | grep -o "$P[^}]*" | sort -u
+sh cmd notification list_listeners 2>/dev/null | grep "$P" || echo "listener: not listed"
+sh dumpsys package $P | grep -m1 "WRITE_SECURE_SETTINGS: granted=true" || echo "WRITE_SECURE_SETTINGS: not granted"

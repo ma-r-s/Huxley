@@ -14,13 +14,33 @@ export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk}
 export PATH="$JAVA_HOME/bin:$PATH"
 KS=${KEEPER_KEYSTORE:-$HOME/.android/hotspot-keeper.jks}
 VERSION_CODE=${VERSION_CODE:-1}
+# Where the status reports go (Reporter.java): KEEPER_REPORT_URL and
+# KEEPER_REPORT_TOKEN, kept outside the repo. Without the file the app
+# reports nothing.
+ENV_FILE=${KEEPER_ENV:-$HOME/.android/hotspot-keeper.env}
+KEEPER_REPORT_URL=""
+KEEPER_REPORT_TOKEN=""
+if [ -f "$ENV_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+fi
+[[ -z "$KEEPER_REPORT_URL" || "$KEEPER_REPORT_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]] || { echo "bad KEEPER_REPORT_URL" >&2; exit 1; }
+[[ -z "$KEEPER_REPORT_TOKEN" || "$KEEPER_REPORT_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "bad KEEPER_REPORT_TOKEN" >&2; exit 1; }
 
 OUT=build
 rm -rf "$OUT"
-mkdir -p "$OUT/classes" "$OUT/gen"
+mkdir -p "$OUT/classes" "$OUT/gen" "$OUT/res-gen/values"
+cat > "$OUT/res-gen/values/report.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="report_url" translatable="false">$KEEPER_REPORT_URL</string>
+    <string name="report_token" translatable="false">$KEEPER_REPORT_TOKEN</string>
+</resources>
+XML
 
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o "$OUT/unsigned.apk" "$OUT/res.zip" \
+"$BT/aapt2" compile --dir "$OUT/res-gen" -o "$OUT/res-gen.zip"
+"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o "$OUT/unsigned.apk" "$OUT/res.zip" "$OUT/res-gen.zip" \
   --java "$OUT/gen" --min-sdk-version 33 --target-sdk-version 34 \
   --version-code "$VERSION_CODE" --version-name "1.$VERSION_CODE"
 "$JAVA_HOME/bin/javac" --release 17 -Xlint:-options -classpath "$JAR" -d "$OUT/classes" \
@@ -36,4 +56,5 @@ if [ ! -f "$KS" ]; then
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android \
   --ks-key-alias keeper --out "$OUT/hotspot-keeper.apk" "$OUT/aligned.apk"
-echo "$OUT/hotspot-keeper.apk"
+rm -rf "$OUT/res-gen" "$OUT/res-gen.zip" # the token in clear (the APK holds it too: build/ is never committed)
+echo "$OUT/hotspot-keeper.apk reports=$([ -n "$KEEPER_REPORT_URL" ] && echo on || echo off)"
