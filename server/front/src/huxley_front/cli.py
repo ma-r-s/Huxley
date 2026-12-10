@@ -13,6 +13,10 @@
     huxley-users feedback               the latest "Report a problem" notes
     huxley-users render [ID] [--ring edge|stable] [--restart [--when-idle] [--wait MIN]]
                                         rewrite people's persona files (after a deploy)
+    huxley-users where ID [--soloist]   where their Huxley is, for scripts (no secrets)
+    huxley-users health ID              their /health, with their connect secret
+    huxley-users admin ID ROUTE [key=value ...] [key@-]
+                                        their /admin/ROUTE; key@- reads one line from stdin
     huxley-users busy [ID] [--ring edge|stable] [-v] [--wait MIN]
                                         who is using their Huxley now; exit 3 if anyone
                                         is, 4 if a person file doesn't read
@@ -30,6 +34,8 @@ The People page (docs/multi-user.md) does add, set and revoke from the owner's p
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import shutil
 import sys
 import time
@@ -41,6 +47,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
 from huxley_front.idle import NOT_RUNNING, check
+from huxley_front.ops import OpsError, Where, admin, health, soloist_clash, unit_in, where
 from huxley_front.parity import NOTE, compare
 from huxley_front.people import (
     Units,
@@ -353,7 +360,7 @@ def _restart(
     while pending:
         still: list[tuple[Person, PersonSettings]] = []
         for person, settings in pending:
-            why = check(cfg, person, settings).busy if when_idle else None
+            why = check(cfg, person).busy if when_idle else None
             if why is not None:
                 if person.id not in told:
                     print(f"{person.id}: waiting, {why}")
@@ -404,8 +411,8 @@ def _busy_round(cfg: FrontConfig, db: Database, args: argparse.Namespace) -> tup
     watched, unreadable = _people_on(cfg, people, args.ring, ("active", ELSEWHERE))
     lines = [f"person file doesn't read: {why}" for why in unreadable]
     busy = 0
-    for person, settings in watched:
-        result = check(cfg, person, settings)
+    for person, _settings in watched:
+        result = check(cfg, person)
         if result.busy is not None:
             busy += 1
             lines.append(f"{person.id}: busy, {result.busy}")
@@ -439,6 +446,96 @@ def cmd_busy(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
     if waited:
         print("still busy" if code == EXIT_BUSY else "nobody busy now")
     return code
+
+
+def _where(cfg: FrontConfig, person: Person) -> Where:
+    def no_systemd(_directory: Path) -> str | None:
+        return None
+
+    try:
+        return where(
+            cfg, person, _settings(cfg, person), find_unit=unit_in if cfg.systemctl else no_systemd
+        )
+    except OpsError as exc:
+        raise CliError(str(exc)) from exc
+
+
+def cmd_where(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    """Where their Huxley is, as KEY=VALUE lines a script can `eval`."""
+    person = _person(db, args.who)
+    here = _where(cfg, person)
+    if args.soloist:
+        if here.soloist is None:
+            msg = f"{person.id}: no persona of theirs has the Spotify skill"
+            raise CliError(msg)
+        # Everyone else who runs, or nothing: someone we can't read might
+        # hold the same container name, and run.sh replaces it by name.
+        others = [
+            _where(cfg, p)
+            for p in db.people()
+            if p.status in ("active", ELSEWHERE) and p.id != person.id
+        ]
+        clash = soloist_clash(here, others)
+        if clash is not None:
+            raise CliError(clash)
+    print(here.shell(), end="")
+
+
+def cmd_health(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    person = _person(db, args.who)
+    try:
+        status, body = health(cfg, person)
+    except OpsError as exc:
+        raise CliError(str(exc)) from exc
+    print(json.dumps(body, indent=2) if isinstance(body, dict) else body)
+    return 0 if status == 200 else 1
+
+
+_PARAM_KEY = re.compile(r"[A-Za-z0-9_]+")
+_ROUTE = re.compile(r"[a-z0-9-]+")
+
+
+def cmd_admin(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their Huxley's /admin/<route>: key=value query parameters, and at
+    most one `key@-` whose value is a line on stdin (a Wi-Fi password),
+    so a secret never sits on a command line. The admin token comes from
+    their env files and goes only into a header."""
+    person = _person(db, args.who)
+    if not _ROUTE.fullmatch(args.route):
+        msg = f"not a route: {args.route!r}"
+        raise CliError(msg)
+    params: list[tuple[str, str]] = []
+    stdin_key: str | None = None
+    for arg in args.params:
+        if arg.endswith("@-"):
+            key = arg[:-2]
+            if not _PARAM_KEY.fullmatch(key) or stdin_key is not None:
+                msg = f"one plain key@- at most: {arg}"
+                raise CliError(msg)
+            stdin_key = key
+            continue
+        key, sep, value = arg.partition("=")
+        if not sep or not _PARAM_KEY.fullmatch(key):
+            msg = f"not key=value: {arg}"
+            raise CliError(msg)
+        params.append((key, value))
+    if stdin_key is not None:
+        # Bytes, so a lone CR doesn't end the line; its newline isn't part of it.
+        try:
+            line = sys.stdin.buffer.readline().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            msg = f"{stdin_key}@-: not UTF-8 on stdin"
+            raise CliError(msg) from exc
+        if not line:
+            msg = f"nothing on stdin for {stdin_key}@-"
+            raise CliError(msg)
+        params.append((stdin_key, line.removesuffix("\n")))
+    try:
+        status, body = admin(cfg, person, args.route, params)
+    except OpsError as exc:
+        raise CliError(str(exc)) from exc
+    print(body)
+    return 0 if 200 <= status < 300 else 1
 
 
 def _assumption(text: str) -> tuple[str, str]:
@@ -541,6 +638,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--wait", type=float, default=10, metavar="MIN", help="with --when-idle (default 10)"
     )
     rd.set_defaults(func=cmd_render)
+
+    wh = sub.add_parser("where", help="where their Huxley is, for scripts (KEY=VALUE, no secrets)")
+    wh.add_argument("who")
+    wh.add_argument(
+        "--soloist", action="store_true", help="fail if their Soloist clashes with someone's"
+    )
+    wh.set_defaults(func=cmd_where)
+
+    he = sub.add_parser("health", help="their /health, asked with their connect secret")
+    he.add_argument("who")
+    he.set_defaults(func=cmd_health)
+
+    ad = sub.add_parser(
+        "admin", help="their Huxley's /admin/ROUTE (token and secret never on a command line)"
+    )
+    ad.add_argument("who")
+    ad.add_argument("route", help="firmware, firmware-offer, dev-cmd, ...")
+    ad.add_argument("params", nargs="*", help="key=value; at most one key@- read from stdin")
+    ad.set_defaults(func=cmd_admin)
 
     by = sub.add_parser(
         "busy", help="who is using their Huxley right now (exit 3 if anyone: a deploy waits)"

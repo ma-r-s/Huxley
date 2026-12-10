@@ -5,7 +5,11 @@ data="${SOLOIST_DATA:-$repo/server/personas/$persona/data/soloist}"
 secrets="${SPOTIFY_SECRETS:-$repo/server/personas/$persona/data/secrets/spotify/values.json}"
 name="${DEVICE_NAME:-Huxley}"
 image=huxley-soloist-dev
-container=huxley-soloist
+# One Soloist per person (T1.66 step 3, scripts/pi/soloist.sh): its own
+# container and ports; the defaults are the skill's (9090, 4712).
+container="${SOLOIST_CONTAINER:-huxley-soloist}"
+ws_port="${SOLOIST_WS_PORT:-9090}"
+pcm_port="${SOLOIST_PCM_PORT:-4712}"
 
 # Always build: cached layers make it instant, and an edited entrypoint
 # or Dockerfile takes effect without anyone remembering to rebuild.

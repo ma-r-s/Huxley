@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from huxley_front.ops import SECRET_HEADER, connect_secret
 from huxley_front.people import log_path
 
 if TYPE_CHECKING:
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
 
     from huxley_front.config import FrontConfig
     from huxley_front.db import Person
-    from huxley_front.person_file import PersonSettings
 
 ACTIVITY = ("coord.ptt_start", "server.tx.model_speaking", "server.tx.stream_started")
 STREAM_END = "server.tx.stream_ended"
@@ -45,7 +45,6 @@ RECENT_SECONDS = 180
 # 6 MB (2026-10-12); a stream that started earlier than the window would
 # be missed.
 TAIL_BYTES = 64 * 1024 * 1024
-SECRET_HEADER = "X-Huxley-Connect-Secret"
 UP = "up"
 NOT_RUNNING = "not running"
 
@@ -80,12 +79,13 @@ def _events(path: Path, names: tuple[str, ...]) -> list[tuple[str, datetime]]:
     return out
 
 
-def health(person: Person, settings: PersonSettings) -> tuple[str, int]:
+def health(person: Person, secret: str | None) -> tuple[str, int]:
     """(UP, injects waiting); (NOT_RUNNING, 0) when nothing listens on
-    their port; or (why it couldn't be asked, 0)."""
+    their port; or (why it couldn't be asked, 0). `secret`: the connect
+    secret their Huxley asks for (ops.connect_secret)."""
     request = urllib.request.Request(f"http://127.0.0.1:{person.port}/health")
-    if settings.wants_secret:
-        request.add_header(SECRET_HEADER, person.connect_secret)
+    if secret:
+        request.add_header(SECRET_HEADER, secret)
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             body = json.loads(response.read())
@@ -106,12 +106,11 @@ def health(person: Person, settings: PersonSettings) -> tuple[str, int]:
 def check(
     cfg: FrontConfig,
     person: Person,
-    settings: PersonSettings,
     *,
     now: datetime | None = None,
 ) -> Check:
     """Would a restart now cut something they're doing?"""
-    state, waiting = health(person, settings)
+    state, waiting = health(person, connect_secret(cfg, person))
     if state == NOT_RUNNING:
         return Check(None, NOT_RUNNING)
     note = None if state == UP else state
@@ -133,9 +132,8 @@ def check(
 def busy_reason(
     cfg: FrontConfig,
     person: Person,
-    settings: PersonSettings,
     *,
     now: datetime | None = None,
 ) -> str | None:
     """Why a restart now would cut something, or None when it wouldn't."""
-    return check(cfg, person, settings, now=now).busy
+    return check(cfg, person, now=now).busy

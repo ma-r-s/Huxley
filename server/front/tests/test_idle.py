@@ -18,8 +18,8 @@ from huxley_front import cli
 from huxley_front.cli import main
 from huxley_front.db import Database
 from huxley_front.idle import NOT_RUNNING, busy_reason, check
-from huxley_front.people import log_path, render_person, settings_path
-from huxley_front.person_file import PersonFileError, PersonSettings
+from huxley_front.people import log_path, person_dir, render_person, settings_path
+from huxley_front.person_file import PersonFileError
 from tests.conftest import add
 
 if TYPE_CHECKING:
@@ -84,16 +84,22 @@ def health() -> Iterator[list[_Health]]:
         h.close()
 
 
+def _secret_file(cfg: FrontConfig, person: Person, secret: str | None) -> None:
+    """Their rendered secrets.env: the connect secret their Huxley asks for."""
+    path = person_dir(cfg, person.id) / "secrets.env"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"HUXLEY_CONNECT_SECRET={secret}\n" if secret else "")
+
+
 @pytest.fixture
-def up(health: list[_Health]) -> Callable[..., _Health]:
-    """Their Huxley running: /health on their port, their secret."""
+def up(cfg: FrontConfig, health: list[_Health]) -> Callable[..., _Health]:
+    """Their Huxley running: /health on their port, their secret (in
+    their secrets.env, as the front renders it)."""
 
     def start(person: Person, *, waiting: int = 0, secret: str | None = "theirs") -> _Health:
-        h = _Health(
-            person.port,
-            waiting=waiting,
-            secret=person.connect_secret if secret == "theirs" else secret,
-        )
+        given = person.connect_secret if secret == "theirs" else secret
+        _secret_file(cfg, person, given)
+        h = _Health(person.port, waiting=waiting, secret=given)
         health.append(h)
         return h
 
@@ -106,7 +112,7 @@ def test_idle_when_nothing_happened(
     person = add(db)
     up(person)
     _log(cfg, person, _line("coord.ptt_start", 600), _line("server.tx.stream_ended", 500))
-    assert busy_reason(cfg, person, PersonSettings(), now=NOW) is None
+    assert busy_reason(cfg, person, now=NOW) is None
 
 
 @pytest.mark.parametrize(
@@ -118,7 +124,7 @@ def test_busy_after_recent_activity(
     person = add(db)
     up(person)
     _log(cfg, person, _line(event, 42))
-    assert busy_reason(cfg, person, PersonSettings(), now=NOW) == "pressed or spoke 42 s ago"
+    assert busy_reason(cfg, person, now=NOW) == "pressed or spoke 42 s ago"
 
 
 def test_busy_while_a_stream_plays(
@@ -127,14 +133,14 @@ def test_busy_while_a_stream_plays(
     person = add(db)
     up(person)
     _log(cfg, person, _line("server.tx.stream_started", 3600))
-    assert busy_reason(cfg, person, PersonSettings(), now=NOW) == "a stream is playing"
+    assert busy_reason(cfg, person, now=NOW) == "a stream is playing"
     _log(
         cfg,
         person,
         _line("server.tx.stream_started", 3600),
         _line("server.tx.stream_ended", 1200),
     )
-    assert busy_reason(cfg, person, PersonSettings(), now=NOW) is None
+    assert busy_reason(cfg, person, now=NOW) is None
 
 
 def test_a_stream_started_long_ago_in_a_big_log_still_plays(
@@ -148,7 +154,7 @@ def test_a_stream_started_long_ago_in_a_big_log_still_plays(
     )
     _log(cfg, person, _line("server.tx.stream_started", 7200), *([filler] * 40_000))
     assert log_path(cfg, person.id).stat().st_size > 8 * 1024 * 1024
-    assert busy_reason(cfg, person, PersonSettings(), now=NOW) == "a stream is playing"
+    assert busy_reason(cfg, person, now=NOW) == "a stream is playing"
 
 
 def test_busy_while_something_waits_to_be_heard(
@@ -157,11 +163,12 @@ def test_busy_while_something_waits_to_be_heard(
     person = add(db)
     # A tester's Huxley wants the connect secret on /health too.
     h = up(person, waiting=2)
-    reason = busy_reason(cfg, person, PersonSettings(), now=NOW)
+    reason = busy_reason(cfg, person, now=NOW)
     assert reason == "2 announcement(s) waiting to be heard"
     assert h.calls == [person.connect_secret]
-    # A household person without a secret: no header sent.
-    busy_reason(cfg, person, PersonSettings(klass="household"), now=NOW)
+    # A Huxley that asks no secret (none in its env files): no header sent.
+    _secret_file(cfg, person, None)
+    busy_reason(cfg, person, now=NOW)
     assert h.calls[-1] is None
 
 
@@ -169,7 +176,7 @@ def test_a_huxley_that_isnt_running_is_idle(cfg: FrontConfig, db: Database) -> N
     """Nothing to cut; and a run that died mid-stream isn't playing forever."""
     person = add(db)
     _log(cfg, person, _line("coord.ptt_start", 5), _line("server.tx.stream_started", 4))
-    result = check(cfg, person, PersonSettings(), now=NOW)
+    result = check(cfg, person, now=NOW)
     assert result.busy is None
     assert result.note == NOT_RUNNING
 
@@ -180,12 +187,13 @@ def test_a_refused_health_still_asks_the_log_and_says_so(
     """A 401 (their secret changed since it started): waiting unknown."""
     person = add(db)
     up(person, waiting=5, secret="another")
+    _secret_file(cfg, person, person.connect_secret)  # rendered since it started
     _log(cfg, person, _line("coord.ptt_start", 600))
-    result = check(cfg, person, PersonSettings(), now=NOW)
+    result = check(cfg, person, now=NOW)
     assert result.busy is None
     assert result.note == "/health answered 401"
     _log(cfg, person, _line("coord.ptt_start", 10))
-    assert check(cfg, person, PersonSettings(), now=NOW).busy == "pressed or spoke 10 s ago"
+    assert check(cfg, person, now=NOW).busy == "pressed or spoke 10 s ago"
 
 
 def _config(cfg: FrontConfig, tmp_path: Path) -> Path:

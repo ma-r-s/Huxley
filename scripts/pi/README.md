@@ -45,37 +45,45 @@ The production server for grandpa's walkie runs on the shared Orange Pi
   Route in [`docs/protocol.md`](../../docs/protocol.md#http-events).
 - Firmware updates (T1.43 W4; routes in
   [`docs/protocol.md`](../../docs/protocol.md#http-firmware-and-admin)): the
-  walkie pulls images from `~/huxley/server/runtime/firmware/` with the
-  device token, `HUXLEY_DEVICE_TOKEN` in the `.env` (unset, the image
-  routes answer 503). To offer a build, from the Mac (the image and its
-  ELF, named after the version the image carries; the offer refuses a
+  walkie pulls images from its person's `firmware/` folder (`FIRMWARE`
+  in `huxley-users where <person>`; grandpa's: `~/huxley/server/runtime/firmware/`)
+  with the device token, `HUXLEY_DEVICE_TOKEN` in their env (unset, the
+  image routes answer 503). To offer a build, from the Mac (the image and
+  its ELF, named after the version the image carries; the offer refuses a
   misnamed image or a mismatched ELF):
 
   ```bash
   cd clients/firmware/build
+  WHO=grandpa
   VER=$(python3 -c "f=open('huxley-firmware.bin','rb'); f.seek(0x30); print(f.read(32).split(b'\0')[0].decode())")
-  ssh mario@100.75.152.70 mkdir -p huxley/server/runtime/firmware
-  scp huxley-firmware.bin mario@100.75.152.70:huxley/server/runtime/firmware/$VER.bin
-  scp huxley-firmware.elf mario@100.75.152.70:huxley/server/runtime/firmware/$VER.elf
-  ssh mario@100.75.152.70 "~/huxley/scripts/pi/admin.sh firmware-offer version=$VER"
+  FW=$(ssh mario@100.75.152.70 "~/huxley-front/.venv/bin/huxley-users where $WHO" | sed -n 's/^FIRMWARE=//p')
+  ssh mario@100.75.152.70 mkdir -p "$FW"
+  scp huxley-firmware.bin mario@100.75.152.70:"$FW/$VER.bin"
+  scp huxley-firmware.elf mario@100.75.152.70:"$FW/$VER.elf"
+  ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh $WHO firmware-offer version=$VER"
   # After a test, offer nothing again (an old offer is re-sent to any walkie on another version):
-  ssh mario@100.75.152.70 "~/huxley/scripts/pi/admin.sh firmware-offer withdraw=1"
+  ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh $WHO firmware-offer withdraw=1"
   ```
 
   It answers `sent: true` when the walkie got `firmware.update` now, or
   `reason: no_device_connected` (it gets it at its next hello). Add
   `force=1` to send an uncommitted build carrying the running version.
-  Follow it with `~/huxley/scripts/pi/admin.sh firmware` on the Pi (offer,
-  files, the walkie's last hello, the accept flow) and the `firmware.*`
-  log lines. A console line: `~/huxley/scripts/pi/admin.sh dev-cmd
+  Follow it with `~/huxley-front/scripts/pi/admin.sh grandpa firmware` on
+  the Pi (offer, files, the walkie's last hello, the accept flow) and the
+  `firmware.*` log lines. A console line: `admin.sh grandpa dev-cmd
   'line=info'`; a line carrying a secret (a Wi-Fi password) goes on stdin
   instead, so it never sits in a command line or shell history:
-  `printf %s "$LINE" | ssh mario@100.75.152.70 "~/huxley/scripts/pi/admin.sh
-  dev-cmd line@-"` (the server logs only a line's first word either way).
-  The admin routes answer only loopback and Tailscale, never
+  `printf %s "$LINE" | ssh mario@100.75.152.70 "~/huxley-front/scripts/pi/admin.sh
+  grandpa dev-cmd line@-"` (the server logs only a line's first word either way).
+  `admin.sh` hands everything to `huxley-users admin` (T1.66 step 3), which
+  works for any person. The admin routes answer only loopback and Tailscale, never
   through a proxy, and need `X-Huxley-Admin: <HUXLEY_ADMIN_TOKEN>` (in the
-  server's `.env`, mode 600): `admin.sh` reads it there and hands it to
-  curl on a file descriptor, so it never lands in a command line or a log. Without the
+  person's env files, mode 600): `huxley-users admin` reads it there and
+  sends it, with the connect secret their Huxley asks for, only in
+  headers, so neither lands in a command line or a log. Both come from
+  their env files, read as their Huxley reads them (a server run
+  elsewhere: its `.env`, with python-dotenv). `huxley-users health <person>` reads their
+  `/health` the same way. Without the
   token anything else on this shared box (Home Assistant and two other
   containers share the host's network) or on the tailnet could drive the
   walkie's console. The Cloudflare tunnel routes `/firmware/*` and
@@ -149,16 +157,17 @@ cf dns records list -z ma-r-s.com
 
 ## Telegram on another number
 
-The walkie's calls and messages go through one Telegram account (a
-userbot session in `data/huxley_userbot.session`). To move it to another
-number (grandpa's own, at the handover), from the Mac, in your own
-terminal, with that phone at hand:
+A person's calls and messages go through one Telegram account (a
+userbot session in their persona's `data/huxley_userbot.session`). To
+move it to another number (grandpa's own, at the handover), from the
+Mac, in your own terminal, with that phone at hand:
 
 ```bash
-scripts/pi/telegram-login.sh +573001234567
+scripts/pi/telegram-login.sh grandpa +573001234567
 ```
 
-It stops the server, keeps the current login and Telegram secrets in
+Their data folder, Python and unit come from `huxley-users where`. It
+stops their Huxley, keeps the current login and Telegram secrets in
 `data/backup/telegram-<time>/`, signs in with the new number (type the code
 Telegram sends to that phone, and its two-step password if it has one),
 writes the number into the secrets and starts the server again; a failed
@@ -172,10 +181,13 @@ only lets the walkie recognise a caller who has written to it once.
 From the Mac, in your own terminal, while the walkie is online:
 
 ```bash
-scripts/pi/wifi.sh add "Network name"     # asks for the password twice, hidden
-scripts/pi/wifi.sh forget "Old network"   # any network but the one in use
-scripts/pi/wifi.sh list                   # what the walkie knows
+scripts/pi/wifi.sh grandpa add "Network name"    # asks for the password twice, hidden
+scripts/pi/wifi.sh grandpa forget "Old network"  # any network but the one in use
+scripts/pi/wifi.sh grandpa list                  # what the walkie knows
 ```
+
+The first word is the person whose walkie it is: their log, bench marks
+and clock come from `huxley-users where` on the Pi.
 
 `add` saves the network on the walkie and tries it only if the walkie hears
 it now; one not on the air yet (a new router the home announced) waits
@@ -187,10 +199,31 @@ off the air for up to two minutes (the script asks first in the daytime,
 and writes a bench window so the page doesn't alert). The answer is only
 `queued`; the result comes in the walkie's `wifi.add` log lines, which the
 script follows for two minutes. The password travels on stdin to
-`admin.sh dev-cmd line@-` and never sits in a command line, shell history
-or log. Needs firmware with F-0036; older firmware answers
+`huxley-users admin <person> dev-cmd line@-` and never sits in a command
+line, shell history or log. Needs firmware with F-0036; older firmware answers
 `console.wifi_addhex refused: USB console only`, and an offline walkie
 needs `clients/firmware/tools/wifi.py` over USB, on site.
+
+## A person's Spotify Soloist (T1.66 step 3)
+
+Each person whose personas have the Spotify skill has their own Soloist
+container, on the ports their persona gives the skill (`soloist_ws`,
+`pcm`). For a person the front runs, those come from their person file
+(`spotify: {ws: 9091, pcm: 4713}`, rendered into their personas; the
+container is then `huxley-soloist-<id>`); without that block, the
+skill's defaults (9090, 4712) and the container `huxley-soloist`, which
+only one person can have. On the Pi:
+
+```bash
+~/huxley-front/scripts/pi/soloist.sh grandpa --dry-run   # container, ports, data folder
+~/huxley-front/scripts/pi/soloist.sh <person>            # (re)start it: cuts what it plays
+```
+
+It refuses when two people's containers or ports would clash (and when
+someone else's person file doesn't read, since `run.sh` replaces a
+container by name), while they're using their Huxley, and without the
+person's `data/secrets/spotify/values.json` (pair first, see
+docs/skills/spotify.md).
 
 ## Outside check: removed (2026-10-14)
 

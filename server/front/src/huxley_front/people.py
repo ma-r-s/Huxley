@@ -182,6 +182,18 @@ def render_persona(
         data = dict(raw)
         if timezone:
             data["timezone"] = timezone
+    skills = data.get("skills")
+    if settings.spotify and isinstance(skills, dict) and isinstance(skills.get("spotify"), dict):
+        # Their own Soloist (T1.66 step 3); without ports, the skill's defaults.
+        ws, pcm = settings.spotify
+        data["skills"] = {
+            **skills,
+            "spotify": {
+                **skills["spotify"],
+                "soloist_ws": f"ws://127.0.0.1:{ws}",
+                "pcm": f"127.0.0.1:{pcm}",
+            },
+        }
     return merge(data, overlay) if overlay else data
 
 

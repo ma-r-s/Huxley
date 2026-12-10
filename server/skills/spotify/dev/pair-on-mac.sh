@@ -17,7 +17,7 @@ docker rm -f "$container" >/dev/null 2>&1 || true
 # Ctrl-C or a failure: don't leave a pairing container behind.
 trap 'docker rm -f "$container" >/dev/null 2>&1; rm -f "$envfile"' INT TERM
 docker run -d --name "$container" --env-file "$envfile" -v "$data:/data" \
-  -p 127.0.0.1:9090:9090 -p 127.0.0.1:4712:4712 -p "$port:$port" \
+  -p "127.0.0.1:$ws_port:9090" -p "127.0.0.1:$pcm_port:4712" -p "$port:$port" \
   "$image" --pair >/dev/null
 
 zc=""

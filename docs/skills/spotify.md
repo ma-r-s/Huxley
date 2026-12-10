@@ -420,8 +420,12 @@ In short:
      image or the repo).
    - **Linux (production):** the same as `dev/entrypoint.sh`, as a
      systemd user unit next to the server; pair once with `--pair`.
-     (Grandpa's Pi runs the dev container itself, `run.sh` from the
-     deployed checkout.)
+     (The Pi runs the dev container itself, one per person:
+     `scripts/pi/soloist.sh <person>` runs `run.sh` from their checkout
+     with their container name, ports and data folder; a person file's
+     `spotify: {ws, pcm}` sets the ports, rendered into their persona as
+     `soloist_ws` and `pcm`. `SOLOIST_CONTAINER`, `SOLOIST_WS_PORT` and
+     `SOLOIST_PCM_PORT` do the same for `run.sh` and `pair-on-mac.sh`.)
    - Soloist tries one login at start and never again. The entrypoint
      waits until Spotify answers before starting it (the Pi boots before
      its network after a power cut), and on "login failed" stops it and

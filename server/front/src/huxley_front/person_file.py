@@ -15,6 +15,8 @@ rendered exactly as before it existed.
     lan: true                   # listen on every address, not only 127.0.0.1 (a walkie at home)
     ring: stable                # which checkout runs them: edge (~/huxley-front, deployed with
                                 # the front) or stable (~/huxley); default: tester edge, household stable
+    spotify: {ws: 9091, pcm: 4713}  # their own Soloist's ports (scripts/pi/soloist.sh); no block:
+                                # the skill's defaults (9090, 4712), which only one person can have
     env:                        # more runtime settings; secrets go in secrets.env
       HUXLEY_EVENT_NAMES: phone.status
     overlay:                    # merged onto a persona: maps merge, lists replace, null deletes
@@ -71,7 +73,7 @@ _ENV_NAME = re.compile(r"HUXLEY_[A-Z0-9_]+")
 _PERSONA_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _KEYS = frozenset(
     {"class", "personas", "persona", "persona_at_boot", "log_keep_days", "connect_secret", "lan"}
-    | {"ring", "env", "overlay"}
+    | {"ring", "spotify", "env", "overlay"}
 )
 
 
@@ -89,6 +91,7 @@ class PersonSettings:
     connect_secret: bool | None = None
     lan: bool = False
     ring: str | None = None
+    spotify: tuple[int, int] | None = None  # their Soloist's (ws, pcm) ports
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
@@ -160,6 +163,18 @@ def load_settings(path: Path) -> PersonSettings:
     for key in ("persona_at_boot", "connect_secret", "lan"):
         if key in raw and not isinstance(raw[key], bool):
             raise _fail(path, f"{key} must be true or false")
+    spotify: tuple[int, int] | None = None
+    if raw.get("spotify") is not None:
+        block = raw["spotify"]
+        if not isinstance(block, dict) or set(block) != {"ws", "pcm"}:
+            raise _fail(path, "spotify takes ws and pcm, the two ports of their Soloist")
+        ports = (block["ws"], block["pcm"])
+        if (
+            not all(isinstance(n, int) and 1024 <= n <= 65535 for n in ports)
+            or ports[0] == ports[1]
+        ):
+            raise _fail(path, "spotify's ws and pcm are two different ports, 1024 to 65535")
+        spotify = (ports[0], ports[1])
     ring = raw.get("ring")
     if ring is not None and ring not in RINGS:
         raise _fail(path, f"ring must be one of {', '.join(RINGS)}, not {ring!r}")
@@ -201,6 +216,7 @@ def load_settings(path: Path) -> PersonSettings:
         connect_secret=raw.get("connect_secret"),
         lan=bool(raw.get("lan", False)),
         ring=ring,
+        spotify=spotify,
         env=env,
         overlay=overlay,
     )

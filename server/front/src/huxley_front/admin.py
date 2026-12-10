@@ -44,6 +44,7 @@ from aiohttp import web
 
 from huxley_front.db import ELSEWHERE, clean_name, local_day, now_utc, parse_iso
 from huxley_front.design import FONT_CSP, THEME_COLOR, page
+from huxley_front.ops import SECRET_HEADER, connect_secret
 from huxley_front.people import invite, invite_message, render_person
 from huxley_front.state import STATE
 
@@ -280,11 +281,16 @@ def _spent(label: str, used: float) -> str:
     )
 
 
-async def _answers(front: FrontState, port: int) -> bool:
-    """A Huxley the front doesn't run: does its /health answer?"""
+async def _answers(front: FrontState, person: Person) -> bool:
+    """Does their Huxley's /health answer? Asked with the connect secret
+    it asks for, read from their env files as it reads them."""
+    secret = connect_secret(front.cfg, person)
+    headers = {SECRET_HEADER: secret} if secret else {}
     try:
         async with front.http().get(
-            f"http://127.0.0.1:{port}/health", timeout=aiohttp.ClientTimeout(total=1.5)
+            f"http://127.0.0.1:{person.port}/health",
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=1.5),
         ) as response:
             return bool(response.status == 200)
     except (aiohttp.ClientError, TimeoutError):
@@ -305,7 +311,11 @@ def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -
         name = f'<a class=page href="{escape(page_url)}">{name}</a>'
     seen = _when(person.last_seen_at)
     dot, state = {
-        "active": ("dot", f"Active &middot; seen {seen}"),
+        "active": (
+            ("dot", f"Active &middot; seen {seen}")
+            if up
+            else ("dot off", f"Not answering &middot; seen {seen}")
+        ),
         "invited": ("dot hollow", "invited, not joined yet"),
         "revoked": ("dot off", "revoked"),
         ELSEWHERE: (
@@ -400,7 +410,9 @@ async def people_page(request: web.Request) -> web.StreamResponse:
     cfg = front.cfg
     people = front.db.people()
     names = {p.id: p.name or p.id for p in people}
-    up = {p.id: await _answers(front, p.port) for p in people if p.status == ELSEWHERE}
+    running = [p for p in people if p.status in ("active", ELSEWHERE)]
+    answers = await asyncio.gather(*(_answers(front, p) for p in running), return_exceptions=True)
+    up = {p.id: ok is True for p, ok in zip(running, answers, strict=True)}
     # Using it first, then invited, then revoked; each by when they came.
     rank = {"active": 0, ELSEWHERE: 0, "invited": 1}
     listed = sorted(people, key=lambda p: (rank.get(p.status, 2), p.created_at))

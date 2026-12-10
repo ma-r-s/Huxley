@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# The walkie's Wi-Fi networks from afar (T1.52, firmware F-0036): run from
-# the Mac, in your own terminal. Everything goes through the production
-# server, so the walkie must be online; for a walkie that is offline, see
+# A person's walkie's Wi-Fi networks from afar (T1.52, firmware F-0036;
+# any person since T1.66 step 3): run from the Mac, in your own terminal.
+# Everything goes through that person's Huxley on the Pi, so the walkie
+# must be online; for a walkie that is offline, see
 # clients/firmware/tools/wifi.py (USB, on site).
 #
-#   scripts/pi/wifi.sh add "Home Wi-Fi"      # asks for the password, hidden
-#   scripts/pi/wifi.sh forget "Old Wi-Fi"    # any network but the one in use
-#   scripts/pi/wifi.sh list                  # what the walkie knows
+#   scripts/pi/wifi.sh grandpa add "Home Wi-Fi"   # asks for the password, hidden
+#   scripts/pi/wifi.sh grandpa forget "Old Wi-Fi" # any network but the one in use
+#   scripts/pi/wifi.sh grandpa list               # what the walkie knows
 #
 # add: the walkie saves the network and tries it only if it hears it now
 # (going back to the one it was on if that fails, keeping the entry); a
@@ -14,19 +15,22 @@
 # it is heard. A name it already knows takes the password as its second
 # one. The walkie refuses while he is using it or while an update installs.
 # Best at night: a try can take it off the air for up to two minutes.
-# The password goes on stdin end to end (admin.sh `line@-`): never on a
-# command line, in shell history or in a log.
+# The password goes on stdin end to end (`huxley-users admin ... line@-`):
+# never on a command line, in shell history or in a log.
 set -euo pipefail
 
 pi="${HUXLEY_PI:-mario@100.75.152.70}"
-admin='~/huxley/scripts/pi/admin.sh'
-log='~/huxley/server/runtime/logs/huxley.log'
-bench='~/huxley/server/runtime/logs/bench.jsonl'
-tz="${HUXLEY_TZ:-America/Bogota}"
+users='~/huxley-front/.venv/bin/huxley-users'
 
-usage() { sed -n '7,9p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '8,10p' "$0" | sed 's/^# *//' >&2; exit 2; }
 hex() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
 
+person="${1:-}"
+case "$person" in
+  ''|-*|*[!a-z0-9-]*) usage ;;
+esac
+shift
+admin="$users admin $person"
 cmd="${1:-}"
 case "$cmd" in
   list)
@@ -48,6 +52,15 @@ if [ "$cmd" = forget ]; then
   ssh "$pi" "$admin dev-cmd 'line=wifi forget $(hex "$ssid")'"
   exit 0
 fi
+
+# Where their log and bench marks are, and their clock.
+where=$(ssh -n "$pi" "$users where $person") || { echo "no such person on the Pi: $person" >&2; exit 2; }
+LOGS=; TIMEZONE=
+eval "$(printf '%s\n' "$where" | grep -E '^(LOGS|TIMEZONE)=')"
+[ -n "$LOGS" ] || { echo "no logs directory for $person" >&2; exit 2; }
+log="$LOGS/huxley.log"
+bench="$LOGS/bench.jsonl"
+tz="${HUXLEY_TZ:-${TIMEZONE:-UTC}}"  # their clock, for the daytime question
 
 IFS= read -r -s -p "Password for \"$ssid\": " pw; echo >&2
 IFS= read -r -s -p "Again: " pw2; echo >&2
@@ -74,11 +87,11 @@ start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 end=$(date -u -r $(( $(date +%s) + 300 )) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
   || date -u -d "@$(( $(date +%s) + 300 ))" +%Y-%m-%dT%H:%M:%SZ)
 printf '{"start": "%s", "end": "%s", "what": "wifi.sh add (a new network for the walkie, from afar)"}\n' "$start" "$end" \
-  | ssh "$pi" "cat >> $bench"
+  | ssh "$pi" "cat >> $(printf %q "$bench")"
 
 # The outcome comes in the walkie's log lines after the try, not in the
 # command's answer: follow them for a while, started before sending.
-ssh -n "$pi" "timeout 150 tail -n0 -F $log 2>/dev/null | grep --line-buffered -o '\"line\": \"wifi\.[^\"]*'" \
+ssh -n "$pi" "timeout 150 tail -n0 -F $(printf %q "$log") 2>/dev/null | grep --line-buffered -o '\"line\": \"wifi\.[^\"]*'" \
   | while IFS= read -r l; do echo "  walkie: ${l#\"line\": \"}"; done &
 watcher=$!
 trap 'kill "$watcher" 2>/dev/null || true' EXIT

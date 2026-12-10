@@ -242,3 +242,35 @@ async def test_the_reader_runs_beside_the_loop(
                 break
             await asyncio.sleep(0.1)
     assert sum(r.replies for r in db.spend_rows()) == 3
+
+
+async def test_every_running_person_gets_a_live_dot_asked_with_their_secret(
+    page: TestClient,  # type: ignore[type-arg]
+    front: FrontState,
+    db: Database,
+) -> None:
+    """T1.66 step 3: not only grandpa's server is asked; a tester's
+    Huxley wants their connect secret on /health, so the page sends it."""
+    person = add(db)
+    row = _row(await (await page.get("/")).text(), person.id)
+    assert "Not answering" in row
+    # The secret their Huxley asks for, where the front renders it.
+    secrets = person_dir(front.cfg, person.id) / "secrets.env"
+    secrets.parent.mkdir(parents=True, exist_ok=True)
+    secrets.write_text(f"HUXLEY_CONNECT_SECRET={person.connect_secret}\n")
+
+    async def health(request: web.Request) -> web.Response:
+        if request.headers.get("X-Huxley-Connect-Secret") != person.connect_secret:
+            return web.Response(status=401)
+        return web.json_response({"status": "ok"})
+
+    app = web.Application()
+    app.router.add_get("/health", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, HOST, person.port).start()
+    try:
+        row = _row(await (await page.get("/")).text(), person.id)
+        assert "Active &middot; seen" in row
+    finally:
+        await runner.cleanup()

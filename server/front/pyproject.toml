@@ -10,6 +10,9 @@ dependencies = [
     # HTTP, the WebSocket server for the app and the client to each
     # person's Huxley, static files: one library.
     "aiohttp>=3.10",
+    # A Huxley run elsewhere reads its .env with python-dotenv: the
+    # scripts that operate it read it the same way (ops.their_env).
+    "python-dotenv>=1.0",
     # Each person's persona.yaml is rendered from the repo's.
     "pyyaml>=6.0",
     "structlog>=24.4",

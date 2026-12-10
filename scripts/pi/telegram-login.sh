@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Move the walkie's Telegram (calls and messages) to another phone number:
+# Move a person's Telegram (calls and messages) to another phone number:
 # run from the Mac, in your own terminal (Telegram sends a login code to
-# that phone, and you type it here).
+# that phone, and you type it here). Their data folder, Python and unit
+# come from `huxley-users where` on the Pi (T1.66 step 3).
 #
-#   scripts/pi/telegram-login.sh +573001234567            # do it
-#   scripts/pi/telegram-login.sh +573001234567 --dry-run  # only say what it would do
+#   scripts/pi/telegram-login.sh grandpa +573001234567            # do it
+#   scripts/pi/telegram-login.sh grandpa +573001234567 --dry-run  # only say what it would do
 #
 # 1. Signs in with the new number under a temporary login file on the Pi
 #    while the server keeps running (pyrogram asks for the code, and for
@@ -17,11 +18,12 @@
 # Nothing is printed from the secrets.
 set -euo pipefail
 
-pi="mario@100.75.152.70"
-phone="${1:-}"
-mode="${2:-}"
-if ! [[ "$phone" =~ ^\+[0-9]{7,15}$ ]]; then
-  echo "usage: $0 +<country code><number> [--dry-run]   (e.g. +573001234567)" >&2
+pi="${HUXLEY_PI:-mario@100.75.152.70}"
+person="${1:-}"
+phone="${2:-}"
+mode="${3:-}"
+if ! [[ "$person" =~ ^[a-z0-9][a-z0-9-]*$ ]] || ! [[ "$phone" =~ ^\+[0-9]{7,15}$ ]]; then
+  echo "usage: $0 <person> +<country code><number> [--dry-run]   (e.g. grandpa +573001234567)" >&2
   exit 2
 fi
 if [ -n "$mode" ] && [ "$mode" != "--dry-run" ]; then
@@ -64,14 +66,18 @@ PY
 
 cat > "$here/remote.sh" <<'SH'
 set -euo pipefail
-phone="$1"; mode="$2"; tools="$3"
-data="$HOME/huxley/server/personas/abuelos/data"
-py="$HOME/huxley/.venv/bin/python"
+person="$1"; phone="$2"; mode="$3"; tools="$4"
+users="$HOME/huxley-front/.venv/bin/huxley-users"
+eval "$("$users" where "$person")"   # DATA, PYTHON, UNIT, ...
+data="$DATA"
+py="$PYTHON"
+unit="$UNIT"
+[ -n "$unit" ] || { echo "no unit runs $person's Huxley: nothing changed"; exit 2; }
 backup="$data/backup/telegram-$(date -u +%Y%m%dT%H%M%SZ)"
-echo "Telegram moves to $phone (the current login will be kept in $backup)."
+echo "$person's Telegram moves to $phone (the current login will be kept in $backup)."
 if [ "$mode" = "--dry-run" ]; then
   ls -la "$data"/huxley_userbot.session* "$data/secrets/telegram/values.json"
-  systemctl --user is-active huxley
+  echo "$unit: $(systemctl --user is-active "$unit")"
   echo "dry run: nothing changed"
   exit 0
 fi
@@ -89,11 +95,11 @@ restore() {
   rm -f "$data"/huxley_userbot.session "$data"/huxley_userbot.session-journal
   for f in "$backup"/huxley_userbot.session*; do [ -e "$f" ] && cp -p "$f" "$data/"; done
   [ -e "$backup/values.json" ] && cp -p "$backup/values.json" "$data/secrets/telegram/values.json"
-  systemctl --user start huxley
+  systemctl --user start "$unit"
   exit 1
 }
 trap restore ERR
-systemctl --user stop huxley
+systemctl --user stop "$unit"
 mkdir -p "$backup"
 chmod 700 "$backup"
 cp -p "$data/secrets/telegram/values.json" "$backup/"
@@ -103,11 +109,11 @@ done
 mv "$new.session" "$data/huxley_userbot.session"
 "$py" "$tools/number.py" "$phone" "$data/secrets/telegram/values.json"
 trap - ERR
-systemctl --user start huxley
+systemctl --user start "$unit"
 health=""
 for _ in $(seq 1 30); do
   sleep 2
-  health="$(curl -s --max-time 3 http://127.0.0.1:8765/health || true)"
+  health="$("$users" health "$person" 2>/dev/null || true)"
   case "$health" in *'"telegram": "ok"'*) echo "Server back up, Telegram ok."; break ;; esac
 done
 case "$health" in
@@ -120,7 +126,7 @@ remote_dir="/tmp/huxley-telegram-login"
 ssh "$pi" "rm -rf $remote_dir && mkdir -m 700 $remote_dir"
 scp -q "$here/login.py" "$here/number.py" "$here/remote.sh" "$pi:$remote_dir/"
 status=0
-ssh -t "$pi" "bash $remote_dir/remote.sh '$phone' '$mode' $remote_dir" || status=$?
+ssh -t "$pi" "bash $remote_dir/remote.sh '$person' '$phone' '$mode' $remote_dir" || status=$?
 ssh "$pi" "rm -rf $remote_dir"
 [ "$status" -ne 0 ] && exit "$status"
 [ "$mode" = "--dry-run" ] && exit 0
