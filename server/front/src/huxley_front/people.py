@@ -262,8 +262,10 @@ def render_person(cfg: FrontConfig, person: Person) -> Path:
     person file. Their data is never touched."""
     settings = load_settings(settings_path(cfg, person.id))
     root = render_into(cfg, person, settings, person_dir(cfg, person.id))
-    if cfg.systemctl:
-        write_unit_dropin(cfg, person.id, settings)
+    if cfg.systemctl and write_unit_dropin(cfg, person.id, settings):
+        # Their next start must read the new drop-in, whoever renders
+        # them (the CLI, or the web app on a rename).
+        Units(cfg).run("daemon-reload")
     return root
 
 
@@ -346,7 +348,7 @@ def _link(path: Path, target: Path, *, person_id: str | None = None) -> None:
 
 def write_unit_dropin(cfg: FrontConfig, person_id: str, settings: PersonSettings) -> bool:
     """Write (or remove) the person's unit drop-in; True if it changed
-    (the caller reloads systemd)."""
+    (systemd must reload)."""
     path = cfg.units_dir / f"{cfg.unit_prefix}{person_id}.service.d" / "person.conf"
     text = unit_dropin(settings, stable_root=cfg.stable_root)
     if text is None:

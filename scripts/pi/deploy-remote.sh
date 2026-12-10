@@ -36,6 +36,16 @@ busy() {
   fi
   return 1
 }
+# Anyone else on the stable ring (T1.66): re-rendered from this checkout
+# and restarted once each is idle. Nobody until the bench twin (step 4);
+# grandpa joins it at his cutover, when this deploy waits with
+# `huxley-users busy --ring stable` instead of busy() above.
+stable_ring() {
+  users="$HOME/huxley-front/.venv/bin/huxley-users"
+  [ -x "$users" ] || return 0
+  "$users" render --ring stable --restart --when-idle --wait 10 \
+    || echo "stable ring: not everyone rendered and restarted (above)"
+}
 supersede() {
   [ -f "$waiting" ] || return 0
   read -r old oldwant < "$waiting"
@@ -67,7 +77,7 @@ echo "{\"start\": \"$start\", \"end\": \"$end\", \"what\": \"link test: deploy $
 systemctl --user restart huxley.service
 for i in $(seq 1 60); do
   got=$(curl -s -m 3 http://127.0.0.1:8765/health | sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p')
-  [ "$got" = "$want" ] && { echo "deployed $want at $(date -u +%H:%M:%SZ)" | tee "$result"; exit 0; }
+  [ "$got" = "$want" ] && { echo "deployed $want at $(date -u +%H:%M:%SZ)" | tee "$result"; stable_ring; exit 0; }
   sleep 2
 done
 echo "timeout: /health says ${got:-none}, wanted $want" | tee "$result"; exit 4

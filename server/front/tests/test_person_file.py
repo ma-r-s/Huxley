@@ -353,3 +353,60 @@ def test_parity_of_the_unit(with_abuelos: FrontConfig, db: Database, tmp_path: P
         "unit: differs: StartLimit",  # never gives up (his: 5 in 10 s, never reached at 3 s)
     ]
     assert "theirs 5 in 10s; rendered none" in unit[2]
+
+
+def test_unit_reader_reads_as_systemd_does() -> None:
+    from huxley_front.parity import read_unit, unit_diff
+
+    base = (
+        "[Service]\n"
+        "ExecStart=%h/bin/run \\\n  --flag 100%%\n"
+        "Environment=PATH=/a SECRETISH=one\n"
+        "IOWeight=20\n"
+    )
+    theirs = read_unit([base], home="/home/m", instance="x")
+    assert theirs["ExecStart"] == "/home/m/bin/run --flag 100%"
+    # A second ExecStart without a reset: both show (systemd refuses it).
+    two = read_unit([base, "[Service]\nExecStart=/other\n"], home="/h", instance="x")
+    assert " ; " in two["ExecStart"]
+    reset = read_unit([base, "[Service]\nExecStart=\nExecStart=/other\n"], home="/h", instance="x")
+    assert reset["ExecStart"] == "/other"
+    ours = read_unit(
+        [base.replace("SECRETISH=one", "SECRETISH=two")], home="/home/m", instance="x"
+    )
+    lines = unit_diff(theirs, ours, {})
+    # By name, never the value.
+    assert "unit: differs: Environment (SECRETISH)" in lines
+    assert not any("one" in line or "two" in line for line in lines)
+    # Not compared, and said so as a note (which doesn't count).
+    assert "note: unit: not compared: IOWeight" in lines
+
+
+def test_parity_reads_template_dropins_and_keeps_unit_assumptions_out_of_env(
+    with_abuelos: FrontConfig, db: Database, tmp_path: Path
+) -> None:
+    cfg = replace(with_abuelos, units_dir=tmp_path / "units")
+    cfg.units_dir.mkdir()
+    shutil.copy(REPO / "scripts" / "pi" / "huxley-person@.service", cfg.units_dir)
+    extra = cfg.units_dir / "huxley-person@.service.d"
+    extra.mkdir()
+    (extra / "zz-limits.conf").write_text("[Service]\nRestartSec=7\n")
+    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    theirs = tmp_path / "theirs"
+    shutil.copytree(stable_personas(cfg), theirs)
+    env = tmp_path / ".env"
+    env.write_text("")
+    lines = compare(
+        cfg,
+        person,
+        load_settings(settings_path(cfg, person.id)),
+        persona_dir=theirs,
+        env_file=env,
+        assume={"OOMScoreAdjust": "200", "UMask": "0002", "StartLimitBurst": "5"},
+        unit_file=REPO / "scripts" / "pi" / "huxley-user.service",
+    )
+    # The template's own drop-in sorts after person.conf: its 7 s wins.
+    assert any(
+        line.startswith("unit: differs: RestartSec (theirs 3s; rendered 7s)") for line in lines
+    )
+    assert not any("StartLimitBurst" in line for line in lines if line.startswith("env:"))

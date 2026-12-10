@@ -11,10 +11,11 @@
     huxley-users wipe alex-kim --yes    their directory and record deleted (spend kept)
     huxley-users spend                  today, this month, per person
     huxley-users feedback               the latest "Report a problem" notes
-    huxley-users render [ID] [--ring edge|stable] [--restart]
+    huxley-users render [ID] [--ring edge|stable] [--restart [--when-idle] [--wait MIN]]
                                         rewrite people's persona files (after a deploy)
-    huxley-users busy [ID] [--ring edge|stable] [-v]
-                                        who is using their Huxley now; exit 3 if anyone is
+    huxley-users busy [ID] [--ring edge|stable] [-v] [--wait MIN]
+                                        who is using their Huxley now; exit 3 if anyone
+                                        is, 4 if a person file doesn't read
     huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V] [--unit F]
                                         render them into a scratch directory from their person
                                         file and list what differs from what they run (names only)
@@ -31,6 +32,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -38,8 +40,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
-from huxley_front.idle import busy_reason
-from huxley_front.parity import compare
+from huxley_front.idle import NOT_RUNNING, check
+from huxley_front.parity import NOTE, compare
 from huxley_front.people import (
     Units,
     invite,
@@ -309,38 +311,134 @@ def _settings(cfg: FrontConfig, person: Person) -> PersonSettings:
     return load_settings(settings_path(cfg, person.id))
 
 
-def _on_ring(cfg: FrontConfig, people: list[Person], ring: str | None) -> list[Person]:
-    if ring is None:
-        return people
-    return [p for p in people if _settings(cfg, p).ring_name == ring]
+EXIT_BUSY = 3  # someone is using their Huxley: a deploy waits
+EXIT_UNREADABLE = 4  # a person file doesn't read: a deploy stops
+POLL_SECONDS = 15.0
 
 
-def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+def _people_on(
+    cfg: FrontConfig, people: list[Person], ring: str | None, statuses: tuple[str, ...]
+) -> tuple[list[tuple[Person, PersonSettings]], list[str]]:
+    """People in `statuses` on `ring` (any, for None), with their
+    settings; and why each person file that doesn't read doesn't (one bad
+    file never stops the others, and is never skipped quietly)."""
+    chosen: list[tuple[Person, PersonSettings]] = []
+    unreadable: list[str] = []
+    for person in people:
+        if person.status not in statuses:
+            continue
+        try:
+            settings = _settings(cfg, person)
+        except PersonFileError as exc:
+            unreadable.append(str(exc))
+            continue
+        if ring is None or settings.ring_name == ring:
+            chosen.append((person, settings))
+    return chosen, unreadable
+
+
+def _restart(
+    cfg: FrontConfig,
+    units: Units,
+    people: list[tuple[Person, PersonSettings]],
+    *,
+    when_idle: bool,
+    wait_min: float,
+) -> list[str]:
+    """Restart each, now or once they're idle (up to `wait_min` for all);
+    the ids still busy at the end, rendered but not restarted."""
+    pending = list(people)
+    deadline = time.monotonic() + 60 * wait_min
+    told: set[str] = set()
+    while pending:
+        still: list[tuple[Person, PersonSettings]] = []
+        for person, settings in pending:
+            why = check(cfg, person, settings).busy if when_idle else None
+            if why is not None:
+                if person.id not in told:
+                    print(f"{person.id}: waiting, {why}")
+                    told.add(person.id)
+                still.append((person, settings))
+                continue
+            code = units.restart(person.id)
+            done = "and restarted" if code == 0 else f"but the restart failed ({code})"
+            print(f"rendered {person.id} {done}")
+        pending = still
+        if not pending or time.monotonic() >= deadline:
+            break
+        time.sleep(POLL_SECONDS)
+    for person, _ in pending:
+        print(
+            f"{person.id}: still busy after {wait_min:g} min: rendered, not restarted "
+            f"(later: huxley-users render {person.id} --restart --when-idle)"
+        )
+    return [person.id for person, _ in pending]
+
+
+def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
     people = [_person(db, args.who)] if args.who else db.people()
-    rendered = [p for p in _on_ring(cfg, people, args.ring) if p.status == "active"]
-    for person in rendered:
-        render_person(cfg, person)
-    if rendered and cfg.systemctl:
-        units.run("daemon-reload")  # a person file's class changes their unit's drop-in
-    for person in rendered:
-        if args.restart:
-            units.restart(person.id)
-        print(f"rendered {person.id}" + (" and restarted" if args.restart else ""))
+    chosen, failed = _people_on(cfg, people, args.ring, ("active",))
+    rendered: list[tuple[Person, PersonSettings]] = []
+    for person, settings in chosen:
+        try:
+            render_person(cfg, person)
+        except PersonFileError as exc:
+            failed.append(str(exc))
+            continue
+        rendered.append((person, settings))
+    left: list[str] = []
+    if args.restart:
+        left = _restart(cfg, units, rendered, when_idle=args.when_idle, wait_min=args.wait)
+    else:
+        for person, _ in rendered:
+            print(f"rendered {person.id}")
+    for why in failed:
+        print(f"not rendered: {why}", file=sys.stderr)
+    if failed:
+        return EXIT_UNREADABLE
+    return EXIT_BUSY if left else 0
+
+
+def _busy_round(cfg: FrontConfig, db: Database, args: argparse.Namespace) -> tuple[int, list[str]]:
+    people = [_person(db, args.who)] if args.who else db.people()
+    watched, unreadable = _people_on(cfg, people, args.ring, ("active", ELSEWHERE))
+    lines = [f"person file doesn't read: {why}" for why in unreadable]
+    busy = 0
+    for person, settings in watched:
+        result = check(cfg, person, settings)
+        if result.busy is not None:
+            busy += 1
+            lines.append(f"{person.id}: busy, {result.busy}")
+        elif result.note not in (None, NOT_RUNNING):
+            lines.append(f"{person.id}: idle, but {result.note}")
+        elif args.verbose:
+            lines.append(f"{person.id}: idle" + (f" ({result.note})" if result.note else ""))
+    if unreadable:
+        return EXIT_UNREADABLE, lines
+    return (EXIT_BUSY if busy else 0), lines
 
 
 def cmd_busy(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
-    """Exit 3 while anyone asked about is using their Huxley (a deploy waits)."""
-    people = [_person(db, args.who)] if args.who else db.people()
-    watched = [p for p in _on_ring(cfg, people, args.ring) if p.status in ("active", ELSEWHERE)]
-    busy = 0
-    for person in watched:
-        why = busy_reason(cfg, person, _settings(cfg, person))
-        if why is not None:
-            busy += 1
-            print(f"{person.id}: busy, {why}")
-        elif args.verbose:
-            print(f"{person.id}: idle")
-    return 3 if busy else 0
+    """Exit 3 while anyone asked about is using their Huxley (a deploy
+    waits), 4 when a person file doesn't read (a deploy stops); with
+    --wait, ask again every 15 s until nobody is or the time is up."""
+    deadline = time.monotonic() + 60 * args.wait
+    waited = False
+    while True:
+        code, lines = _busy_round(cfg, db, args)
+        if code != EXIT_BUSY or time.monotonic() >= deadline:
+            break
+        if not waited:
+            print("waiting until nobody is using their Huxley:")
+            for line in lines:
+                print(f"  {line}")
+            waited = True
+        time.sleep(POLL_SECONDS)
+    for line in lines:
+        print(line)
+    if waited:
+        print("still busy" if code == EXIT_BUSY else "nobody busy now")
+    return code
 
 
 def _assumption(text: str) -> tuple[str, str]:
@@ -366,8 +464,9 @@ def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
     )
     for line in lines:
         print(line)
-    if lines:
-        msg = f"{len(lines)} difference(s) between {person.id}'s render and what they run"
+    differences = [line for line in lines if not line.startswith(NOTE)]
+    if differences:
+        msg = f"{len(differences)} difference(s) between {person.id}'s render and what they run"
         raise CliError(msg)
     print(f"{person.id}: the render matches what they run")
 
@@ -435,6 +534,12 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("who", nargs="?")
     rd.add_argument("--ring", choices=RINGS, help="only the people on this ring")
     rd.add_argument("--restart", action="store_true")
+    rd.add_argument(
+        "--when-idle", action="store_true", help="restart each only once they aren't using it"
+    )
+    rd.add_argument(
+        "--wait", type=float, default=10, metavar="MIN", help="with --when-idle (default 10)"
+    )
     rd.set_defaults(func=cmd_render)
 
     by = sub.add_parser(
@@ -443,6 +548,9 @@ def build_parser() -> argparse.ArgumentParser:
     by.add_argument("who", nargs="?")
     by.add_argument("--ring", choices=RINGS, help="only the people on this ring")
     by.add_argument("-v", "--verbose", action="store_true", help="name the idle ones too")
+    by.add_argument(
+        "--wait", type=float, default=0, metavar="MIN", help="ask again until nobody is busy"
+    )
     by.set_defaults(func=cmd_busy)
 
     par = sub.add_parser(

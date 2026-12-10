@@ -221,9 +221,10 @@ for anybody's `/health` at boot any more: the priorities do that job.
 
 Deploy from the Mac, on a clean tree: `scripts/pi/deploy-front.sh` (builds
 the app, waits up to 10 minutes until nobody on the edge ring is using
-their Huxley, then pushes the commit, syncs, installs the units, restarts
-the front and the edge ring's Huxleys; `--force` skips the wait). Who is
-busy and why: `huxley-users busy -v` on the Pi.
+their Huxley, then pushes the commit, syncs, installs the units, asks
+again, restarts the front, and restarts each edge Huxley once its person
+is idle; `--force` skips the waits; a person file that doesn't read stops
+it). Who is busy and why: `huxley-users busy -v` on the Pi.
 
 ```bash
 huxley-users add "Alex"                        # an invite (they type their own name); prints the message

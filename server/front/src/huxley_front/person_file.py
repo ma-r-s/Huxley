@@ -192,7 +192,7 @@ def load_settings(path: Path) -> PersonSettings:
             raise _fail(path, f"overlay: {name} must be a mapping")
         overlay[str(name)] = changes
 
-    return PersonSettings(
+    settings = PersonSettings(
         klass=klass,
         personas=personas,
         persona=persona,
@@ -204,6 +204,11 @@ def load_settings(path: Path) -> PersonSettings:
         env=env,
         overlay=overlay,
     )
+    if settings.ring_name == STABLE and (personas is None or persona is None):
+        # The front's offer and default are the edge ring's: a persona
+        # added there may not exist in the stable checkout yet.
+        raise _fail(path, "a person on the stable ring names their personas and persona")
+    return settings
 
 
 def merge(base: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
@@ -224,8 +229,10 @@ def merge(base: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
 # (scripts/pi/huxley-person@.service, which is tester policy): never give
 # up restarting (walkie traffic never passes the front, so nothing else
 # would start it again), and first, not last, for memory, CPU and disk.
-# OOMScoreAdjust is the user manager's own on systemd 255: an unprivileged
-# unit can't go lower (it would fail to start), and testers get 500. UMask
+# OOMScoreAdjust is the user manager's own (200 on the Pi): an unprivileged
+# unit can't go lower (systemd 255 logs it at debug level and runs at the
+# inherited value anyway), so this says what they really get; testers
+# get 500. UMask
 # 0002 as the user manager's: Spotify's container shares their data folder.
 # Output to the journal, as a server's should be.
 HOUSEHOLD_UNIT = """\
