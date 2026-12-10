@@ -6616,13 +6616,79 @@ Measured on his phone the same day (call log, usage stats):
 
 **Re-measured on v9**: a quiet press (`press_abandoned`), the time question, the unknown name with its follow-up, and the outage fallback all pass.
 
+**Review from his side (fresh agent, 2026-12-10: 21 findings), and what was done (v11)**. Mario asked for the phone to be as easy as it can be for him "in every sense". The reviewer read the code and logs, and the phone's settings read-only. Each finding was checked against the code before any change.
+
+- **The mic stayed shut when the answer asked him something without ending on "?"** (verified twice on the phone: "¿Podrías darme el nombre…? Con eso puedo volver a intentar la llamada."). Tonight's re-run found a third form: "Repíteme el nombre una vez más, por favor". Now a question, or a Spanish "tell me" (repíteme, dime, dígame, cuéntame, vuelve a decir…), in either of the last two sentences reopens the mic (`Answer.asks`, 13 Mac tests, including both sentences heard on the phone). When nothing will listen (the third follow-up, or the link is gone), and when a follow-up hears nothing, the falling tone now says it is over; before, silence.
+- **Names: a misheard name looped, and a weak match dialled without asking.**
+  - The matcher now also finds names by Spanish sound (b/v, s/z/c, ll/y, g/j, silent h, qu/k, doubled letters, one letter off).
+  - It dials without asking only for the whole name, or when every word said is a whole word of one name.
+  - Part of a name, a sound-alike, or one word of two is the new `confirm` status: the model asks "¿Llamo a …?" and calls again with that exact name.
+  - The not-found note no longer lets the model ask "cómo aparece en tu lista" (he can't see it): it asks for the name again, as a question.
+  - 33 Mac tests. Checked against his real contacts without printing any: the test name is still `not_found`.
+- **A call could start before he heard who.** It now dials only after the model has spoken since the phone said yes, or 4 s after the last sound if it says nothing.
+- **"Súbele el volumen" did nothing.** The app now handles `set_volume` on the media volume, never below 20 %, so he can't turn Huxley into silence. Not tested on the phone, since raising a volume tonight would have made a sound. The reviewer suggested Gemini's assistant volume instead: not taken. That stream (11) isn't in Android's public API, so the app couldn't reliably set it. At hand-back, media goes to 15 of 15, the same as Gemini's.
+- **Tones 11 dB over the voice**: now about -18 LUFS (the voice is -20).
+- **A weak uplink gave an error tone on every press and never Gemini.** Two mid-conversation losses within 30 min now hold the button on Gemini for 10 min (`talk.lost_twice`).
+- **A press landing as a session closed could be swallowed** (a race in `finishSession`): the service now stops only for the last press the talk thread took.
+- **The up-check counted a captive portal's 2xx as "up"**: only a 4xx counts now.
+- **Hand-back was easy to get half right**, and the result is silent: the in-call volume at 1 of 11, a silent ringer. `handback.sh` now does the whole hand-back and reads it back:
+  - the injected-speech file removed;
+  - the button on Gemini (or on Huxley with `--huxley <apk>`, which refuses a build that isn't `wss://` without injected speech);
+  - ringer NORMAL, every stream unmuted at its old level.
+
+  It exits non-zero until all is right. Tonight only `--check` ran (read-only): it lists today's muted state as WRONG, as it should.
+- **Cut off mid-sentence?** Measured, not guessed. The phone's rule was run over his 716 walkie presses (Oct 1 to Dec 9, his real pauses; the copies were deleted afterwards):
+  - 2 s of quiet would have cut 9 (1.3 %) while he was still talking, after pauses of 2.2 to 4.9 s anywhere in a sentence;
+  - 2.5 s would cut 7, 3 s would cut 5, and both slow every turn;
+  - a longer wait only after a short start saves 2.
+
+  Kept at 2 s. A cut now usually becomes the model's "¿A quién?" with the mic open again.
+
+**Code review of these changes (fresh agent): 7 findings, all fixed in v12.**
+1. The lost-twice rule could never fire for a link that drops mid-answer: the streak cleared as soon as an answer *started*. It now clears only when an answer has been delivered whole (`model_speaking` false comes after all its audio). The phone test dropped the link before the answer, so it couldn't see this.
+2. `handback.sh` could die silently at the first volume line: an early-exiting awk on a large `dumpsys`, SIGPIPE, `pipefail`, `set -e`. It no longer stops on a failed step: sound first, every step reported, the read-back always runs. Its `talk_inject` parser now reads the value, not the resource id. Checked with macOS's bash 3.2: `--check` reports every line, and `--huxley` refuses a test build before touching anything.
+3. "Súbele" stepped from the server's last level, not the phone's real one (after the volume keys or the hand-back's 15/15 it could lower it): the phone now reports `system.volume` after each hello and each change (7015eb59).
+4. "Se repite" (a repeating reminder) reopened the mic; "repítelo" didn't. Both fixed, with tests.
+5. The call's fallback wait went from 4 to 8 s, so a slow answer still says "Llamando a …" before the call starts.
+6. Two stale comments.
+
+**Re-measured on v12** (recorded speech, phone muted):
+- the time question: answered whole, and the server logged the phone's `system.volume` at connect;
+- the link killed mid-answer, twice (the server's log shows it gone 0.08 to 0.14 s after the answer began): the first is the error tone and the check, the second `talk.lost_twice`, Gemini for 10 min, then back to Huxley at the next check.
+
+**Re-measured on v11** (recorded speech, phone muted):
+- the time question;
+- the unknown name: not found, then the question second-last reopened the mic. It followed up three times, then the falling tone. No answer asked how a contact is saved.
+- the link dropped right after he stopped, twice (the test server killed): the first time the error tone and a check; the second time `talk.lost_twice`, the button held on Gemini for 10 min.
+
+**Not done, for Mario (decisions):**
+1. **The phone and the walkie can't both be the device on one server** (verified in `server.py`: a device replaces a device; the walkie reconnects every 2 s). The options:
+   - (a) the phone gets its own Huxley (a person on the front, like the testers);
+   - (b) the walkie is switched off for the trial;
+   - (c) the server learns two devices for one person, which is framework work.
+
+   Recommendation: (b) for a first real-world week, then (a) or (c) only if the phone wins.
+2. **Reminders, medication reminders and Telegram calls never reach the phone** while it only connects on a hold. Until it keeps a connection open, the walkie must stay for those, or the phone persona must not offer them.
+3. **The persona**: Abuelo's prompt is written for the walkie (its battery, the lever, Telegram calls). A phone persona or a device-aware prompt is needed, and it should end on the question when it needs an answer.
+4. **The 3.5 s very long press opens the power menu** (`power_button_very_long_press=1`). If he holds while talking, as on the walkie, he lands in it. Turning it off removes nothing he uses. His habit from Gemini (a short hold) makes this unlikely, but it hasn't been measured.
+5. **What he uses Gemini for besides calls**: about 3 holds per call. WhatsApp, YouTube Music and the FM radio app (68 h of foreground this month) are on the phone; Huxley can't open apps, and "apaga la radio" would mean Huxley's radio, not the FM app. Check his Gemini activity before switching him over.
+6. **Spoken failure phrases** in the persona's voice instead of beeps (the wording is his), and "Dímelo otra vez" before Gemini takes over after he has already spoken.
+
+**Not done (code, later):**
+- the real mic has still never run on this phone: every test used recorded speech. Mario's voice test covers it: a dark locked screen, and a follow-up after the screen times out;
+- a quick "sí" said during the ~570 ms after the follow-up tone is masked; tuning it needs the tone's real echo, so it waits for the unmuted voice test;
+- Opus instead of PCM (the uplink, and data: about 230 MB an hour of radio);
+- counters in `phone.status` so Mario can see him struggling without the cable;
+- a press-cancel message so a silent press doesn't stop the radio (a protocol change);
+- relocking the phone after the Gemini fallback.
+
 **Left**:
 
 - Mario's own test, with his voice, over USB.
 - Calling a real contact: never tried, because it would ring someone.
-- **Before the phone goes back to him**, whatever else happens:
-  - `assistant.sh off`: the test build points at `ws://localhost`;
-  - its sound back. It was muted for these tests (Mario: too loud): call, system, ring, music and notification at 0 and muted, alarm at 1, ringer SILENT. Before, call was 11 and the others 15. A silent ringer means he misses his calls.
+- **Before the phone goes back to him**, whatever else happens: `clients/hotspot-keeper/handback.sh`, until it says "OK: ready for him". It restores:
+  - the button to Gemini (the test build points at `ws://localhost`);
+  - the sound. It was muted for these tests (Mario: too loud): call, system, ring, music and notification at 0 and muted, alarm at 1, ringer SILENT. Before, call was 11 and the others 15. A silent ringer means he misses his calls.
 - **Deployed to the production server** 2026-12-10 04:38Z (0aed540, from e925e73): 284f4081 (tools added in setup) and 90375876 (abandoned press). The second also fixes the walkie today: a press it loses mid-way (Wi-Fi) no longer blocks reminders until its next press. `/health` on the new commit, no errors since boot, Telegram connected, same skills.
 - **Proactive turns (reminders, charge reminders) are heard only at his next hold.** The phone connects only while he holds the button. That is fine for a test. It must change (a connection kept open, or a push that starts one) before the phone replaces the walkie.
 - Before the phone goes live:
