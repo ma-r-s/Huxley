@@ -502,11 +502,6 @@ async def _gathered(front: FrontState, person: Person) -> dict[str, object]:
     return view
 
 
-def _j(value: object) -> str | None:
-    """A value as the change history keeps it (JSON; None: unset)."""
-    return None if value is None else json.dumps(value)
-
-
 def _error(message: str, *, back: str = "/") -> web.Response:
     response = _page(
         "People",
@@ -580,38 +575,42 @@ def _link_ready(front: FrontState, person: Person, token: str, who: str) -> web.
 
 
 async def rename(request: web.Request) -> web.StreamResponse:
+    """The list's Rename: `set ID name=...`, as a person page's Apply."""
     front = request.app[STATE]
     person = _found(front, request)
     form = await request.post()
     name = clean_name(form.get("name"))
     if name is None:
         return _error("That name can't be used: one line, up to 40 characters.")
-    if name != person.name and person.status != "revoked":
-        now = None
-        if person.status == "active":
-            # Their files first: a failed render changes nothing. Off the
-            # loop: it reads and writes every persona (and may reload systemd).
-            try:
-                await asyncio.to_thread(render_person, front.cfg, replace(person, name=name))
-            except (PersonFileError, OSError) as exc:
-                return _error(f"Not renamed: their files don't render ({exc}).")
-        old_name = person.name
-        person = front.db.update_person(person.id, name=name)
-        front.db.record_change(person.id, "name", _j(old_name), _j(name), by="page")
-        if person.status == "active":
-            now = front.restart_soon(person.id)
-        logger.info(
-            "front.name.set",
-            person=person.id,
-            by="owner",
-            peer=request.remote,
-            length=len(name),
-            restarted_now=now,
-        )
+    async with front.change_lock(person.id):
+        person = _found(front, request)
+        try:
+            outcome, _change, why = await asyncio.to_thread(
+                _apply_in_thread, front.cfg, person, [f"name={name}"], None
+            )
+        except (ChangeError, PersonFileError, OSError) as exc:
+            return _error(f"Not renamed: {exc}")
+        result = None
+        if outcome == "rendered":
+            result, busy = await _restart_when_idle(front, person)
+    logger.info(
+        "front.name.set",
+        person=person.id,
+        by="owner",
+        peer=request.remote,
+        length=len(name),
+        outcome=outcome,
+        restart=result,
+    )
+    if outcome == "unrendered":
+        return _error(f"Renamed, but their files didn't render ({why}): nothing restarted.")
+    if result == "busy":
+        return _busy_page(front, person, str(busy), applied=True)
     raise web.HTTPSeeOther(f"/#p-{person.id}")
 
 
 async def limits(request: web.Request) -> web.StreamResponse:
+    """The list's Day $ / All $: `set ID daily=... total=...`."""
     front = request.app[STATE]
     cfg = front.cfg
     person = _found(front, request)
@@ -622,10 +621,14 @@ async def limits(request: web.Request) -> web.StreamResponse:
     total = _allowance(form.get("total"), cfg)
     if daily is None or total is None:
         return _error(f"Allowances are dollar amounts from 0 to {cfg.monthly_all_usd:g}.")
-    front.db.update_person(person.id, daily_usd=daily, total_usd=total)
-    for key, old, new in (("daily", person.daily_usd, daily), ("total", person.total_usd, total)):
-        if old != new:
-            front.db.record_change(person.id, key, _j(old), _j(new), by="page")
+    async with front.change_lock(person.id):
+        person = _found(front, request)
+        try:
+            outcome, _change, _why = await asyncio.to_thread(
+                _apply_in_thread, cfg, person, [f"daily={daily:g}", f"total={total:g}"], None
+            )
+        except (ChangeError, PersonFileError, OSError) as exc:
+            return _error(str(exc))
     logger.info(
         "front.admin.limits",
         person=person.id,
@@ -634,6 +637,7 @@ async def limits(request: web.Request) -> web.StreamResponse:
         total_usd=total,
         was_daily_usd=person.daily_usd,
         was_total_usd=person.total_usd,
+        outcome=outcome,
     )
     raise web.HTTPSeeOther(f"/#p-{person.id}")
 
@@ -712,17 +716,19 @@ def _plan_in_thread(cfg: FrontConfig, person: Person, word: str) -> object:
 
 
 def _apply_in_thread(
-    cfg: FrontConfig, person: Person, word: str, shown: str
+    cfg: FrontConfig, person: Person, words: list[str], shown: str | None
 ) -> tuple[str, object, str]:
     """(outcome, the plan, why) for an Apply: `stale` (not what was shown),
-    `same`, `draft`, `applied`, `unrendered` or `rendered`."""
+    `same`, `draft`, `applied`, `unrendered` or `rendered`. `shown` is
+    None for a form that is itself the whole change (the list's Rename
+    and Day/All)."""
     db = Database(cfg.db_path, any_thread=True)
     try:
         try:
-            change = plan(cfg, db, person, parse([word]))
+            change = plan(cfg, db, person, parse(words))
         except NothingChangesError:
             return "same", None, ""
-        if plan_digest(change) != shown:
+        if shown is not None and plan_digest(change) != shown:
             return "stale", change, ""
         after = apply(db, cfg, change, by="page")
         if change.draft:
@@ -815,7 +821,7 @@ async def apply_change(request: web.Request) -> web.StreamResponse:
         person = _found(front, request)  # as it is now, after any change before ours
         try:
             outcome, change, why = await asyncio.to_thread(
-                _apply_in_thread, front.cfg, person, word, str(form.get("plan", ""))
+                _apply_in_thread, front.cfg, person, [word], str(form.get("plan", ""))
             )
         except (ChangeError, PersonFileError, OSError) as exc:
             return _oops(person, str(exc))

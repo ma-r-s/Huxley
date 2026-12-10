@@ -32,9 +32,6 @@ Mario sets. No file: a guest, every setting at its default.
         skills: {news: {location: Somewhere}}
 
 A preset (`PRESETS`) only fills in a new file; nothing reads it later.
-`class` and `log_keep_days`, from before (T1.66 step 5), are still read
-(`class: household` as the household preset, under anything the file
-sets itself) and `show` asks for them to be replaced.
 
 YAML, not TOML (the front's own config), because an overlay needs
 `null`; a file, not database columns, because a file needs no
@@ -96,8 +93,6 @@ _BOOLS = ("protected", "introduce", "record", "connect_secret", "persona_at_boot
 FILE_KEYS = frozenset(
     {"ring", "keep_logs", "personas", "persona", "spotify", "page", "env", "overlay", *_BOOLS}
 )
-# Read, never written: what step 5 replaced (class: tester | household).
-LEGACY_KEYS = frozenset({"class", "log_keep_days"})
 
 
 class PersonFileError(ValueError):
@@ -120,7 +115,6 @@ class PersonSettings:
     page: str | None = None
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
-    legacy: tuple[str, ...] = ()  # settings from before step 5 the file still has
 
     @property
     def ring_name(self) -> str:
@@ -152,21 +146,9 @@ def load_settings(path: Path) -> PersonSettings:
         return PersonSettings()
     if not isinstance(raw, dict):
         raise _fail(path, "must be a mapping")
-    unknown = sorted(set(raw) - FILE_KEYS - LEGACY_KEYS)
+    unknown = sorted(set(raw) - FILE_KEYS)
     if unknown:
         raise _fail(path, f"unknown setting(s): {', '.join(unknown)}")
-
-    legacy = tuple(sorted(set(raw) & LEGACY_KEYS))
-    if "keep_logs" in raw and "log_keep_days" in raw:
-        raise _fail(path, "keep_logs and log_keep_days: keep_logs only")
-    if "class" in raw:
-        klass = raw["class"]
-        if klass not in ("tester", HOUSEHOLD):
-            raise _fail(path, f"class must be tester or household, not {klass!r}")
-        # What the class used to mean, under anything the file says itself.
-        raw = {**(PRESETS[HOUSEHOLD] if klass == HOUSEHOLD else {}), **raw}
-    if "log_keep_days" in raw:
-        raw = {**raw, "keep_logs": raw["log_keep_days"]}
 
     personas: tuple[str, ...] | None = None
     if raw.get("personas") is not None:
@@ -257,7 +239,6 @@ def load_settings(path: Path) -> PersonSettings:
         page=page,
         env=env,
         overlay=overlay,
-        legacy=legacy,
     )
     if settings.ring == STABLE and (personas is None or persona is None):
         # The front's offer and default are the edge ring's: a persona

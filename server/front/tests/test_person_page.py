@@ -436,3 +436,21 @@ async def test_another_sites_fetch_gets_no_person_page(
     assert (await page.get("/p/ann", headers=img)).status == 403
     click = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}
     assert (await page.get("/p/ann", headers=click)).status == 200
+
+
+async def test_the_lists_rename_is_a_set_and_asks_when_theyre_busy(
+    page: TestClient,  # type: ignore[type-arg]
+    front: FrontState,
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from huxley_front import admin
+
+    add(db, "Ann", person_id="ann")
+    monkeypatch.setattr(admin, "_busy", lambda cfg, person: "pressed or spoke 4 s ago")
+    reply = await page.post("/p/ann/name", data={"name": "Ann Lee"}, headers=_origin(front))
+    html = await reply.text()
+    assert "pressed or spoke 4 s ago" in html and "Restart anyway" in html
+    assert db.person("ann").name == "Ann Lee"  # type: ignore[union-attr]
+    assert [(c.by, c.key) for c in db.changes("ann")] == [("page", "name")]
+    assert front.restarts == {}

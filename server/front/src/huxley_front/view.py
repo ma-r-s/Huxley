@@ -127,11 +127,6 @@ def describe(
     except PersonFileError as exc:
         problems.append(f"person file doesn't read: {exc}")
         return out
-    if settings.legacy:
-        problems.append(
-            f"person file has {', '.join(settings.legacy)} from before step 5:"
-            f" huxley-users edit {person.id} (docs/multi-user.md)"
-        )
     out["settings"] = {
         # Their Huxley runs on its own server: this file is the draft it
         # moves with, not what runs (that's its own .env).

@@ -35,6 +35,6 @@ owner_name = "Mario"
 
 # A day page per person, linked from their name on the People page: now
 # `page:` in their person.yaml (T1.66 step 5); this table is still read
-# under it, until step 5b removes it.
+# under it, until grandpa's draft carries his `page` (step 5b's last piece).
 # [person_pages]
 # grandpa = "http://100.x.y.z:8780/app/"

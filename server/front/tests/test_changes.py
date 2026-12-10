@@ -194,31 +194,3 @@ def test_history_says_what_changed_when_and_by_whom(
     assert main(["--config", config, "show", person.id, "--json"]) in (0, 1)
     view = json.loads(capsys.readouterr().out)
     assert [c["key"] for c in view["changes"]] == ["keep_logs", "total"]
-
-
-def test_the_old_class_comes_out_with_nothing_rendered_changing(
-    cfg: FrontConfig,
-    db: Database,
-    tmp_path: Path,
-    person: Person,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """How grandpa's draft is rewritten: the settings the class stood for,
-    said, and the class gone; the plan proves nothing renders differently,
-    and its undo puts the class back."""
-    config = _config(cfg, tmp_path)
-    path = settings_path(cfg, person.id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("# theirs\nclass: tester\nlan: true\n")
-    show = ["--config", config, "show", person.id]
-    main(show)
-    assert "class from before step 5" in capsys.readouterr().out
-    args = ["set", person.id, "class=null", "introduce=true", "--no-restart"]
-    assert main(["--config", config, *args]) == 0
-    out = capsys.readouterr().out
-    assert "class: tester -> null" in out
-    assert "renders the same: no restart" in out
-    assert path.read_text() == "# theirs\nlan: true\nintroduce: true\n"
-    main(show)
-    assert "before step 5" not in capsys.readouterr().out
-    assert _undo(out)[:3] == ["set", person.id, "class=tester"]

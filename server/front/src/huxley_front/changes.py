@@ -34,7 +34,6 @@ from huxley_front.db import ELSEWHERE, clean_name
 from huxley_front.people import render_into, settings_path
 from huxley_front.person_file import (
     FILE_KEYS,
-    LEGACY_KEYS,
     PersonFileError,
     PersonSettings,
     load_settings,
@@ -239,8 +238,6 @@ def parse(assignments: list[str]) -> list[tuple[str, str]]:
             key in DB_KEYS
             or (top == "env" and "." in key)
             or (top in FILE_KEYS and "." not in key)
-            # From before step 5: `class=null` drops it (and its undo puts it back).
-            or key in LEGACY_KEYS
         ):
             if top in WHOLE_ONLY:
                 msg = f"{key}: change it with `huxley-users edit`"

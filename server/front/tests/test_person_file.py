@@ -34,16 +34,6 @@ if TYPE_CHECKING:
 # What the repo ships for the household persona: never its data/.
 SHIPPED = ("persona.yaml", "README.md", "books", "sounds")
 
-# Grandpa's draft before step 5: a class, under which ten things changed.
-LEGACY_FILE = """\
-class: household
-personas: [abuelos]
-persona: abuelos
-persona_at_boot: true
-env:
-  HUXLEY_EVENT_NAMES: phone.status
-"""
-
 
 def household(**changes: object) -> str:
     """The same person, every setting said: the household preset."""
@@ -99,33 +89,16 @@ def test_no_file_is_a_guest(tmp_path: Path) -> None:
     assert settings == PersonSettings()
     assert settings.connect_secret and settings.keep_logs == 30 and settings.introduce
     assert not settings.protected and not settings.record and not settings.persona_at_boot
-    assert settings.ring == "edge" and settings.legacy == ()
+    assert settings.ring == "edge"
     assert unit_dropin(settings, stable_root=tmp_path) is None
 
 
-def test_the_old_class_reads_as_the_preset_it_stood_for(tmp_path: Path) -> None:
-    """Grandpa's draft keeps reading until it's rewritten (no deploy ever
-    meets a file it can't read), and says it's from before."""
-    legacy, explicit = tmp_path / "legacy.yaml", tmp_path / "explicit.yaml"
-    legacy.write_text(LEGACY_FILE + "lan: true\n")
-    explicit.write_text(household(lan=True))
-    old, new = load_settings(legacy), load_settings(explicit)
-    assert old.legacy == ("class",)
-    assert replace(old, legacy=()) == new
-    # What the file says itself wins over what the class stood for.
-    legacy.write_text(LEGACY_FILE + "protected: false\nlog_keep_days: 7\n")
-    assert not load_settings(legacy).protected
-    assert load_settings(legacy).keep_logs == 7
-    legacy.write_text("class: tester\n")
-    assert replace(load_settings(legacy), legacy=()) == PersonSettings()
-
-
-def test_a_tester_file_renders_byte_for_byte_like_no_file(cfg: FrontConfig, db: Database) -> None:
+def test_a_guest_file_renders_byte_for_byte_like_no_file(cfg: FrontConfig, db: Database) -> None:
     person = add(db, timezone="America/Los_Angeles")
     root = render_person(cfg, person)
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
-    # A file that says every default; and the old `class: tester`.
-    for text in (yaml.safe_dump(_GUEST_SAID), "class: tester\n"):
+    # A file that says every default, and an empty one.
+    for text in (yaml.safe_dump(_GUEST_SAID), ""):
         settings_path(cfg, person.id).write_text(text)
         render_person(cfg, person)
         after = {
@@ -146,28 +119,6 @@ _GUEST_SAID = {
     "persona_at_boot": False,
     "lan": False,
 }
-
-
-def test_the_old_class_renders_byte_for_byte_like_its_settings(
-    with_abuelos: FrontConfig, db: Database
-) -> None:
-    """Rewriting grandpa's draft changes nothing it renders: persona, env
-    and unit drop-in."""
-    cfg = with_abuelos
-    person = _household(cfg, db, LEGACY_FILE)
-    path = settings_path(cfg, person.id)
-    root = render_person(cfg, person)
-
-    def rendered() -> dict[str, bytes]:
-        files = {str(p): p.read_bytes() for p in root.rglob("*") if p.is_file() and p != path}
-        unit = unit_dropin(load_settings(path), stable_root=cfg.stable_root)
-        return {**files, "unit": (unit or "").encode()}
-
-    before = rendered()
-    path.write_text(HOUSEHOLD_FILE)
-    render_person(cfg, person)
-    assert rendered() == before
-    assert b"StartLimitIntervalSec=0" in before["unit"]
 
 
 def test_household_persona_is_theirs_as_written(with_abuelos: FrontConfig, db: Database) -> None:
@@ -261,12 +212,11 @@ def test_merge_leaves_its_input_alone() -> None:
     ("text", "fragment"),
     [
         ("colour: blue\n", "unknown setting"),
-        ("class: vip\n", "class must be"),
+        ("class: household\n", "unknown setting"),  # gone since step 5
         ("personas: []\n", "non-empty list"),
         ("personas: [abuelos]\npersona: chief\n", "not in personas"),
         ("persona_at_boot: yes please\n", "true or false"),
         ("keep_logs: -1\n", "whole number"),
-        ("keep_logs: 1\nlog_keep_days: 1\n", "keep_logs only"),
         ("introduce: maybe\n", "true or false"),
         ("page: javascript:alert(1)\n", "must be a link"),
         ("env: {HUXLEY_SERVER_PORT: 1}\n", "set by the front"),

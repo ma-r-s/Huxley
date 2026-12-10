@@ -291,13 +291,13 @@ def test_render_skips_a_bad_person_file_and_says_so(
     good = add(db, name="Owen")
     bad = add(db, name="Bea")
     settings_path(cfg, bad.id).parent.mkdir(parents=True, exist_ok=True)
-    settings_path(cfg, bad.id).write_text("class: grandpa\n")
+    settings_path(cfg, bad.id).write_text("colour: blue\n")
     config = str(_config(cfg, tmp_path))
     db.close()
     assert main(["--config", config, "render", "--ring", "edge"]) == 4
     captured = capsys.readouterr()
     assert f"rendered {good.id}" in captured.out
-    assert "not rendered" in captured.err and "class must be" in captured.err
+    assert "not rendered" in captured.err and "unknown setting" in captured.err
 
 
 def test_a_stable_person_names_their_personas(cfg: FrontConfig, db: Database) -> None:
