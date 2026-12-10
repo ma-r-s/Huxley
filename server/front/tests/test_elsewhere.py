@@ -162,7 +162,6 @@ async def front(cfg: FrontConfig, db: Database) -> AsyncIterator[FrontState]:
         admin_bind=HOST,
         admin_port=free_port(),
         admin_peers=(HOST,),
-        person_pages={"grandpa": "http://100.64.0.1:8780/app/"},
     )
     state = FrontState(cfg=admin_cfg, db=db, units=Units(admin_cfg))
     yield state
@@ -199,9 +198,9 @@ async def test_their_page_link_is_a_setting(
     db: Database,
     their_logs: Path,
 ) -> None:
-    """`page:` in their file wins over front.toml's person_pages (from
-    before step 5); a file that doesn't read costs the link, not the page.
-    Their name on the People page opens their person page."""
+    """`page:` in their file is the link on their person page; a file
+    that doesn't read costs the link, not the page. Their name on the
+    People page opens their person page."""
     _adopt(front.cfg, db, their_logs)
     assert 'href="/p/grandpa"' in await (await page.get("/")).text()
     path = settings_path(front.cfg, "grandpa")
@@ -209,7 +208,7 @@ async def test_their_page_link_is_a_setting(
     path.write_text("page: /theirs/\n")
     assert 'href="/theirs/"' in await (await page.get("/p/grandpa")).text()
     path.unlink()
-    assert 'href="http://100.64.0.1:8780/app/"' in await (await page.get("/p/grandpa")).text()
+    assert "Their page" not in await (await page.get("/p/grandpa")).text()
     path.write_text("not: [a setting\n")
     response = await page.get("/p/grandpa")
     assert response.status == 200

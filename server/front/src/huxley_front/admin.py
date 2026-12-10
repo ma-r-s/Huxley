@@ -494,12 +494,7 @@ async def _gathered(front: FrontState, person: Person) -> dict[str, object]:
     # Blocking (systemctl, docker, /health, their log, a database
     # connection of its own): off the loop that carries live calls.
     cfg = front.cfg
-    view = await asyncio.to_thread(gather, cfg, person, find_unit=find_unit(cfg))
-    settings = view.get("settings")
-    if isinstance(settings, dict) and not settings.get("page"):
-        # front.toml's person_pages, from before `page:` (step 5b drops it).
-        settings["page"] = cfg.person_pages.get(person.id)
-    return view
+    return await asyncio.to_thread(gather, cfg, person, find_unit=find_unit(cfg))
 
 
 def _error(message: str, *, back: str = "/") -> web.Response:
