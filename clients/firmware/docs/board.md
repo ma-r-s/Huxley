@@ -203,6 +203,9 @@ the DAC instead. The biggest loudness lever is the speaker itself: 4 Ω,
   ESP32 + A7670 board before spin 1 if one is at hand, else on spin 1.
   Fallback: TLS inside the modem over AT commands, the way xiaozhi's
   `esp-ml307` does it.
+  Mario's LILYGO T-SIM7080-S3 can't stand in: its SIM7080G is Cat-M and
+  NB-IoT only, Claro runs neither, and Movistar sells its Cat-M network
+  to business M2M lines only (checked 2026-12-09).
 
 ## Power and data
 
