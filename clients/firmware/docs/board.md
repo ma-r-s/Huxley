@@ -368,10 +368,10 @@ around February 2027) drops the old Python bindings.
 ## What it costs, and the cost-down
 
 Priced from JLC's parts data (jlcsearch, 2026-12-09, unit price at low
-quantity) and JLC's Economic assembly fees (US$3.07 per non-basic part
-type per order, JLC's price page as of 2026-10-22). The exact figure
-comes from JLC's quote page once phase 1 writes the BOM; a test prices
-it. Rule for every cut: the walkie does everything it did, as well.
+quantity), JLC's Economic assembly fees (its price page, updated
+2026-10-22) and live JLC and PCBWay quotes with shipping to Colombia
+(2026-12-09). The exact figure comes from the quote page once phase 1
+writes the BOM; a test prices it. Rule for every cut: the walkie does everything it did, as well.
 
 **Parts: about US$24 a board, from US$35.**
 
@@ -390,23 +390,77 @@ case already holds two 18650s in spring holders, with a fuse per cell on
 the board. For his walkie the cells and holders exist: US$25 saved, about
 US$13 when cells must be bought.
 
-**One-time: about US$100-120 an order,** the same for two boards or
-fifty: setup US$8, the stencil, US$3.07 to load each of the 18-24
-non-basic part types, the bare PCBs (~US$10), shipping (~US$25).
-Colombian import charges not included.
+**Spin 1 landed in Colombia: about US$175-190 for three boards,**
+priced from live quotes (JLC and PCBWay, 2026-12-09), Colombian IVA
+included:
 
-| Assembled      | Each US$  | Order US$   | Was (order) |
-| -------------- | --------- | ----------- | ----------- |
-| 2              | 74-83     | 148-167     | 192         |
-| **3 (spin 1)** | **57-64** | **172-190** | 227         |
-| 5              | 44-48     | 220-238     | 297         |
-| 10             | 34-36     | 340-358     | 472         |
+| Spin 1, 3 boards assembled, 5 PCBs       | US$         |
+| ---------------------------------------- | ----------- |
+| PCBs, 4-layer 60 × 60 mm, 5              | 8           |
+| Setup 8.18 and stencil 1.53              | 10          |
+| Loading, 3.07 per extended part type     | 55-61       |
+| Placement and X-ray (gauge, modem)       | 12          |
+| Parts, 3 × 23.94, plus minimum-buy slack | 76          |
+| Monthly PCBA coupon (over US$100)        | -20         |
+| Global Standard Direct Line              | 12          |
+| IVA, 19 % of goods plus shipping         | 29-30       |
+| **Landed**                               | **182-189** |
 
-**The biggest lever left is the loading fee.** Each non-basic type
-dropped saves US$3.07 an order, a dollar a board at three boards. Phase 1
-uses a JLC Basic or Preferred part wherever one fits (resistors,
-capacitors, diodes, the modem's load switch as an AO3401A P-FET, which is
-Basic), and its cost test fails above 18 types.
+At 16 types it is US$175. The same order with no coupon, sent by courier,
+is US$242; with parts on both faces it is about US$82 more.
+
+**How we order** (each rule is a saving, none costs a feature):
+
+- **Every part on one face.** JLC's Economic assembly places one side
+  only; two sides is Standard assembly: US$51 setup, a US$16 stencil,
+  fixtures, a fee on every part type including Basic, and a 70 mm
+  minimum board, about US$82 an order. The ring and the mics go on the
+  parts face, or shine and listen through the board (reverse-mount LEDs,
+  bottom-port mics).
+- **JLC's defaults for the bare board:** standard 4-layer stackup (the
+  LTE feed is a coplanar line designed for it), HASL, 0.3 mm vias, no via
+  in pad, no castellations, no impedance order. Each of those options
+  costs money and Economic refuses some.
+- **At most 18 extended part types,** phase 1's cost test: a JLC Basic
+  or Preferred part wherever one fits (passives, diodes, the AO3401A
+  load switch), one connector family, one inductor value where two
+  blocks allow it. Each type dropped saves US$3.07.
+- **The monthly US$20 PCBA coupon** (one coupon per order; JLC issues
+  them every month) and the Global Standard Direct Line, which takes
+  orders up to US$150 and 1.5 kg, 14-18 business days, against US$35-42
+  by courier. The flex LTE dipole and the Wi-Fi antenna ride in the same
+  box as JLC parts.
+- **Goods under US$200** per order: Colombia charges no duty below that
+  on courier imports, only IVA, which from China applies from the first
+  dollar ([Nu](https://blog.nu.com.co/comprar-por-internet-en-colombia-impuestos-topes-y-reglas/),
+  [Plenti](https://www.plenti.com.co/blog-post/impuestos-compras-temu-shein-aliexpress-colombia)).
+  Three boards stay under it; five go over.
+- **Three assembled, not two:** the third board costs about US$33 landed
+  and is the one the power-fault tests may kill.
+- **Before paying, quote PCBWay with the same files.** Its assembly is
+  a flat US$29 for up to 20 boards with no per-type fee, but its PCBs
+  cost US$32 and it prices parts only after review; with parts 10-25 %
+  over LCSC it lands at US$185-198. The cheaper of the two wins.
+- **Timing saves nothing:** JLC's coupons renew monthly and there was no
+  December sale; Chinese New Year (6 February 2027) closes the factories
+  for about two weeks, so order before late January or after
+  mid-February.
+
+**Looked at and ruled out:** NextPCB's free first assembly (up to
+US$500) takes only parts its HQ Online store stocks, which has no A7670
+or SIM7670 modem and no BQ25601. No student discount exists at JLC or
+PCBWay; both sponsor student teams and open-source projects instead
+(below). Routing through a US forwarding address, whose parcels under
+US$200 skip the IVA, would add US tariffs on Chinese boards.
+
+| Assembled      | Each US$ landed | Order US$ landed |
+| -------------- | --------------- | ---------------- |
+| 2              | 74-78           | 149-156          |
+| **3 (spin 1)** | **61-63**       | **182-189**      |
+| 5              | 56-63           | 278-314          |
+
+Five go over US$150 (courier only) and, at 20 types, over US$200 (10 %
+duty).
 
 **Looked at and kept**, because the cut loses something:
 
@@ -440,7 +494,11 @@ SIM (COP 24k).
 - **Dock or USB-C only.** The spec assumes a magnetic dock (the enclosure
   brief raised it); it changes the case and adds a second small build.
 - **The name.** "HX board" is a placeholder.
-- **Money.** Two spins at about US$172-190 each (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
+- **A sponsorship.** PCBWay sponsors student and open-source projects,
+  case by case, for credit and a public project page; Huxley's repo is
+  already public. It might cover part of a spin; it is an application in
+  Mario's name and ties the order to PCBWay.
+- **Money.** Two spins at about US$175-190 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
   path.
 
 Decided here, reversible: off on the dock is silent but charging (T1.57's
