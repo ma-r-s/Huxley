@@ -171,17 +171,19 @@ def render_persona(
     settings: PersonSettings | None = None,
     overlay: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The repo's persona.yaml for this person. A tester's gets their
-    timezone, a place, the shared library, their name, and no recording;
-    a household person's is theirs as written, with only their timezone
-    set. Then the person file's overlay for this persona, if any."""
+    """The repo's persona.yaml for this person, as their settings say:
+    no `recording:` unless `record`; with `introduce`, their name in the
+    prompt, a news place and the skills' timezones from their timezone,
+    and the shared library; without, only their timezone set. Then the
+    person file's overlay for this persona, if any."""
     settings = settings or PersonSettings()
-    if settings.tester:
-        data = _tester_persona(raw, timezone=timezone, cfg=cfg, name=name)
-    else:
-        data = dict(raw)
-        if timezone:
-            data["timezone"] = timezone
+    data = dict(raw)
+    if not settings.record:
+        data.pop("recording", None)
+    if settings.introduce:
+        data = _introduce(data, timezone=timezone, cfg=cfg, name=name)
+    elif timezone:
+        data["timezone"] = timezone
     skills = data.get("skills")
     if settings.spotify and isinstance(skills, dict) and isinstance(skills.get("spotify"), dict):
         # Their own Soloist (T1.66 step 3); without ports, the skill's defaults.
@@ -197,11 +199,10 @@ def render_persona(
     return merge(data, overlay) if overlay else data
 
 
-def _tester_persona(
+def _introduce(
     raw: dict[str, Any], *, timezone: str | None, cfg: FrontConfig, name: str | None
 ) -> dict[str, Any]:
     data = dict(raw)
-    data.pop("recording", None)  # never record testers
     skills: dict[str, Any] = {k: dict(v or {}) for k, v in (data.get("skills") or {}).items()}
     if timezone:
         data["timezone"] = timezone
@@ -374,7 +375,11 @@ def write_unit_dropin(cfg: FrontConfig, person_id: str, settings: PersonSettings
     path.parent.mkdir(parents=True, exist_ok=True)
     _write(path, text)
     logger.info(
-        "front.person.unit", person=person_id, dropin=settings.klass, ring=settings.ring_name
+        "front.person.unit",
+        person=person_id,
+        protected=settings.protected,
+        keep_logs=settings.keep_logs,
+        ring=settings.ring,
     )
     return True
 

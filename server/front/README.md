@@ -11,8 +11,8 @@ huxley-users --help                                          # people: add, link
 | ----------- | ----------------------------------------------------------------------------------------------------------- |
 | `config.py` | `front.toml` (every key optional; example: `front.example.toml`)                                            |
 | `db.py`     | SQLite: people, invite and sign-in digests, spend per person per day, log positions, notes                  |
-| `people.py` | Invites; a person's directory (personas rendered for their class, `huxley.env`, their unit's drop-in) and their systemd unit |
-| `person_file.py` | `person.yaml`: a person's class (`tester`, `household`), personas, settings and persona overlay (T1.66) |
+| `people.py` | Invites; a person's directory (personas rendered as their settings say, `huxley.env`, their unit's drop-in) and their systemd unit |
+| `person_file.py` | `person.yaml`: a person's settings (`ring`, `protected`, `introduce`, `record`, `keep_logs`, ...), personas and persona overlay; no file is a guest; presets only fill a new file (T1.66) |
 | `parity.py` | `huxley-users parity`: a render (persona, env, unit) compared with what someone runs now; env by name only |
 | `view.py` | `huxley-users show`: one person, all of it (database, settings, unit, `/health`, busy, commit against its ring, Spotify, money, problems); `--json` for the page and the watch |
 | `changes.py` | `huxley-users set`, `edit`, `history`: every setting changed one way, wherever it's stored; the plan (old and new, what renders differently, restart or not), the undo command, a yes for someone protected, the `changes` table |

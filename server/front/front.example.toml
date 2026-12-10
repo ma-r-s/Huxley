@@ -33,7 +33,8 @@ owner_name = "Mario"
 # admin_peers = ["100.a.b.c", "100.d.e.f"]
 # admin_hosts = []            # extra Host names, e.g. a MagicDNS name with :8791
 
-# A day page per person, linked from their name on the People page
-# (huxley-watch's phone app for someone it watches).
+# A day page per person, linked from their name on the People page: now
+# `page:` in their person.yaml (T1.66 step 5); this table is still read
+# under it, until step 5b removes it.
 # [person_pages]
 # grandpa = "http://100.x.y.z:8780/app/"

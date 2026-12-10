@@ -10,11 +10,12 @@
 # Mario, never in the repo); a person's own secrets (tokens, account
 # ids) in their secrets.env, if they have one.
 #
-# This file is tester policy: behind everyone else for memory, CPU and
-# disk, in huxley-people.slice, which caps their memory as a group. A
-# household person (their person.yaml, T1.66) gets a drop-in from the
-# front, huxley-person@<id>.service.d/person.conf: never give up
-# restarting, and first, not last.
+# This file is a guest's unit: behind everyone else for memory, CPU and
+# disk, in huxley-people.slice, which caps their memory as a group. What
+# a person's settings change (person.yaml, T1.66 step 5) the front writes
+# as a drop-in, huxley-person@<id>.service.d/person.conf: `protected`
+# never gives up restarting and comes first; `keep_logs: 0` sends the
+# console to the journal; `ring: stable` runs ~/huxley's code.
 
 [Unit]
 Description=Huxley for %i (huxley-front)
@@ -28,7 +29,9 @@ StartLimitBurst=10
 [Service]
 Type=simple
 Slice=huxley-people.slice
-UMask=0077
+# 0002 for everyone: a Soloist's container shares their data folder; the
+# person's directory itself is 0700.
+UMask=0002
 WorkingDirectory=%h/huxley-people/%i
 EnvironmentFile=%h/.config/huxley-front/openai.env
 EnvironmentFile=%h/huxley-people/%i/huxley.env
@@ -39,7 +42,7 @@ ExecStartPre=/bin/sh -c 'until [ "$(timedatectl show -p NTPSynchronized --value)
 TimeoutStartSec=600
 ExecStart=%h/huxley-front/.venv/bin/huxley
 KillSignal=SIGINT
-TimeoutStopSec=20
+TimeoutStopSec=30
 Restart=always
 RestartSec=5
 # The log is logs/huxley.log (JSON, read by the front for spend). The

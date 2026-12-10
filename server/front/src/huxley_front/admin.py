@@ -45,7 +45,8 @@ from aiohttp import web
 from huxley_front.db import ELSEWHERE, clean_name, local_day, now_utc, parse_iso
 from huxley_front.design import FONT_CSP, THEME_COLOR, page
 from huxley_front.ops import SECRET_HEADER, connect_secret
-from huxley_front.people import invite, invite_message, render_person
+from huxley_front.people import invite, invite_message, render_person, settings_path
+from huxley_front.person_file import PersonFileError, load_settings
 from huxley_front.state import STATE
 
 if TYPE_CHECKING:
@@ -297,6 +298,17 @@ async def _answers(front: FrontState, person: Person) -> bool:
         return False
 
 
+def _person_link(front: FrontState, person_id: str) -> str | None:
+    """The link on their name: `page:` in their person file, else
+    front.toml's `person_pages` (from before step 5). A file that doesn't
+    read costs the link, never the page (`show` names the problem)."""
+    try:
+        link = load_settings(settings_path(front.cfg, person_id)).page
+    except PersonFileError:
+        link = None
+    return link or front.cfg.person_pages.get(person_id)
+
+
 def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -> str:
     db = front.db
     rows = [r for r in db.spend_rows() if r.person_id == person.id]
@@ -306,7 +318,7 @@ def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -
     replies = sum(r.replies for r in rows)
     pid = escape(person.id)
     name = escape(person.name) if person.name else "<span class=dim>No name yet</span>"
-    page_url = front.cfg.person_pages.get(person.id)
+    page_url = _person_link(front, person.id)
     if page_url:
         name = f'<a class=page href="{escape(page_url)}">{name}</a>'
     seen = _when(person.last_seen_at)

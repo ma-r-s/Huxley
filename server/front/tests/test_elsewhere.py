@@ -19,7 +19,7 @@ from structlog.testing import capture_logs
 from huxley_front import cli
 from huxley_front.admin import build_admin_app
 from huxley_front.db import ELSEWHERE
-from huxley_front.people import Units, person_dir
+from huxley_front.people import Units, person_dir, settings_path
 from huxley_front.spend import read_all
 from huxley_front.state import FrontState
 from huxley_front.web import build_app
@@ -130,6 +130,28 @@ def test_nothing_the_front_cant_do_to_them(
     assert renamed is not None and renamed.name == "Abuelo"
 
 
+def test_their_draft_not_reading_never_stops_a_deploy(
+    cfg: FrontConfig, db: Database, their_logs: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Their file is a draft, not what runs: a deploy's busy check says it
+    and goes on (a rollback to a front that doesn't know a newer setting
+    must not need --force, which drops every idle wait)."""
+    _adopt(cfg, db, their_logs)
+    path = settings_path(cfg, "grandpa")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("a_setting_from_the_future: true\n")
+    units = Units(cfg)
+    args = argparse.Namespace(who=None, ring="edge", wait=0, verbose=False)
+    assert cli.cmd_busy(cfg, db, units, args) == 0
+    assert "their draft person file doesn't read" in capsys.readouterr().out
+    # Someone it runs for: their file not reading stops a deploy.
+    add(db, person_id="ann")
+    other = settings_path(cfg, "ann")
+    other.parent.mkdir(parents=True, exist_ok=True)
+    other.write_text("a_setting_from_the_future: true\n")
+    assert cli.cmd_busy(cfg, db, units, args) == cli.EXIT_UNREADABLE
+
+
 # -- the People page ---------------------------------------------------------
 
 
@@ -169,6 +191,25 @@ async def _health_server(port: int) -> web.AppRunner:
 def _row(html: str, pid: str) -> str:
     start = html.index(f'id="p-{pid}"')
     return html[start : html.index("</section>", start)]
+
+
+async def test_their_page_link_is_a_setting(
+    page: TestClient,  # type: ignore[type-arg]
+    front: FrontState,
+    db: Database,
+    their_logs: Path,
+) -> None:
+    """`page:` in their file wins over front.toml's person_pages (from
+    before step 5); a file that doesn't read costs the link, not the page."""
+    _adopt(front.cfg, db, their_logs)
+    path = settings_path(front.cfg, "grandpa")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("page: /theirs/\n")
+    assert 'href="/theirs/"' in await (await page.get("/")).text()
+    path.write_text("not: [a setting\n")
+    response = await page.get("/")
+    assert response.status == 200
+    assert 'href="http://100.64.0.1:8780/app/"' in await response.text()
 
 
 async def test_one_row_among_everyone(

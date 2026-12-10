@@ -1,5 +1,6 @@
-"""T1.66: a person file instead of a code path. A household person's
-persona passes through as written; a tester renders exactly as before."""
+"""T1.66: a person file instead of a code path, and settings instead of
+classes (step 5). A guest (no file) renders exactly as before; the
+household preset's settings pass a persona through as written."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from huxley_front.parity import compare, read_env, yaml_diff
 from huxley_front.people import render_person, settings_path, write_unit_dropin
 from huxley_front.person_file import (
     HOUSEHOLD,
+    PRESETS,
     PersonFileError,
     PersonSettings,
     load_settings,
@@ -32,7 +34,8 @@ if TYPE_CHECKING:
 # What the repo ships for the household persona: never its data/.
 SHIPPED = ("persona.yaml", "README.md", "books", "sounds")
 
-HOUSEHOLD_FILE = """\
+# Grandpa's draft before step 5: a class, under which ten things changed.
+LEGACY_FILE = """\
 class: household
 personas: [abuelos]
 persona: abuelos
@@ -40,6 +43,21 @@ persona_at_boot: true
 env:
   HUXLEY_EVENT_NAMES: phone.status
 """
+
+
+def household(**changes: object) -> str:
+    """The same person, every setting said: the household preset."""
+    data = {
+        **PRESETS[HOUSEHOLD],
+        "personas": ["abuelos"],
+        "persona": "abuelos",
+        "env": {"HUXLEY_EVENT_NAMES": "phone.status"},
+        **changes,
+    }
+    return yaml.safe_dump(data, sort_keys=False)
+
+
+HOUSEHOLD_FILE = household()
 
 
 def stable_personas(cfg: FrontConfig) -> Path:
@@ -76,26 +94,80 @@ def _loaded(path: Path) -> dict[str, object]:
     return data
 
 
-def test_no_file_is_a_tester(tmp_path: Path) -> None:
+def test_no_file_is_a_guest(tmp_path: Path) -> None:
     settings = load_settings(tmp_path / "missing.yaml")
     assert settings == PersonSettings()
-    assert settings.tester and settings.wants_secret and settings.keep_days == 30
-    assert settings.ring_name == "edge"
+    assert settings.connect_secret and settings.keep_logs == 30 and settings.introduce
+    assert not settings.protected and not settings.record and not settings.persona_at_boot
+    assert settings.ring == "edge" and settings.legacy == ()
     assert unit_dropin(settings, stable_root=tmp_path) is None
+
+
+def test_the_old_class_reads_as_the_preset_it_stood_for(tmp_path: Path) -> None:
+    """Grandpa's draft keeps reading until it's rewritten (no deploy ever
+    meets a file it can't read), and says it's from before."""
+    legacy, explicit = tmp_path / "legacy.yaml", tmp_path / "explicit.yaml"
+    legacy.write_text(LEGACY_FILE + "lan: true\n")
+    explicit.write_text(household(lan=True))
+    old, new = load_settings(legacy), load_settings(explicit)
+    assert old.legacy == ("class",)
+    assert replace(old, legacy=()) == new
+    # What the file says itself wins over what the class stood for.
+    legacy.write_text(LEGACY_FILE + "protected: false\nlog_keep_days: 7\n")
+    assert not load_settings(legacy).protected
+    assert load_settings(legacy).keep_logs == 7
+    legacy.write_text("class: tester\n")
+    assert replace(load_settings(legacy), legacy=()) == PersonSettings()
 
 
 def test_a_tester_file_renders_byte_for_byte_like_no_file(cfg: FrontConfig, db: Database) -> None:
     person = add(db, timezone="America/Los_Angeles")
     root = render_person(cfg, person)
     before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
-    settings_path(cfg, person.id).write_text("class: tester\n")
+    # A file that says every default; and the old `class: tester`.
+    for text in (yaml.safe_dump(_GUEST_SAID), "class: tester\n"):
+        settings_path(cfg, person.id).write_text(text)
+        render_person(cfg, person)
+        after = {
+            p.relative_to(root): p.read_bytes()
+            for p in root.rglob("*")
+            if p.is_file() and p.name != "person.yaml"
+        }
+        assert after == before
+
+
+_GUEST_SAID = {
+    "ring": "edge",
+    "protected": False,
+    "introduce": True,
+    "record": False,
+    "keep_logs": 30,
+    "connect_secret": True,
+    "persona_at_boot": False,
+    "lan": False,
+}
+
+
+def test_the_old_class_renders_byte_for_byte_like_its_settings(
+    with_abuelos: FrontConfig, db: Database
+) -> None:
+    """Rewriting grandpa's draft changes nothing it renders: persona, env
+    and unit drop-in."""
+    cfg = with_abuelos
+    person = _household(cfg, db, LEGACY_FILE)
+    path = settings_path(cfg, person.id)
+    root = render_person(cfg, person)
+
+    def rendered() -> dict[str, bytes]:
+        files = {str(p): p.read_bytes() for p in root.rglob("*") if p.is_file() and p != path}
+        unit = unit_dropin(load_settings(path), stable_root=cfg.stable_root)
+        return {**files, "unit": (unit or "").encode()}
+
+    before = rendered()
+    path.write_text(HOUSEHOLD_FILE)
     render_person(cfg, person)
-    after = {
-        p.relative_to(root): p.read_bytes()
-        for p in root.rglob("*")
-        if p.is_file() and p.name != "person.yaml"
-    }
-    assert after == before
+    assert rendered() == before
+    assert b"StartLimitIntervalSec=0" in before["unit"]
 
 
 def test_household_persona_is_theirs_as_written(with_abuelos: FrontConfig, db: Database) -> None:
@@ -137,7 +209,7 @@ def test_household_env(with_abuelos: FrontConfig, db: Database) -> None:
 
 def test_secret_and_keep_days_can_be_set(with_abuelos: FrontConfig, db: Database) -> None:
     cfg = with_abuelos
-    person = _household(cfg, db, HOUSEHOLD_FILE + "connect_secret: true\nlog_keep_days: 90\n")
+    person = _household(cfg, db, household(connect_secret=True, keep_logs=90))
     env = read_env(render_person(cfg, person) / "huxley.env")
     assert env["HUXLEY_CONNECT_SECRET"] == person.connect_secret
     assert env["HUXLEY_LOG_KEEP_DAYS"] == "90"
@@ -146,7 +218,7 @@ def test_secret_and_keep_days_can_be_set(with_abuelos: FrontConfig, db: Database
 
 def test_lan_listens_everywhere(with_abuelos: FrontConfig, db: Database) -> None:
     cfg = with_abuelos
-    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    person = _household(cfg, db, household(lan=True))
     env = read_env(render_person(cfg, person) / "huxley.env")
     assert env["HUXLEY_SERVER_HOST"] == "0.0.0.0"
 
@@ -193,7 +265,10 @@ def test_merge_leaves_its_input_alone() -> None:
         ("personas: []\n", "non-empty list"),
         ("personas: [abuelos]\npersona: chief\n", "not in personas"),
         ("persona_at_boot: yes please\n", "true or false"),
-        ("log_keep_days: -1\n", "whole number"),
+        ("keep_logs: -1\n", "whole number"),
+        ("keep_logs: 1\nlog_keep_days: 1\n", "keep_logs only"),
+        ("introduce: maybe\n", "true or false"),
+        ("page: javascript:alert(1)\n", "must be a link"),
         ("env: {HUXLEY_SERVER_PORT: 1}\n", "set by the front"),
         ("env: {PATH: /tmp}\n", "not a HUXLEY_ setting"),
         ("env: {HUXLEY_X: [1]}\n", "single value"),
@@ -215,24 +290,34 @@ def test_a_persona_the_repo_lacks_is_refused(cfg: FrontConfig, db: Database) -> 
         render_person(cfg, person)
 
 
-def test_unit_dropin_by_class_and_ring(cfg: FrontConfig, tmp_path: Path) -> None:
+def test_unit_dropin_from_settings(cfg: FrontConfig, tmp_path: Path) -> None:
     on = replace(cfg, systemctl=True, units_dir=tmp_path / "units")
-    household = PersonSettings(klass=HOUSEHOLD)
+    preset = PersonSettings(ring="stable", protected=True, keep_logs=0)
     path = on.units_dir / "huxley-person@grandpa.service.d" / "person.conf"
-    assert write_unit_dropin(on, "grandpa", household) is True
+    assert write_unit_dropin(on, "grandpa", preset) is True
     text = path.read_text()
-    # Never gives up (walkie traffic never passes the front to start it
-    # again), is never behind the testers, and runs the stable checkout.
-    assert "StartLimitIntervalSec=0" in text
+    # Protected: never gives up (walkie traffic never passes the front to
+    # start it again), 3 s apart with no backoff (systemd 255 never resets
+    # RestartSteps while the unit runs), and never behind the guests.
+    assert "StartLimitIntervalSec=0" in text and "RestartSec=3" in text
+    assert "RestartSteps" not in text
     assert "MemoryMax=infinity" in text and "OOMScoreAdjust=200" in text
+    # keep_logs 0: the console to the journal; stable: that checkout's code.
+    assert "StandardOutput=journal" in text
     assert f"uv run --project {on.stable_root} --package huxley huxley" in text
-    assert write_unit_dropin(on, "grandpa", household) is False
-    # A household person on the edge ring: the priorities, the front's code.
-    edge = unit_dropin(PersonSettings(klass=HOUSEHOLD, ring="edge"), stable_root=on.stable_root)
-    assert edge is not None and "StartLimitIntervalSec=0" in edge and "ExecStart" not in edge
-    # A tester on the stable ring: only the code changes.
-    stable = unit_dropin(PersonSettings(ring="stable"), stable_root=on.stable_root)
-    assert stable is not None and "ExecStart=" in stable and "MemoryMax" not in stable
+    assert write_unit_dropin(on, "grandpa", preset) is False
+    # Each setting alone changes only its own lines.
+    alone = {
+        "protected": PersonSettings(protected=True),
+        "keep_logs": PersonSettings(keep_logs=0),
+        "ring": PersonSettings(ring="stable"),
+    }
+    texts = {k: unit_dropin(v, stable_root=on.stable_root) or "" for k, v in alone.items()}
+    assert "StartLimitIntervalSec=0" in texts["protected"]
+    assert "StandardOutput" not in texts["protected"] and "ExecStart" not in texts["protected"]
+    assert "StandardOutput=journal" in texts["keep_logs"] and "Memory" not in texts["keep_logs"]
+    assert "ExecStart=" in texts["ring"] and "MemoryMax" not in texts["ring"]
+    assert unit_dropin(PersonSettings(keep_logs=7), stable_root=on.stable_root) is None
     assert write_unit_dropin(on, "grandpa", PersonSettings()) is True
     assert not path.exists()
 
@@ -240,7 +325,7 @@ def test_unit_dropin_by_class_and_ring(cfg: FrontConfig, tmp_path: Path) -> None
 def test_a_household_person_on_the_edge_ring_renders_from_the_front(
     with_abuelos: FrontConfig, db: Database
 ) -> None:
-    person = _household(with_abuelos, db, HOUSEHOLD_FILE + "ring: edge\n")
+    person = _household(with_abuelos, db, household(ring="edge"))
     with pytest.raises(PersonFileError, match="huxley-front|repo"):
         render_person(with_abuelos, person)  # abuelos is only in the stable checkout
 
@@ -249,6 +334,11 @@ def test_the_template_waits_for_nobody() -> None:
     unit = (REPO / "scripts" / "pi" / "huxley-person@.service").read_text()
     assert "8765" not in unit
     assert "EnvironmentFile=-%h/huxley-people/%i/secrets.env" in unit
+    # A guest's unit, in full: a drop-in only ever adds a setting's lines.
+    assert "StartLimitBurst=10" in unit and "MemoryMax=400M" in unit
+    # The same for everyone: a Soloist shares the data folder (the
+    # person's directory itself is 0700); 30 s to stop.
+    assert "UMask=0002" in unit and "TimeoutStopSec=30" in unit
 
 
 def test_parity_with_what_he_runs(
@@ -331,7 +421,7 @@ def test_parity_of_the_unit(with_abuelos: FrontConfig, db: Database, tmp_path: P
     cfg = replace(with_abuelos, units_dir=tmp_path / "units")
     cfg.units_dir.mkdir()
     shutil.copy(REPO / "scripts" / "pi" / "huxley-person@.service", cfg.units_dir)
-    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    person = _household(cfg, db, household(lan=True))
     theirs = tmp_path / "theirs"
     shutil.copytree(stable_personas(cfg), theirs)
     env = tmp_path / ".env"
@@ -391,7 +481,7 @@ def test_parity_reads_template_dropins_and_keeps_unit_assumptions_out_of_env(
     extra = cfg.units_dir / "huxley-person@.service.d"
     extra.mkdir()
     (extra / "zz-limits.conf").write_text("[Service]\nRestartSec=7\n")
-    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    person = _household(cfg, db, household(lan=True))
     theirs = tmp_path / "theirs"
     shutil.copytree(stable_personas(cfg), theirs)
     env = tmp_path / ".env"

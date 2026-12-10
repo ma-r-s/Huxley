@@ -422,7 +422,9 @@ def _people_on(
 ) -> tuple[list[tuple[Person, PersonSettings]], list[str]]:
     """People in `statuses` on `ring` (any, for None), with their
     settings; and why each person file that doesn't read doesn't (one bad
-    file never stops the others, and is never skipped quietly)."""
+    file never stops the others, and is never skipped quietly). An
+    `elsewhere` person's file is a draft, not what runs: one that doesn't
+    read is only said (`show` names it), it never stops a deploy."""
     chosen: list[tuple[Person, PersonSettings]] = []
     unreadable: list[str] = []
     for person in people:
@@ -431,7 +433,10 @@ def _people_on(
         try:
             settings = _settings(cfg, person)
         except PersonFileError as exc:
-            unreadable.append(str(exc))
+            if person.status == ELSEWHERE:
+                print(f"{person.id}: their draft person file doesn't read ({exc})")
+            else:
+                unreadable.append(str(exc))
             continue
         if ring is None or settings.ring_name == ring:
             chosen.append((person, settings))

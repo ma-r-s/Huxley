@@ -288,8 +288,7 @@ Each prints its plan first (every setting's old and new value, what
 renders differently for their Huxley, whether it restarts) and the
 command that undoes it, then applies it, records it, renders and
 restarts once they're idle (`--now`, `--no-restart`, `--wait MIN`).
-Someone `protected` (a household person, or `protected: true` in their
-file) needs `--yes`. For grandpa, still `elsewhere`, his person file is
+Someone with `protected: true` in their file needs `--yes`. For grandpa, still `elsewhere`, his person file is
 the draft he moves with: `set` writes and records it, and nothing of his
 running server changes; an allowance is refused (his calls never pass
 the front). Changes made on the People page and in the app (a name, a
@@ -308,7 +307,7 @@ grandpa: its own checkout (`~/huxley-front`, from the `front` ref of
 its own key file (`~/.config/huxley-front/openai.env`, since 2026-12-09 the
 same Default-project key as grandpa's). A tester's Huxley runs behind
 everyone for memory, CPU and disk, in `huxley-people.slice` (4 GB at most,
-together); a household person's (their `person.yaml`, T1.66) gets a
+together); `protected: true` in their `person.yaml` (T1.66) renders a
 drop-in that never gives up restarting and puts them first. Nobody waits
 for anybody's `/health` at boot any more: the priorities do that job.
 

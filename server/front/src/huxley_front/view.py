@@ -126,18 +126,26 @@ def describe(
     except PersonFileError as exc:
         problems.append(f"person file doesn't read: {exc}")
         return out
+    if settings.legacy:
+        problems.append(
+            f"person file has {', '.join(settings.legacy)} from before step 5:"
+            f" huxley-users edit {person.id} (docs/multi-user.md)"
+        )
     out["settings"] = {
         # Their Huxley runs on its own server: this file is the draft it
         # moves with, not what runs (that's its own .env).
         "draft": person.status == ELSEWHERE,
-        "class": settings.klass,
-        "ring": settings.ring_name,
+        "ring": settings.ring,
+        "protected": settings.protected,
+        "introduce": settings.introduce,
+        "record": settings.record,
+        "keep_logs": settings.keep_logs,
+        "connect_secret": settings.connect_secret,
+        "persona_at_boot": settings.persona_at_boot,
         "personas": list(settings.personas) if settings.personas is not None else None,
         "persona": settings.persona,
-        "persona_at_boot": settings.persona_at_boot,
-        "keep_log_days": settings.keep_days,
-        "connect_secret": settings.wants_secret,
         "lan": settings.lan,
+        "page": settings.page,
         "env": dict(settings.env),
         "overlay": sorted(settings.overlay),
     }
@@ -270,19 +278,21 @@ def render_text(view: dict[str, Any]) -> str:
         row("now", f"busy: {view['busy']}" if view["busy"] else "idle")
     settings = view.get("settings")
     if settings:
-        bits = [settings["class"], f"ring {settings['ring']}"]
+        bits = [f"ring {settings['ring']}"]
+        if settings["protected"]:
+            bits.append("protected")
+        bits.append("introduced" if settings["introduce"] else "persona as written")
+        bits.append("recorded" if settings["record"] else "not recorded")
         if settings["personas"]:
             bits.append("personas " + ", ".join(settings["personas"]))
-        if settings["persona"]:
+        if settings["persona"] or settings["persona_at_boot"]:
             bits.append(
-                f"starts {settings['persona']}"
+                f"starts {settings['persona'] or 'the default persona'}"
                 + (" at boot" if settings["persona_at_boot"] else "")
             )
         bits.append(
-            f"logs kept {settings['keep_log_days']} days"
-            if settings["keep_log_days"]
-            else "logs: runtime's default"
-            if settings["keep_log_days"] is None
+            f"logs kept {settings['keep_logs']} days"
+            if settings["keep_logs"]
             else "logs kept for ever"
         )
         bits.append("connect secret" if settings["connect_secret"] else "no connect secret")
@@ -292,6 +302,8 @@ def render_text(view: dict[str, Any]) -> str:
             bits.append("env " + ", ".join(f"{k}={v}" for k, v in sorted(settings["env"].items())))
         if settings["overlay"]:
             bits.append("overlay on " + ", ".join(settings["overlay"]))
+        if settings["page"]:
+            bits.append(f"page {settings['page']}")
         row("settings", ("draft, not what runs: " if settings["draft"] else "") + " · ".join(bits))
     solo = view.get("soloist")
     if solo:

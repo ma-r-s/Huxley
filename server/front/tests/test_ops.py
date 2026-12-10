@@ -91,9 +91,9 @@ def test_where_for_a_tester(cfg: FrontConfig, db: Database) -> None:
     assert _eval(here.shell(), "PYTHON") == str(cfg.repo_root / ".venv" / "bin" / "python")
 
 
-def test_where_for_a_household_person_on_the_stable_ring(cfg: FrontConfig, db: Database) -> None:
+def test_where_for_someone_on_the_stable_ring(cfg: FrontConfig, db: Database) -> None:
     person = add(db)
-    _file(cfg, person, "class: household\npersonas: [abuelos]\npersona: abuelos\n")
+    _file(cfg, person, "ring: stable\npersonas: [abuelos]\npersona: abuelos\n")
     here = ops.where(cfg, person, load_settings(settings_path(cfg, person.id)))
     assert here.checkout == cfg.stable_root
     assert here.persona == "abuelos"
@@ -216,7 +216,7 @@ def test_their_ports_reach_the_spotify_skill(
     _file(
         cfg,
         person,
-        "class: household\npersonas: [abuelos]\npersona: abuelos\nspotify: {ws: 9091, pcm: 4713}\n",
+        "ring: stable\npersonas: [abuelos]\npersona: abuelos\nspotify: {ws: 9091, pcm: 4713}\n",
     )
     settings = load_settings(settings_path(cfg, person.id))
     root = render_into(cfg, person, settings, tmp_path / "out")
