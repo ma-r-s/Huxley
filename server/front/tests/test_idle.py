@@ -108,6 +108,19 @@ def test_busy_while_a_stream_plays(cfg: FrontConfig, db: Database) -> None:
     assert busy_reason(cfg, person, PersonSettings(), now=NOW) is None
 
 
+def test_a_stream_started_long_ago_in_a_big_log_still_plays(
+    cfg: FrontConfig, db: Database
+) -> None:
+    """Grandpa's deploy reads the whole run log; his largest was 6 MB."""
+    person = add(db)
+    filler = json.dumps(
+        {"event": "server.rx.audio", "timestamp": NOW.isoformat(), "pad": "x" * 200}
+    )
+    _log(cfg, person, _line("server.tx.stream_started", 7200), *([filler] * 40_000))
+    assert log_path(cfg, person.id).stat().st_size > 8 * 1024 * 1024
+    assert busy_reason(cfg, person, PersonSettings(), now=NOW) == "a stream is playing"
+
+
 def test_busy_while_something_waits_to_be_heard(
     cfg: FrontConfig, db: Database, health: list[_Health]
 ) -> None:

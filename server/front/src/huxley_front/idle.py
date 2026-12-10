@@ -32,33 +32,35 @@ if TYPE_CHECKING:
 ACTIVITY = ("coord.ptt_start", "server.tx.model_speaking", "server.tx.stream_started")
 STREAM_END = "server.tx.stream_ended"
 RECENT_SECONDS = 180
-TAIL_BYTES = 4 * 1024 * 1024
+# The log is one file per run, read line by line from this far before its
+# end: grandpa's deploy reads it whole, and his largest run log so far is
+# 6 MB (2026-10-12); a stream that started earlier than the window would
+# be missed.
+TAIL_BYTES = 64 * 1024 * 1024
 SECRET_HEADER = "X-Huxley-Connect-Secret"
 
 
 def _events(path: Path, names: tuple[str, ...]) -> list[tuple[str, datetime]]:
-    """(event, moment) for `names` in the last few MB of the log, in order."""
+    """(event, moment) for `names` in this run's log, in order."""
+    out: list[tuple[str, datetime]] = []
+    wanted = [name.encode() for name in names]
     try:
         with path.open("rb") as fh:
             fh.seek(0, 2)
-            size = fh.tell()
-            fh.seek(max(0, size - TAIL_BYTES))
-            data = fh.read()
+            fh.seek(max(0, fh.tell() - TAIL_BYTES))
+            for raw in fh:
+                if not any(name in raw for name in wanted):
+                    continue
+                try:
+                    entry = json.loads(raw)
+                    event = entry["event"]
+                    moment = datetime.fromisoformat(entry["timestamp"])
+                except (ValueError, KeyError, TypeError):
+                    continue  # a line cut by the window, or not JSON
+                if event in names:
+                    out.append((event, moment if moment.tzinfo else moment.replace(tzinfo=UTC)))
     except FileNotFoundError:
         return []
-    out: list[tuple[str, datetime]] = []
-    for raw in data.splitlines():
-        line = raw.decode("utf-8", "replace")
-        if not any(name in line for name in names):
-            continue
-        try:
-            entry = json.loads(line)
-            event = entry["event"]
-            moment = datetime.fromisoformat(entry["timestamp"])
-        except (ValueError, KeyError, TypeError):
-            continue  # the cut first line of the tail, or not JSON
-        if event in names:
-            out.append((event, moment if moment.tzinfo else moment.replace(tzinfo=UTC)))
     return out
 
 
