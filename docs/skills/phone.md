@@ -15,7 +15,10 @@ also keeps the hotspot on) sends the event `phone.status` to the server's
 (`HUXLEY_EVENT_TOKEN`), over mobile data, so it arrives even while the hotspot
 is off. It reports on every check (every 15 min at most apart), at once on
 plugging or unplugging the charger, on a change of percentage (at most once a
-minute), and after each attempt to switch the hotspot on.
+minute), and after each attempt to switch the hotspot on. When the phone is
+the voice device (T1.67), each press also sends `phone.status` over its voice
+socket (`client_event`, `reason` = `press`, with `pct`, `plugged` and
+`battery`), so "¿cuánta batería?" is known even right after a server restart.
 
 | Field | Meaning |
 | --- | --- |
@@ -63,9 +66,12 @@ that can't keep up (weak charger, loose cable), and counts as not charging.
   "ya está cargando" (dropped after 5 min). Never otherwise.
 - **The tool** `get_phone_battery`: `{known, percent, charging}`, plus
   `plugged_in_but_not_charging` when draining on a charger and
-  `minutes_since_report` when the last report is older than 20 min. The
+  `minutes_since_report` when the last report is older than 20 min. With
+  no report yet, `known: false` and a note: say it can't tell right now,
+  never send the user to the screen (the model did, on the phone). The
   walkie's own battery is the system skill's `get_battery`; the persona
-  prompt tells the model which is which.
+  prompt tells the model which is which, and a persona whose device is the
+  phone hides that tool (`system: {battery: false}`).
 - **Calls by name** (`calls: true` only; T1.67): the tool
   `call_phone_contact(name)` sends `server_event phone.call {id, name}` to
   the connected client. The phone's app, when it is that client (its

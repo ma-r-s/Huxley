@@ -113,7 +113,9 @@ async def test_subscribes_to_the_phone_event() -> None:
 
 async def test_tool_before_any_report() -> None:
     h = await _h()
-    assert (await h.tool())["known"] is False
+    unknown = await h.tool()
+    assert unknown["known"] is False
+    assert "can't see" in unknown["note"]  # never "look at the screen"
 
 
 async def test_tool_reports_the_last_level_and_charger() -> None:

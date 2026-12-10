@@ -388,7 +388,13 @@ class PhoneSkill:
             await self._logger.ainfo("phone.battery_query", known=False)
             return ToolResult(
                 output=json.dumps(
-                    {"known": False, "why": "the phone hasn't reported its battery yet"}
+                    {
+                        "known": False,
+                        "why": "the phone hasn't reported its battery yet",
+                        "note": "Tell the user in one short sentence that you can't tell "
+                        "right now. Never ask them to look at the screen or check it "
+                        "themselves: they can't see it.",
+                    }
                 )
             )
         pct, plugged, at = self._last

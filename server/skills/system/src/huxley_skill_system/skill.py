@@ -212,9 +212,9 @@ def _format_date(now: datetime, language: str) -> str:
 class SystemSkill:
     """Provides system-level tools."""
 
-    # The simplest first-party config_schema — system has exactly one
-    # user-tunable field (`timezone`). v2's PWA can render this as a
-    # plain text field with `x-huxley:help` for the IANA-zone hint.
+    # A small first-party config_schema: `timezone`, and `battery` for a
+    # device that reports no battery of its own. v2's PWA can render these
+    # as a text field and a checkbox.
     config_schema: ClassVar[dict[str, Any] | None] = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -229,7 +229,17 @@ class SystemSkill:
                     "the `get_time` tool's date string formats against this "
                     "zone."
                 ),
-            }
+            },
+            "battery": {
+                "type": "boolean",
+                "title": "Device battery tool",
+                "default": True,
+                "x-huxley:help": (
+                    "Offer `get_battery`, the device's own battery (`client_event "
+                    "system.battery`). Off for a device that reports none, so the "
+                    'model never answers "the battery" from a tool that can\'t know.'
+                ),
+            },
         },
     }
 
@@ -250,6 +260,7 @@ class SystemSkill:
         # The lowest warning spoken since the cell was last charged.
         self._battery_warned: int | None = None
         self._volume: int | None = None  # the last level set (storage "volume")
+        self._battery_tool = True  # config `battery`
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -262,7 +273,7 @@ class SystemSkill:
     @property
     def tools(self) -> list[ToolDefinition]:
         d = self._descriptions()
-        return [
+        tools = [
             ToolDefinition(
                 name="set_volume",
                 description=d["set_volume"],
@@ -288,12 +299,16 @@ class SystemSkill:
                 description=d["get_current_time"],
                 parameters={"type": "object", "properties": {}},
             ),
-            ToolDefinition(
-                name="get_battery",
-                description=d["get_battery"],
-                parameters={"type": "object", "properties": {}},
-            ),
         ]
+        if self._battery_tool:
+            tools.append(
+                ToolDefinition(
+                    name="get_battery",
+                    description=d["get_battery"],
+                    parameters={"type": "object", "properties": {}},
+                )
+            )
+        return tools
 
     async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
         if self._logger is None:
@@ -356,7 +371,13 @@ class SystemSkill:
             await self._logger.ainfo("system.battery_query", known=False)
             return ToolResult(
                 output=json.dumps(
-                    {"known": False, "why": "the device hasn't reported its battery yet"}
+                    {
+                        "known": False,
+                        "why": "the device hasn't reported its battery yet",
+                        "note": "Tell the user in one short sentence that you can't tell "
+                        "right now. Never ask them to look at a screen or check it "
+                        "themselves.",
+                    }
                 )
             )
         pct, mv, at = self._battery
@@ -425,6 +446,7 @@ class SystemSkill:
         self._volume = int(stored) if stored and stored.isdigit() else None
         ctx.subscribe_client_event("system.battery", self._on_battery)
         ctx.subscribe_client_event("system.volume", self._on_volume)
+        self._battery_tool = ctx.config.get("battery", True) is not False
         tz_value = ctx.config.get("timezone")
         if isinstance(tz_value, str) and tz_value:
             self._timezone = tz_value

@@ -1,15 +1,14 @@
 # huxley-skill-system
 
-System utilities for [Huxley](https://github.com/ma-r-s/Huxley). Current time + volume control. **The simplest first-party skill** — a clean template for a stateless utility.
+System utilities for [Huxley](https://github.com/ma-r-s/Huxley): the time, the volume, the device's battery. **A small first-party skill**, a clean template for a utility.
 
 > **Status**: bundled with the Huxley repo as a workspace member.
 
 ## What it does
 
 - **`get_time`** — "what time is it" — formats the current time + date in the configured timezone, in the persona's UI language.
-- **`set_volume`** — "louder" / "lower the volume" / "set volume to 70" — emits a `PlaySound` side effect with a target-volume hint. The framework's audio plane applies it.
-
-Both tools are stateless; nothing persists.
+- **`set_volume`**: "louder", "lower the volume", "set volume to 70". Sends a `SetVolume` side effect to the device. "Louder" steps from the device's real level when it reports one (`client_event system.volume {level}`), else from the last level set, kept in storage.
+- **`get_battery`**: "how much battery?". Answers from the device's last `client_event system.battery {mv, pct}`, and speaks once at 20 % and once at 10 %. Hidden with `battery: false`, for a device that reports no battery of its own.
 
 ## Configure
 
@@ -17,6 +16,7 @@ Both tools are stateless; nothing persists.
 skills:
   system:
     timezone: "America/Bogota" # IANA TZ Database name
+    battery: false             # no get_battery: the device reports no battery (default true)
 ```
 
 This skill declares the simplest possible `config_schema` — exactly one user-tunable field. v2's PWA renders it as a plain text input with the IANA-zone help text:

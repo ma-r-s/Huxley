@@ -153,10 +153,26 @@ class TestBattery:
         out = json.loads((await s.handle("set_volume", {"change": "up"})).output)
         assert out["was"] == 60
 
+    async def test_battery_false_hides_the_tool(self) -> None:
+        # A device with no battery of its own (the phone trial): the model
+        # must not answer "la batería" from a tool that can't know.
+        import dataclasses
+
+        s = SystemSkill()
+        ctx = dataclasses.replace(
+            make_test_context(config={"battery": False}, language="es"),
+            subscribe_client_event=lambda *_: None,
+        )
+        await s.setup(ctx)
+        assert "get_battery" not in [t.name for t in s.tools]
+        s2, _, _ = await self._skill()
+        assert "get_battery" in [t.name for t in s2.tools]
+
     async def test_no_reading_yet(self) -> None:
         s, _, _ = await self._skill()
         data = json.loads((await s.handle("get_battery", {})).output)
         assert data["known"] is False
+        assert "Never ask them to look" in data["note"]
 
     async def test_reports_the_last_reading(self) -> None:
         s, _, _ = await self._skill()
