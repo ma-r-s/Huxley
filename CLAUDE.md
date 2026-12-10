@@ -169,6 +169,7 @@ python clients/firmware/tools/bench.py --reset            # bench check list on 
 - Config defaults assume the server runs from `server/runtime/` (loads `.env` from that directory).
 - **Any code change that invalidates a doc must update the doc in the same commit.** No stale docs.
 - **Every new event handler / decision point gets a structured log line.** See [`docs/observability.md`](./docs/observability.md) for the convention. If a future bug isn't diagnosable from the log, the fix is also adding the log line that would have caught it.
+- **`docs/triage.md` is shared by every session: never `git add` it whole.** Stage only your hunks (`git add -p`, or a blob built from HEAD plus your edit with `git hash-object -w` and `git update-index --cacheinfo`), and never in the same command as the status check. Twice on 2026-12-09 a whole-file add committed another session's hunks under the wrong message.
 
 ## Methodology
 
