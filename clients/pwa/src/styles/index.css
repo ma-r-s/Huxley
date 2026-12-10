@@ -879,6 +879,27 @@ body {
   font-size: 15px;
   text-underline-offset: 3px;
 }
+.hux-front-name {
+  margin-top: 8px;
+}
+.hux-front-name-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+}
+.hux-front-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--hux-fg-faint);
+  color: var(--hux-fg);
+  border: 1px solid var(--hux-fg-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-family: var(--hux-sans);
+  /* 16px: iOS zooms the page into smaller inputs. */
+  font-size: 16px;
+}
 .hux-front-textarea {
   width: 100%;
   min-height: 140px;

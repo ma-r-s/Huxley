@@ -2,7 +2,7 @@
 
 `~/huxley-people/<id>/` is the person's working directory:
 
-    personas/<name>/persona.yaml   rendered from the repo's, with their timezone
+    personas/<name>/persona.yaml   rendered from the repo's, with their timezone and name
     personas/<name>/data/          theirs: history, timers, reminders
     personas/_shared               -> the repo's shared sounds
     logs/huxley.log                their Huxley's log (the spend reader reads it)
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import secrets
 import shutil
 import subprocess
 import unicodedata
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from huxley_front.config import FrontConfig
-    from huxley_front.db import Person
+    from huxley_front.db import Database, Person
 
 logger = structlog.get_logger()
 
@@ -77,6 +78,59 @@ def slug(name: str) -> str:
     return text[:32].strip("-") or "person"
 
 
+def new_person_id(db: Database, name_hint: str | None) -> str:
+    """A fresh id from the owner's name hint (`owen`, then `owen-2`), or
+    `guest-<4 hex>` with none. Never from what the person types later:
+    the id names their unit and directory and doesn't change on rename."""
+    base = slug(name_hint) if name_hint else f"guest-{secrets.token_hex(2)}"
+    candidate, n = base, 2
+    while db.person(candidate) is not None:
+        candidate, n = f"{base}-{n}", n + 1
+    return candidate
+
+
+def invite(
+    cfg: FrontConfig,
+    db: Database,
+    *,
+    name: str | None = None,
+    email: str | None = None,
+    daily_usd: float | None = None,
+    total_usd: float | None = None,
+    expires_on: str | None = None,
+    timezone: str | None = None,
+) -> tuple[Person, str]:
+    """A person who hasn't joined yet, and their link. Nothing starts
+    until they tap Start and say what Huxley should call them (`name` is
+    only the prefilled hint). Shared by `huxley-users add` and the People page."""
+    person = db.add_person(
+        person_id=new_person_id(db, name),
+        name=name or "",
+        email=email,
+        daily_usd=daily_usd if daily_usd is not None else cfg.daily_usd,
+        total_usd=total_usd if total_usd is not None else cfg.total_usd,
+        expires_on=expires_on,
+        timezone=timezone,
+        port_base=cfg.port_base,
+        status="invited",
+    )
+    token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+    return person, token
+
+
+def invite_message(cfg: FrontConfig, person: Person, token: str) -> str:
+    link = f"{cfg.public_origin}/join/{token}"
+    hello = f"Hi {person.name.split()[0]}!" if person.name.strip() else "Hi!"
+    return (
+        f"{hello} Here's your personal link to try Huxley, a voice assistant "
+        "you talk to like a walkie-talkie:\n\n"
+        f"{link}\n\n"
+        "Open it on your phone (Safari or Chrome). Hold the button, talk, let go. "
+        'It runs in the browser; "Add to Home Screen" makes it full screen. '
+        f"The link is just for you and works for {cfg.invite_days} days."
+    )
+
+
 def person_dir(cfg: FrontConfig, person_id: str) -> Path:
     return cfg.people_root / person_id
 
@@ -86,17 +140,17 @@ def log_path(cfg: FrontConfig, person_id: str) -> Path:
 
 
 def render_persona(
-    raw: dict[str, Any], *, timezone: str | None, cfg: FrontConfig
+    raw: dict[str, Any], *, timezone: str | None, cfg: FrontConfig, name: str | None = None
 ) -> dict[str, Any]:
-    """The repo's persona.yaml with this person's timezone and place."""
+    """The repo's persona.yaml with this person's timezone, place and name."""
     data = dict(raw)
     data.pop("recording", None)  # never record testers
     skills: dict[str, Any] = {k: dict(v or {}) for k, v in (data.get("skills") or {}).items()}
     if timezone:
         data["timezone"] = timezone
-        for name in ("system", "reminders", "search"):
-            if name in skills:
-                skills[name]["timezone"] = timezone
+        for skill in ("system", "reminders", "search"):
+            if skill in skills:
+                skills[skill]["timezone"] = timezone
         place = PLACES.get(timezone)
         if place is not None and "news" in skills:
             skills["news"].update(
@@ -109,6 +163,21 @@ def render_persona(
     if cfg.library is not None and "audiobooks" in skills:
         skills["audiobooks"]["library"] = str(cfg.library)
     data["skills"] = skills
+    if name:
+        # Their own name, as they typed it (db.clean_name: one line). An
+        # i18n block's system_prompt replaces the top-level one, so each
+        # gets the line.
+        line = f"\n\nThe person you're talking with is called {name}."
+        if isinstance(data.get("system_prompt"), str):
+            data["system_prompt"] = data["system_prompt"].rstrip() + line
+        i18n = data.get("i18n")
+        if isinstance(i18n, dict):
+            blocks: dict[str, Any] = {}
+            for lang, block in i18n.items():
+                if isinstance(block, dict) and isinstance(block.get("system_prompt"), str):
+                    block = {**block, "system_prompt": block["system_prompt"].rstrip() + line}
+                blocks[lang] = block
+            data["i18n"] = blocks
     return data
 
 
@@ -155,7 +224,7 @@ def render_person(cfg: FrontConfig, person: Person) -> Path:
     for name in sorted(offered):
         src = cfg.personas_dir / name / "persona.yaml"
         raw = yaml.safe_load(src.read_text(encoding="utf-8"))
-        rendered = render_persona(raw, timezone=person.timezone, cfg=cfg)
+        rendered = render_persona(raw, timezone=person.timezone, cfg=cfg, name=person.name)
         out = personas / name
         (out / "data").mkdir(parents=True, exist_ok=True)
         _write(
@@ -233,6 +302,16 @@ class Units:
 
     async def arestart(self, person_id: str) -> int:
         return await self.arun("restart", self.unit(person_id))
+
+    async def aenable_start(self, person_id: str) -> int:
+        """Enabled (comes back after a reboot) and a start queued: for a
+        person who just joined. Never waits for the start itself."""
+        await self.arun("enable", self.unit(person_id))
+        return await self.astart(person_id)
+
+    async def astop_disable(self, person_id: str) -> int:
+        """Stopped and disabled, without waiting for the stop (up to 20 s)."""
+        return await self.arun("disable", "--now", "--no-block", self.unit(person_id))
 
     async def astart(self, person_id: str) -> int:
         """Queue a start and return: the unit's start can wait minutes

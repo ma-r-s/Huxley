@@ -1,7 +1,9 @@
 """`huxley-users`: who can use Huxley through the front, and how much.
 
-    huxley-users add "Alex Kim" [--email E] [--daily 1] [--total 5] [--until 2027-01-31] [--timezone TZ]
-    huxley-users link alex-kim          a fresh personal link (the old ones keep working)
+    huxley-users add ["Alex"] [--email E] [--daily 1] [--total 5] [--until 2027-01-31] [--timezone TZ]
+                                        an invite: they tap it and type their own name (yours is
+                                        the hint); their Huxley starts when they do
+    huxley-users link alex              a fresh personal link (the old ones keep working)
     huxley-users list                   who, last seen, replies and spend
     huxley-users set alex-kim --daily 2 [--total 10] [--until DATE | --no-end] [--name N] [--timezone TZ]
     huxley-users revoke alex-kim        signed out everywhere now, links dead, their Huxley stopped
@@ -11,7 +13,8 @@
     huxley-users feedback               the latest "Report a problem" notes
     huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
 
-A person is named by id, name or email.
+A person is named by id, name or email (two with one name: use the id).
+The People page (docs/multi-user.md) does add, set and revoke from the owner's phone.
 """
 
 from __future__ import annotations
@@ -25,8 +28,8 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
-from huxley_front.db import Database, Person, local_day, now_utc
-from huxley_front.people import Units, person_dir, render_person, slug
+from huxley_front.db import Database, Person, clean_name, local_day, now_utc
+from huxley_front.people import Units, invite, invite_message, person_dir, render_person
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -58,24 +61,15 @@ def _date(value: str | None) -> str | None:
 
 
 def _person(db: Database, key: str) -> Person:
-    person = db.find_person(key)
-    if person is None:
+    found = db.find_people(key)
+    if not found:
         msg = f"nobody called {key!r} (huxley-users list)"
         raise CliError(msg)
-    return person
-
-
-def invite_message(cfg: FrontConfig, person: Person, token: str) -> str:
-    link = f"{cfg.public_origin}/join/{token}"
-    first = person.name.split()[0]
-    return (
-        f"Hi {first}! Here's your personal link to try Huxley, a voice assistant "
-        "you talk to like a walkie-talkie:\n\n"
-        f"{link}\n\n"
-        "Open it on your phone (Safari or Chrome). Hold the button, talk, let go. "
-        'It runs in the browser; "Add to Home Screen" makes it full screen. '
-        f"The link is just for you and works for {cfg.invite_days} days."
-    )
+    if len(found) > 1:
+        ids = ", ".join(p.id for p in found)
+        msg = f"{len(found)} people are called {key!r}: use the id ({ids})"
+        raise CliError(msg)
+    return found[0]
 
 
 def _print_link(cfg: FrontConfig, db: Database, person: Person) -> None:
@@ -86,33 +80,34 @@ def _print_link(cfg: FrontConfig, db: Database, person: Person) -> None:
 
 
 def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
-    person_id = slug(args.name)
-    if db.person(person_id) is not None:
-        msg = f"{person_id!r} exists already (huxley-users link {person_id})"
-        raise CliError(msg)
-    person = db.add_person(
-        person_id=person_id,
-        name=args.name,
+    hint = None
+    if args.name is not None:
+        hint = clean_name(args.name)
+        if hint is None:
+            msg = f"not a usable name: {args.name!r} (one line, up to 40 characters)"
+            raise CliError(msg)
+    person, token = invite(
+        cfg,
+        db,
+        name=hint,
         email=args.email,
-        daily_usd=args.daily if args.daily is not None else cfg.daily_usd,
-        total_usd=args.total if args.total is not None else cfg.total_usd,
+        daily_usd=args.daily,
+        total_usd=args.total,
         expires_on=_date(args.until),
         timezone=_tz(args.timezone),
-        port=db.free_port(cfg.port_base),
     )
-    root = render_person(cfg, person)
-    if not args.no_start:
-        units.enable_now(person.id)
     print(
-        f"added {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
-        f"${person.total_usd:g} in all, dir {root}"
+        f"invited {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
+        f"${person.total_usd:g} in all; their Huxley starts when they join"
     )
-    _print_link(cfg, db, person)
+    print("--- message to send ---")
+    print(invite_message(cfg, person, token))
+    print("-----------------------")
 
 
 def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
-    if person.status != "active":
+    if person.status not in ("active", "invited"):
         msg = f"{person.id} is {person.status} (huxley-users restore {person.id})"
         raise CliError(msg)
     _print_link(cfg, db, person)
@@ -125,7 +120,7 @@ def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         return
     rows = db.spend_rows()
     print(
-        f"{'id':<16} {'status':<8} {'last seen':<17} {'replies':>7} {'errors':>6} "
+        f"{'id':<16} {'name':<16} {'status':<8} {'last seen':<17} {'replies':>7} {'errors':>6} "
         f"{'today $':>8} {'total $':>8} {'limits':<14} until"
     )
     for p in people:
@@ -138,7 +133,7 @@ def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         seen = (p.last_seen_at or "never")[:16].replace("T", " ")
         limits = f"{p.daily_usd:g}/d {p.total_usd:g}"
         print(
-            f"{p.id:<16} {p.status:<8} {seen:<17} {replies:>7} {errors:>6} "
+            f"{p.id:<16} {(p.name or '-')[:16]:<16} {p.status:<8} {seen:<17} {replies:>7} {errors:>6} "
             f"{today_usd:>8.3f} {total:>8.3f} {limits:<14} {p.expires_on or '-'}"
         )
     print(f"\nall testers this month: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g}")
@@ -156,7 +151,11 @@ def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
     if args.no_end:
         fields["expires_on"] = None
     if args.name is not None:
-        fields["name"] = args.name
+        name = clean_name(args.name)
+        if name is None:
+            msg = f"not a usable name: {args.name!r} (one line, up to 40 characters)"
+            raise CliError(msg)
+        fields["name"] = name
     if args.email is not None:
         fields["email"] = args.email
     tz_changed = args.timezone is not None and args.timezone != person.timezone
@@ -165,12 +164,18 @@ def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
     if not fields:
         msg = "nothing to set"
         raise CliError(msg)
+    name_changed = "name" in fields and fields["name"] != person.name
     person = db.update_person(person.id, **fields)
-    if tz_changed:
+    if (tz_changed or name_changed) and person.status == "active":
         render_person(cfg, person)
-        if person.status == "active":
-            units.restart(person.id)
+    if tz_changed and person.status == "active":
+        units.restart(person.id)
     print(f"{person.id}: " + ", ".join(f"{k}={v}" for k, v in fields.items()))
+    if name_changed and not tz_changed and person.status == "active":
+        # A restart would cut an open call; the People page waits for it to end.
+        print(
+            f"their Huxley uses the name after a restart: huxley-users render {person.id} --restart"
+        )
 
 
 def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -246,13 +251,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     add = sub.add_parser("add", help="invite someone")
-    add.add_argument("name")
+    add.add_argument("name", nargs="?", help="a hint: they type their own name when they join")
     add.add_argument("--email")
     add.add_argument("--daily", type=float)
     add.add_argument("--total", type=float)
     add.add_argument("--until", help="last day, YYYY-MM-DD")
     add.add_argument("--timezone", help="IANA name; otherwise their phone's, at first visit")
-    add.add_argument("--no-start", action="store_true", help="don't start their Huxley")
     add.set_defaults(func=cmd_add)
 
     for name, func, text in (

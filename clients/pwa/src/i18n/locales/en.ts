@@ -297,7 +297,11 @@ const en = {
         site: "huxley.ma-r-s.com",
         code: "github.com/ma-r-s/Huxley",
         privacy: "Privacy",
-        signedInAs: "Signed in as {{name}}",
+        nameLabel: "What Huxley calls you",
+        nameSave: "Save",
+        nameSaving: "Saving…",
+        nameSaved: "Saved. Huxley restarts to learn it, about 15 seconds.",
+        nameFailed: "Couldn't save that. Try again in a moment.",
         close: "Close",
       },
       feedback: {

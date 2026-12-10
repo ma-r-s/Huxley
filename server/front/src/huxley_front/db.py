@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -99,6 +100,32 @@ def token_id(token: str) -> str:
 
 def new_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+NAME_MAX = 40
+
+
+def clean_name(text: object) -> str | None:
+    """A name someone typed, safe to keep: one line, no control or format
+    characters, spaces collapsed, 1-40 characters. None: not usable."""
+    if not isinstance(text, str):
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in text):
+        return None
+    name = " ".join(text.split())
+    if not name or len(name) > NAME_MAX:
+        return None
+    return name
+
+
+def valid_timezone(text: object) -> str | None:
+    if not isinstance(text, str) or not 0 < len(text) <= 64:
+        return None
+    try:
+        ZoneInfo(text)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    return text
 
 
 def zone(name: str | None) -> ZoneInfo:
@@ -196,23 +223,30 @@ class Database:
         row = self._conn.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
         return self._person(row)
 
-    def find_person(self, key: str) -> Person | None:
-        """By id, then by name or email, case-insensitively."""
+    def find_people(self, key: str) -> list[Person]:
+        """By id, then everyone with that name or email, case-insensitively.
+        More than one: the caller must ask for the id (names are typed by
+        the people themselves now, so two Owens can happen)."""
         found = self.person(key)
         if found is not None:
-            return found
-        row = self._conn.execute(
-            "SELECT * FROM people WHERE lower(name) = lower(?) OR lower(email) = lower(?)",
+            return [found]
+        rows = self._conn.execute(
+            "SELECT * FROM people WHERE lower(name) = lower(?) OR lower(email) = lower(?)"
+            " ORDER BY created_at",
             (key, key),
-        ).fetchone()
-        return self._person(row)
+        ).fetchall()
+        return [Person(**dict(r)) for r in rows]
 
     def people(self) -> list[Person]:
         rows = self._conn.execute("SELECT * FROM people ORDER BY created_at").fetchall()
         return [Person(**dict(r)) for r in rows]
 
     def free_port(self, base: int) -> int:
-        used = {r[0] for r in self._conn.execute("SELECT port FROM people")}
+        return self._free_port(self._conn, base)
+
+    @staticmethod
+    def _free_port(conn: sqlite3.Connection, base: int) -> int:
+        used = {r[0] for r in conn.execute("SELECT port FROM people")}
         port = base
         while port in used:
             port += 1
@@ -228,22 +262,28 @@ class Database:
         total_usd: float,
         expires_on: str | None,
         timezone: str | None,
-        port: int,
+        port: int | None = None,
+        port_base: int = 8801,
+        status: str = "active",
     ) -> Person:
+        """`port=None`: the first free one from `port_base`, chosen inside
+        the transaction (two adds at once can't pick the same port).
+        `status="invited"`: not joined yet; their Huxley starts when they do."""
         with self.tx() as c:
             c.execute(
                 "INSERT INTO people (id, name, email, status, daily_usd, total_usd, expires_on,"
                 " timezone, port, connect_secret, created_at)"
-                " VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     person_id,
                     name,
                     email,
+                    status,
                     daily_usd,
                     total_usd,
                     expires_on,
                     timezone,
-                    port,
+                    port if port is not None else self._free_port(c, port_base),
                     secrets.token_urlsafe(32),
                     iso(now_utc()),
                 ),
@@ -315,7 +355,7 @@ class Database:
         person = self.person(row["person_id"])
         if person is None:
             return None, "unknown"
-        if person.status != "active":
+        if person.status not in ("active", "invited"):
             return person, "revoked"
         if person.ended(now_utc().date()):
             return person, "ended"
@@ -325,17 +365,42 @@ class Database:
             return person, "used_up"
         return person, "ok"
 
-    def redeem_invite(self, token: str, *, session_days: int) -> tuple[Person | None, str, str]:
-        """Spend one use of the link and open a sign-in: (person, reason, session token)."""
+    def redeem_invite(
+        self,
+        token: str,
+        *,
+        session_days: int,
+        name: str | None = None,
+        timezone: str | None = None,
+    ) -> tuple[Person | None, str, str]:
+        """Spend one use of the link and open a sign-in: (person, reason, session token).
+
+        A person who hasn't joined yet (`invited`) joins here: `name` is
+        required ("name_needed" without it) and `timezone` optional, both
+        written in the same transaction that spends the use, so two taps
+        on Start can't make two of anything. A timezone the owner set
+        (`add --timezone`) wins over the phone's.
+        """
         person, reason = self.check_invite(token)
         if person is None or reason != "ok":
             return person, reason, ""
+        if person.status == "invited" and not name:
+            return person, "name_needed", ""
         session = new_token()
         now = now_utc()
         with self.tx() as c:
-            c.execute(
-                "UPDATE invites SET uses = uses + 1 WHERE token_hash = ?", (token_hash(token),)
-            )
+            spent = c.execute(
+                "UPDATE invites SET uses = uses + 1 WHERE token_hash = ? AND uses < max_uses",
+                (token_hash(token),),
+            ).rowcount
+            if spent == 0:
+                return person, "used_up", ""
+            if person.status == "invited":
+                c.execute(
+                    "UPDATE people SET name = ?, timezone = COALESCE(timezone, ?),"
+                    " status = 'active' WHERE id = ? AND status = 'invited'",
+                    (name, timezone, person.id),
+                )
             c.execute(
                 "INSERT INTO sessions (token_hash, person_id, created_at, last_seen_at, expires_at)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -347,7 +412,9 @@ class Database:
                     iso(now + timedelta(days=session_days)),
                 ),
             )
-        return person, "ok", session
+        joined = self.person(person.id)
+        assert joined is not None
+        return joined, "ok", session
 
     def invite_uses(self, token: str) -> int:
         row = self._conn.execute(

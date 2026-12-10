@@ -225,6 +225,34 @@ export async function postTimezone(
 }
 
 /**
+ * What Huxley calls them. Their Huxley restarts to learn it (the socket
+ * drops and comes back). The name the front kept, or null. Never throws.
+ */
+export async function postName(
+  name: string,
+  fetchFn: FetchFn = fetch,
+): Promise<string | null> {
+  try {
+    const res = await withTimeout(
+      fetchFn,
+      "/api/me/name",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+      POST_TIMEOUT_MS,
+    );
+    if (!res.ok) return null;
+    const body: unknown = await res.json();
+    return isObj(body) && typeof body.name === "string" ? body.name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Which world the app is in; see the header. Never throws. A page the
  * front didn't serve is the workbench without a request.
  */

@@ -214,8 +214,10 @@ the app, pushes the commit, syncs, installs the units, restarts the front
 and every person's Huxley).
 
 ```bash
-huxley-users add "Alex Kim"                    # prints the invite message
+huxley-users add "Alex"                        # an invite (they type their own name); prints the message
 huxley-users list                              # who, last seen, replies, spend
+# The same from Mario's phone: the People page, http://100.75.152.70:8791/ over Tailscale
+# (admin_* in ~/.config/huxley-front/front.toml; docs/multi-user.md)
 systemctl --user status huxley-front 'huxley-person@*'
 systemctl --user status huxley-people.slice        # their memory, together
 journalctl --user -u huxley-front -o cat       # JSON; events in docs/observability.md

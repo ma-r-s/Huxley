@@ -3,9 +3,11 @@
 Routes (docs/multi-user.md "The front"):
 
     GET  /join/{token}       a page that signs in with a POST (link previews only GET)
-    POST /join/{token}       spends one use of the link, sets the sign-in cookie, -> /
+    POST /join/{token}       spends one use of the link (a new person joins with their
+                             name and timezone), sets the sign-in cookie, -> /
     GET  /api/me             who's signed in, their allowance and personas; 401 if nobody
     POST /api/me/timezone    the phone's timezone, once; their Huxley restarts with it
+    POST /api/me/name        what Huxley calls them; their Huxley restarts with it
     POST /api/feedback       "Report a problem"
     GET  /ws                 the call (proxy.py)
     GET  /privacy            what happens to what people say
@@ -21,13 +23,13 @@ import asyncio
 import contextlib
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 from aiohttp import web
 
 from huxley_front import pages
-from huxley_front.db import Database, now_utc, token_id
+from huxley_front.admin import serve_admin
+from huxley_front.db import Database, clean_name, now_utc, token_id, valid_timezone
 from huxley_front.people import Units, render_person
 from huxley_front.proxy import handle_ws
 from huxley_front.spend import read_all
@@ -95,17 +97,35 @@ def _signed_in(front: FrontState, request: web.Request) -> tuple[Person | None, 
 # -- invite links ---------------------------------------------------------
 
 
+def _switching_from(front: FrontState, request: web.Request, person: Person) -> str | None:
+    """The name this phone is signed in as, if it's someone else: the page
+    says that Start switches it (the owner trying an invite on his phone)."""
+    current, reason = _signed_in(front, request)
+    if current is not None and reason == "ok" and current.id != person.id:
+        return current.name
+    return None
+
+
+def _already_in(front: FrontState, request: web.Request, person: Person) -> bool:
+    current, reason = _signed_in(front, request)
+    return current is not None and reason == "ok" and current.id == person.id
+
+
+def _refused(front: FrontState, reason: str) -> web.Response:
+    return _no_store(
+        web.Response(
+            status=410,
+            text=pages.join_refused_page(reason, front.cfg.owner_name),
+            content_type="text/html",
+        )
+    )
+
+
 async def join_get(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     token = request.match_info["token"]
     person, reason = front.db.check_invite(token)
-    current, current_reason = _signed_in(front, request)
-    if (
-        current is not None
-        and current_reason == "ok"
-        and person is not None
-        and current.id == person.id
-    ):
+    if person is not None and reason == "ok" and _already_in(front, request, person):
         logger.info("front.join.already_in", person=person.id, token=token_id(token))
         raise web.HTTPSeeOther("/")
     logger.info(
@@ -113,18 +133,17 @@ async def join_get(request: web.Request) -> web.StreamResponse:
         token=token_id(token),
         reason=reason,
         person=person.id if person is not None else None,
+        joining=person is not None and person.status == "invited",
     )
     if person is None or reason != "ok":
-        return _no_store(
-            web.Response(
-                status=410,
-                text=pages.join_refused_page(reason, front.cfg.owner_name),
-                content_type="text/html",
-            )
-        )
-    return _no_store(
-        web.Response(text=pages.join_page(person.name, token), content_type="text/html")
+        return _refused(front, reason)
+    page = pages.join_page(
+        token,
+        name=person.name,
+        joining=person.status == "invited",
+        signed_in_as=_switching_from(front, request, person),
     )
+    return _no_store(web.Response(text=page, content_type="text/html"))
 
 
 async def join_post(request: web.Request) -> web.StreamResponse:
@@ -138,7 +157,31 @@ async def join_post(request: web.Request) -> web.StreamResponse:
             origin=origin_seen(request),
         )
         return web.Response(status=403, text="forbidden\n")
-    person, reason, session = front.db.redeem_invite(token, session_days=front.cfg.session_days)
+    form = await request.post()
+    before, _ = front.db.check_invite(token)
+    if before is not None and _already_in(front, request, before):
+        # A second tap on Start, or a reload: no second use of the link.
+        logger.info("front.join.already_in", person=before.id, token=token_id(token))
+        raise web.HTTPSeeOther("/")
+    joining = before is not None and before.status == "invited"
+    name = clean_name(form.get("name")) if joining else None
+    timezone = valid_timezone(form.get("tz")) if joining else None
+    if joining and name is None:
+        assert before is not None
+        logger.info(
+            "front.join.refused", token=token_id(token), reason="bad_name", person=before.id
+        )
+        page = pages.join_page(
+            token,
+            name=str(form.get("name") or "")[:40],
+            joining=True,
+            signed_in_as=_switching_from(front, request, before),
+            error="Please type a name (up to 40 letters).",
+        )
+        return _no_store(web.Response(status=400, text=page, content_type="text/html"))
+    person, reason, session = front.db.redeem_invite(
+        token, session_days=front.cfg.session_days, name=name, timezone=timezone
+    )
     if person is None or reason != "ok":
         logger.info(
             "front.join.refused",
@@ -146,12 +189,17 @@ async def join_post(request: web.Request) -> web.StreamResponse:
             reason=reason,
             person=person.id if person is not None else None,
         )
-        return _no_store(
-            web.Response(
-                status=410,
-                text=pages.join_refused_page(reason, front.cfg.owner_name),
-                content_type="text/html",
-            )
+        return _refused(front, reason)
+    if joining:
+        render_person(front.cfg, person)
+        # Enabled and a start queued, in the background: the app opens
+        # now and its first call waits on this ("Waking up your Huxley").
+        front.restarts[person.id] = asyncio.create_task(front.units.aenable_start(person.id))
+        logger.info(
+            "front.join.joined",
+            person=person.id,
+            renamed=before is not None and before.name != person.name,
+            timezone=person.timezone,
         )
     logger.info(
         "front.join.redeemed",
@@ -227,17 +275,11 @@ async def api_timezone(request: web.Request) -> web.StreamResponse:
         return got
     front, person = got
     body = await _json_body(request)
-    name = body.get("timezone") if body else None
-    valid = isinstance(name, str) and 0 < len(name) <= 64
-    if valid:
-        try:
-            ZoneInfo(str(name))
-        except (ZoneInfoNotFoundError, ValueError):
-            valid = False
-    if not valid:
-        logger.info("front.timezone.refused", person=person.id, value=str(name)[:64])
+    sent = body.get("timezone") if body else None
+    name = valid_timezone(sent)
+    if name is None:
+        logger.info("front.timezone.refused", person=person.id, value=str(sent)[:64])
         return _no_store(web.json_response({"error": "bad_timezone"}, status=400))
-    assert isinstance(name, str)
     if person.timezone is not None:
         # Once, from the phone: each change would be a fresh "today" for
         # the daily allowance and a restart. Later ones: huxley-users set.
@@ -253,6 +295,28 @@ async def api_timezone(request: web.Request) -> web.StreamResponse:
     front.restarts[person.id] = asyncio.create_task(front.units.arestart(person.id))
     logger.info("front.timezone.set", person=person.id, timezone=name)
     return _no_store(web.json_response({"timezone": name, "restarting": True}))
+
+
+async def api_name(request: web.Request) -> web.StreamResponse:
+    """What Huxley calls them, from the app. Huxley knows it from its
+    persona, so a change restarts their Huxley (the app says so); the
+    same name again changes nothing."""
+    got = await _api_person(request)
+    if isinstance(got, web.Response):
+        return got
+    front, person = got
+    body = await _json_body(request)
+    name = clean_name(body.get("name") if body else None)
+    if name is None:
+        logger.info("front.name.refused", person=person.id, by="self")
+        return _no_store(web.json_response({"error": "bad_name"}, status=400))
+    if name == person.name:
+        return _no_store(web.json_response({"name": name, "restarting": False}))
+    person = front.db.update_person(person.id, name=name)
+    render_person(front.cfg, person)
+    front.restarts[person.id] = asyncio.create_task(front.units.arestart(person.id))
+    logger.info("front.name.set", person=person.id, by="self", length=len(name))
+    return _no_store(web.json_response({"name": name, "restarting": True}))
 
 
 async def api_feedback(request: web.Request) -> web.StreamResponse:
@@ -352,10 +416,15 @@ def build_app(
     app[STATE] = front
 
     async def lifecycle(app: web.Application) -> AsyncIterator[None]:
-        task = asyncio.create_task(_spend_loop(front)) if read_spend else None
+        tasks = []
+        if read_spend:
+            tasks.append(asyncio.create_task(_spend_loop(front)))
+        if cfg.admin_bind:
+            tasks.append(asyncio.create_task(serve_admin(front)))
         yield
-        if task is not None:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         await front.close()
@@ -366,6 +435,7 @@ def build_app(
     app.router.add_post("/join/{token}", join_post)
     app.router.add_get("/api/me", api_me)
     app.router.add_post("/api/me/timezone", api_timezone)
+    app.router.add_post("/api/me/name", api_name)
     app.router.add_post("/api/feedback", api_feedback)
     app.router.add_get("/api/health", api_health)
     app.router.add_get("/privacy", privacy)

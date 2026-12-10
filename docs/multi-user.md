@@ -1,10 +1,10 @@
 # Letting other people use Huxley (T1.60)
 
-**Status**: `live` (2026-12-05, v3) at https://try.ma-r-s.com on the Pi; Mario is its first tester. [What's left](#whats-left) lists the rest before the first invite. v1 was a TestFlight plan; Mario's calls the same day reshaped it: no TestFlight, a web app; the home server behind Cloudflare; testers' OpenAI spend in a project of grandpa's org; a real multi-user shape with painless sign-up, control over who gets in, and a quota per person. v2 (Cloudflare Access sign-in, Huxleys started on demand) was replaced after a critic pass and research on iPhone web apps; [Decisions](#decisions) says why.
+**Status**: `live` (2026-12-05, v3) at https://try.ma-r-s.com on the Pi; Mario is its first tester. v4 (2026-12-09): people sign themselves up from an invite with the name Huxley should call them, can change it in the app, and Mario manages everyone from a People page on his phone ([What Mario does](#what-mario-does)). [What's left](#whats-left) lists the rest before the first invite. v1 was a TestFlight plan; Mario's calls the same day reshaped it: no TestFlight, a web app; the home server behind Cloudflare; testers' OpenAI spend in a project of grandpa's org; a real multi-user shape with painless sign-up, control over who gets in, and a quota per person. v2 (Cloudflare Access sign-in, Huxleys started on demand) was replaced after a critic pass and research on iPhone web apps; [Decisions](#decisions) says why.
 
 ## The goal
 
-Mario runs one command with someone's name and gets a message to send them. They tap the link on their phone and are talking to Huxley a few seconds later: no app store, no password, no code to type. Each person has their own Huxley: their own history, timers, reminders, timezone and allowance. Mario can see who used it, what it cost and what broke, change anyone's allowance, and cut anyone off. Grandpa's walkie never notices.
+Mario makes an invite on his phone and sends the message. They tap the link, type what Huxley should call them, and are talking to Huxley a few seconds later: no app store, no password, no code to type. Each person has their own Huxley: their own history, timers, reminders, timezone and allowance. Mario can see who used it, what it cost and what broke, change anyone's allowance, and cut anyone off. Grandpa's walkie never notices.
 
 ## The rule that doesn't change
 
@@ -25,10 +25,12 @@ So **many people means many agents**: each person gets their own Huxley process 
    - serves the app (clients/pwa/dist), same origin as the socket
    - /ws: forwards only what a person needs to talk; allowances; revocation
    - reads each person's spend from their Huxley's log
+   - the People page: its own listener on the Pi's Tailscale address (:8791),
+     answering only Mario's own devices
         |  ws://127.0.0.1:<their port>  + X-Huxley-Connect-Secret
         v
  huxley-person@<id>  one always-on Huxley per person   (systemd user unit)
-   ~/huxley-people/<id>/: personas (rendered with their timezone), data, logs
+   ~/huxley-people/<id>/: personas (rendered with their timezone and name), data, logs
    memory-capped, behind grandpa's server for CPU and disk, after it at boot
         |  TLS
         v
@@ -40,30 +42,42 @@ Grandpa's server keeps its port (8765), its token, its tunnel (`walkie.ma-r-s.co
 ## What the tester does
 
 1. Gets Mario's message: one line on what Huxley is, and their personal link.
-2. Taps it, then **Start** on the page it opens: that signs them in and opens the app. The tap is on purpose: a link preview (iMessage's) or a mail scanner that opens links, even one that runs scripts, never uses the link up, because signing in is a POST only a person's tap sends.
-3. One welcome screen ("hold the circle, speak, let go"), the mic prompt on the first press, a few "Try this" cards for the persona they're on, an About screen with the story, "Report a problem".
+2. Taps it. The page asks **What should Huxley call you?** (prefilled if Mario typed a name), then **Start**: that signs them in, starts their own Huxley (the app says "Waking up your Huxley" for about 12 s the first time) and opens the app. The phone's timezone goes with the form, so their Huxley starts once, in their time. The tap is on purpose: a link preview (iMessage's) or a mail scanner that opens links, even one that runs scripts, never uses the link up, because signing in is a POST only a person's tap sends (the page's script only fills in the timezone and greys the button after a tap). If the phone is already signed in as someone else (Mario trying an invite on his own phone), the page says Start switches it.
+3. One welcome screen ("hold the circle, speak, let go"), the mic prompt on the first press, a few "Try this" cards for the persona they're on, an About screen with the story and **their name, which they can change** (their Huxley restarts to learn it, about 15 s), "Report a problem".
 4. Optional: "Add to Home Screen" for a full-screen icon. A browser tab works the same. On iOS 17.2 and later the sign-in carries over to the home-screen copy (cookies are copied at install); measured on the iOS 26.3 simulator against try.ma-r-s.com (2026-12-05): the copy opened signed in, without spending another use of the link. Opening it drops the Safari tab's call (one device at a time per person, the newest wins).
 
 The link works on up to 3 devices for 14 days. The sign-in lasts 180 days from the last use.
 
 ## What Mario does
 
-On the Pi (`huxley-users` is on the PATH after a deploy):
+**On his phone: the People page**, `http://100.75.152.70:8791/` over Tailscale, added to the home screen (its icon: two people on indigo, beside the caregiver page's green walkie). One screen:
+
+- everyone, with last seen, today's spend and the total against their allowances, and replies; "invited, not joined yet" for links not used;
+- **Make an invite**: a name (optional, only a hint: they type their own), the allowances (defaults filled in). It shows the message once, with Text message and WhatsApp buttons (or press and hold to copy);
+- per person: **Rename** (their Huxley restarts to learn it; mid-call it waits for the call to end), **Day $ / All $** (0 up to the monthly cap), **Revoke** (asks first);
+- this month's spend for everyone against the cap; the latest "Report a problem" notes; a link to grandpa's caregiver page.
+
+Grandpa isn't a person here: his walkie talks to his own server, and the caregiver page is where he's watched.
+
+**On the Pi** (`huxley-users` is on the PATH after a deploy), the same and the rest:
 
 ```
-huxley-users add "Alex Kim"                       # prints the message to send, link included
-huxley-users add "Sam" --daily 0.5 --total 2 --until 2027-01-31 --timezone America/Chicago
-huxley-users link alex-kim                        # a fresh link (lost phone, expired link)
-huxley-users list                                 # who, last seen, replies, errors, $ today, $ total
-huxley-users set alex-kim --daily 2 --total 10    # change an allowance
-huxley-users revoke alex-kim                      # signed out everywhere now, their Huxley stopped
-huxley-users restore alex-kim                     # undo, then `link`
-huxley-users wipe alex-kim --yes                  # their directory and record deleted
+huxley-users add "Alex"                           # an invite (the name is a hint); prints the message
+huxley-users add --daily 0.5 --total 2 --until 2027-01-31 --timezone America/Chicago
+huxley-users link alex                            # a fresh link (lost phone, expired link)
+huxley-users list                                 # who, name, last seen, replies, errors, $ today, $ total
+huxley-users set alex --daily 2 --total 10        # change an allowance
+huxley-users set alex --name "Alex K"             # rename (re-rendered; applied at their next restart)
+huxley-users revoke alex                          # signed out everywhere now, their Huxley stopped
+huxley-users restore alex                         # undo, then `link`
+huxley-users wipe alex --yes                      # their directory and record deleted
 huxley-users spend                                # this month, per person
 huxley-users feedback                             # the latest "Report a problem" notes, with persona and time
 ```
 
-`add` creates the person, renders their directory, starts their Huxley and prints the message. A person's timezone comes from their phone at the first visit, once, unless `--timezone` sets it; after that only `huxley-users set --timezone` changes it (each change would be a fresh "today" for the daily allowance, and a restart).
+An invite creates the person as `invited`: a port and allowances, no process. Their Huxley is rendered and started when they join. The id comes from Mario's hint (`alex`, then `alex-2`) or is `guest-<4 hex>`, and never changes on rename: it names their unit and directory. Two people may share a name, so `huxley-users` refuses an ambiguous one and asks for the id. A person's timezone comes from their phone when they join, unless `--timezone` set it first (Mario's wins); after that only `huxley-users set --timezone` changes it (each change would be a fresh "today" for the daily allowance, and a restart).
+
+Huxley knows their name: the front adds "The person you're talking with is called <name>." to each persona's prompt (and each language's override of it) when it renders their files.
 
 ## Is it secure
 
@@ -74,6 +88,8 @@ huxley-users feedback                             # the latest "Report a problem
 - **A person can only talk.** The front forwards `audio`, `ptt_start`, `ptt_stop`, `wake_word`, `reset`, `ping`, the session-history messages, and `client_event`s under 4 KB whose name is the app's own telemetry (`device`, `mic_*`, `playback_*`, `front.*`, a few more); and only `?persona=` (one of the offered three) and `?lang=`. Installing skills, editing persona files, secrets, restarts, skill events (`system.battery` makes the model speak), the walkie's `device.hello`: dropped and logged.
 - **One phone can't flood anything.** Per call: telemetry at 2 a second (30 at once), `reset` (a new model session) one per 5 s, speech up to twice real time, anything else 20 a second; past that, dropped and counted (`rate:<type>` in `front.ws.closed`). A message over 128 KB closes the socket (`1009`); what waits for a starting Huxley is capped at 2 MB.
 - **Search can't read the Pi.** The search skill resolves every page's host before fetching it and refuses any non-public address (a name like `127.0.0.1.nip.io` included): the caregiver page and every Huxley listen on this machine.
+- **Managing people takes Mario's own device.** The People page listens only on the Pi's Tailscale address, as its own aiohttp app (none of its routes exist on the public listener, and none of the public ones on it). Being on the tailnet isn't enough: devices shared from other accounts are on it, and every process and host-network container on the Pi can reach the address. So it answers only `admin_peers` (the tailnet addresses of Mario's Mac and iPhones; never the Pi's own), only for its own `Host` (DNS rebinding), and takes a form only with its own `Origin` (a site Mario visits can't post to it). No script, a CSP that says so, every name escaped. The monthly cap for everyone is not on it: only `front.toml` changes that, so a lost phone can't raise the ceiling on the shared credit.
+- **A name is text someone typed going into a prompt.** It's kept to one line of 40 characters with no control or format characters (`db.clean_name`), on every path: the join page, the app, the People page, the CLI.
 - **Revoking is immediate.** `revoke` deletes the person's sign-ins and links; an open call ends within 5 s (close `4401`), and their Huxley is stopped.
 
 ## Money (Mario's call: a project in grandpa's org)
@@ -117,6 +133,7 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 | The front's settings              | `~/.config/huxley-front/front.toml` (example: `server/front/front.example.toml`)                                                                                                                 |
 | Testers' OpenAI key               | `~/.config/huxley-front/openai.env` (`HUXLEY_OPENAI_API_KEY=`, mode 600), read only by the person units                                                                                          |
 | The tunnel                        | `~/huxley-front/scripts/pi/try-tunnel.sh`, token in `~/.config/huxley-try-tunnel/env`                                                                                                            |
+| The People page                   | `admin_bind` (the Pi's Tailscale address), `admin_port` (8791), `admin_peers` (Mario's devices' tailnet addresses), `caregiver_url` in `front.toml`; off unless `admin_bind` is set. Bound in the background, retried every 30 s (`front.admin.bind_failed`): before tailscaled is up after a power cut, the public side runs without it |
 | People's directories              | `~/huxley-people/<id>/` (personas, data, `logs/huxley.log`, `huxley.env`)                                                                                                                        |
 | The database                      | `~/.local/share/huxley-front/front.db` (people, link and sign-in digests, spend, notes)                                                                                                          |
 | The front's log                   | `journalctl --user -u huxley-front -o cat` (JSON lines; events in [observability](./observability.md#the-front-door-huxley-front))                                                               |
@@ -129,6 +146,9 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 - **The front's own caps, not the runtime's kill switch.** The runtime's per-day kill switch is per process and per persona and ends a session mid-reply; the front's caps are per person and across all, and refuse at the next press.
 - **A second tunnel and a second checkout.** Testers' deploys and restarts never touch grandpa's checkout, units or tunnel.
 - **A connect secret in the runtime.** Loopback isn't private on a shared box; the secret is one optional setting, off unless set.
+- **Sign-up behind an invite, not a public request form (v4).** A "request access" form with Mario approving would save him sending a link, but the person waits, and it's the only unauthenticated write surface (bots, pending rows, rate limits, notifications) for people he texts anyway. An invite is a person who hasn't joined yet (no schema change, no race between two taps: the join is one transaction), and the person names themselves.
+- **The People page on the tailnet, not an admin role in the public app (v4).** A role in the public app puts the power to invite and raise allowances on the internet behind the same cookie, and every route needs a role check. A separate listener that only Mario's devices reach keeps the public side unchanged. Plain forms and no script: a few people don't need more.
+- **Huxley knows their name, so a rename restarts their Huxley (v4).** The name lives in the rendered persona; the runtime needs no change. Their own rename restarts at once (the app says so); Mario's waits for their open call to end, so it never cuts a reply or a book; the same name again restarts nothing (systemd's start limit is 10 in 5 minutes).
 
 ## What's left
 
@@ -137,10 +157,11 @@ Android Chrome and desktop browsers have none of these. The native app (a $99 Ap
 - [x] **First real calls over the internet** (2026-12-05, from the Mac through Cloudflare's San Jose edge, synthesized speech, nothing played): "What time is it right now?" answered with the tester's Pacific time; "Set a timer for 10 seconds." set it and the timer spoke up on its own 10 s later, through the proxy; the allowance updated live; the front's count (9 replies, $0.016) matched the Huxley's log. Release to first sound: about 1.05 s on the Pi (model and the Pi's trip to OpenAI included) plus the network. The Pi through Cloudflare's Miami edge: 91 ms round trip on an open socket; from San Jose the best sample was 143 ms. Found and fixed: Chief asked "Do you want me to do that?" before a 10-second timer (its safety rule named reminders; now only messages and what can't be undone).
 - [ ] **P2 (Mario, 2 minutes on a real iPhone, on cellular with Wi-Fi off)**: it doubles as the rehearsal (2026-12-09: a separate one with a friend dropped; the tester is technical and has "Report a problem"). What the simulator can't tell: speaker or earpiece, the mic prompt (in Safari, then in the home-screen copy), locking and unlocking mid-use. Done on the simulator already: the invite page, sign-in, the welcome screen, Add to Home Screen (name, icon, opens as a web app) and the sign-in carrying over. To get your link onto the phone: from the phone, ask Claude for it in the chat and tap it; from the Mac, show it as a QR code to scan:
   `ssh mario@100.75.152.70 '~/.local/bin/huxley-users link mario' | grep -o 'https://try.ma-r-s.com/join/[A-Za-z0-9_-]*' | qrencode -t ansiutf8`
-- [ ] **The Librarian's books**: LibriVox's _The Adventures of Sherlock Holmes_ read by Ruth Golding (public domain, one narrator, 13.5 h, one M4B of 386 MB: archive.org item `adventures_sherlock_holmes_rg_librivox`, file `TheAdventuresOfSherlockHolmes_librivox.m4b`) as `~/huxley-library/Arthur Conan Doyle/The Adventures of Sherlock Holmes.m4b` on the Pi (the catalog takes the title from the file name and the author from the folder), then `library = "~/huxley-library"` in `front.toml` and the people's Huxleys restarted. Waiting on Mario's OK to download. Until then the Librarian's shelf is empty, though the picker says it can read a book.
-- [ ] **The SF invite**: `huxley-users add "<their name>"` (default allowances: $1 a day, $5 in all; the phone sets the timezone), and Mario sends the message it prints.
+- [x] **The Librarian's book** (2026-12-09): LibriVox's _The Adventures of Sherlock Holmes_ read by Ruth Golding (public domain, one narrator, 13.3 h in 12 chapters, one M4B of 386 MB from archive.org item `adventures_sherlock_holmes_rg_librivox`; size and MD5 matched archive.org's) at `~/huxley-library/Arthur Conan Doyle/The Adventures of Sherlock Holmes.m4b` (the catalog takes the title from the file name, the author from the folder), `library = "~/huxley-library"` in `front.toml`. Its cards, run over the public site with synthesized speech: "Read me The Adventures of Sherlock Holmes" streamed it, "Skip ahead two minutes" did, "How much of the book is left?" said 13 h 16 min at 3:33. Found: the Librarian had no timers, so its first card ("Set a timer for one minute", then the book) could never work: timers added. The last card was "What else do you have?" (one book): now "How much of the book is left?".
+- [x] **Rehearsal** (2026-12-09, from the Mac over the public site, a throwaway person in America/Los_Angeles, synthesized speech): Chief gave San Francisco's weather in Fahrenheit, Buddy an octopus fact, the Librarian looked up who wrote _Pride and Prejudice_.
+- [ ] **The SF invite** (Owen): from the People page once it's deployed, and Mario sends the message.
 
-Later: deleting a person's data 30 days after their last use (today: `wipe`, by hand); web push for reminders when the app is closed; Mario's phone and grandpa's walkie as people of their own behind the front.
+Later: deleting a person's data 30 days after their last use (today: `wipe`, by hand); web push for reminders when the app is closed; a fresh sign-in link from the People page (today: `huxley-users link`); grandpa's walkie behind the front (not planned: his server is production and the caregiver page covers him).
 
 ## Not in this plan
 

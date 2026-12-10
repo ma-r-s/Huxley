@@ -1,8 +1,12 @@
-// Front mode sheets: persona picker, About, Report a problem.
+// Front mode sheets: persona picker, About (with their name), Report a problem.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { postFeedback, type FrontPersona } from "../../lib/front.js";
+import {
+  postFeedback,
+  postName,
+  type FrontPersona,
+} from "../../lib/front.js";
 
 function Sheet({
   eyebrow,
@@ -120,13 +124,89 @@ export function PersonaSheet({
 const SITE_URL = "https://huxley.ma-r-s.com";
 const CODE_URL = "https://github.com/ma-r-s/Huxley";
 
+type NameState = "idle" | "saving" | "saved" | "failed";
+
+// What Huxley calls them: theirs to change. Saving restarts their
+// Huxley (it learns the name from its persona), so the sheet says so.
+function NameField({
+  name,
+  onRenamed,
+}: {
+  name: string;
+  onRenamed: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(name);
+  const [state, setState] = useState<NameState>("idle");
+  const trimmed = value.trim();
+  const changed = trimmed !== "" && trimmed !== name;
+  const save = async () => {
+    if (!changed || state === "saving") return;
+    setState("saving");
+    const kept = await postName(trimmed);
+    if (kept === null) {
+      setState("failed");
+      return;
+    }
+    setValue(kept);
+    onRenamed(kept);
+    setState("saved");
+  };
+  return (
+    <div className="hux-front-name">
+      <label className="hux-front-text dim" htmlFor="hux-front-name">
+        {t("front.about.nameLabel")}
+      </label>
+      <div className="hux-front-name-row">
+        <input
+          id="hux-front-name"
+          className="hux-front-input"
+          value={value}
+          maxLength={40}
+          autoComplete="given-name"
+          autoCapitalize="words"
+          enterKeyHint="done"
+          onChange={(e) => {
+            setValue(e.target.value);
+            if (state !== "saving") setState("idle");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save();
+          }}
+        />
+        <button
+          className="hux-front-btn"
+          disabled={!changed || state === "saving"}
+          onClick={() => void save()}
+        >
+          {state === "saving"
+            ? t("front.about.nameSaving")
+            : t("front.about.nameSave")}
+        </button>
+      </div>
+      {state === "saved" && (
+        <p className="hux-front-text dim" role="status">
+          {t("front.about.nameSaved")}
+        </p>
+      )}
+      {state === "failed" && (
+        <p className="hux-front-text" role="status">
+          {t("front.about.nameFailed")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AboutSheet({
   name,
+  onRenamed,
   privacyUrl,
   onClose,
   sheetClassName,
 }: {
   name: string;
+  onRenamed: (name: string) => void;
   privacyUrl: string;
   onClose: () => void;
   sheetClassName: string;
@@ -161,11 +241,7 @@ export function AboutSheet({
         {link(CODE_URL, t("front.about.code"))}
         {link(privacyUrl, t("front.about.privacy"))}
       </div>
-      {name && (
-        <p className="hux-front-text dim">
-          {t("front.about.signedInAs", { name })}
-        </p>
-      )}
+      <NameField name={name} onRenamed={onRenamed} />
     </Sheet>
   );
 }

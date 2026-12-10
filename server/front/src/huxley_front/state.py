@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -9,8 +10,6 @@ import aiohttp
 from aiohttp import web
 
 if TYPE_CHECKING:
-    import asyncio
-
     from huxley_front.config import FrontConfig
     from huxley_front.db import Database
     from huxley_front.people import Units
@@ -24,9 +23,38 @@ class FrontState:
     db: Database
     units: Units
     _http: aiohttp.ClientSession | None = field(default=None, repr=False)
-    # A person's Huxley restarting for a new timezone: a call waits for
-    # it rather than reaching the old process on its way out.
+    # A person's Huxley restarting (a new timezone or name, or starting
+    # for the first time after they joined): a call waits for it rather
+    # than reaching the old process on its way out.
     restarts: dict[str, asyncio.Task[int]] = field(default_factory=dict)
+    # Open calls per person, and the people whose Huxley should restart
+    # once their last call ends (the owner renamed them mid-call).
+    open_calls: dict[str, int] = field(default_factory=dict)
+    restart_after_call: set[str] = field(default_factory=set)
+
+    def restart_soon(self, person_id: str) -> bool:
+        """Restart their Huxley now, or after their open call ends. True: now."""
+        if self.open_calls.get(person_id, 0) > 0:
+            self.restart_after_call.add(person_id)
+            return False
+        self.restarts[person_id] = asyncio.create_task(self.units.arestart(person_id))
+        return True
+
+    def call_started(self, person_id: str) -> None:
+        self.open_calls[person_id] = self.open_calls.get(person_id, 0) + 1
+
+    def call_ended(self, person_id: str) -> bool:
+        """True when this was their last call and a restart was waiting on it."""
+        left = self.open_calls.get(person_id, 1) - 1
+        if left > 0:
+            self.open_calls[person_id] = left
+            return False
+        self.open_calls.pop(person_id, None)
+        if person_id in self.restart_after_call:
+            self.restart_after_call.discard(person_id)
+            self.restarts[person_id] = asyncio.create_task(self.units.arestart(person_id))
+            return True
+        return False
 
     def http(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:

@@ -8,6 +8,7 @@ import {
   ensureTimezone,
   initialPersona,
   parseMe,
+  postName,
   postTimezone,
   runDetection,
   type FrontMe,
@@ -148,6 +149,26 @@ describe("ensureTimezone", () => {
       "/api/me/timezone": json({ error: "bad" }, 400),
     });
     expect(await postTimezone("Europe/Madrid", refused.fn)).toBe(false);
+  });
+});
+
+describe("postName", () => {
+  test("posts the name and returns the one the front kept", async () => {
+    const { fn, calls } = fakeFetch({
+      "/api/me/name": json({ name: "Owen", restarting: true }),
+    });
+    expect(await postName("Owen", fn)).toBe("Owen");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ name: "Owen" });
+  });
+
+  test("a refused or failed post is null and never throws", async () => {
+    const refused = fakeFetch({ "/api/me/name": json({ error: "bad_name" }, 400) });
+    expect(await postName("", refused.fn)).toBeNull();
+    const offline = fakeFetch({});
+    expect(await postName("Owen", offline.fn)).toBeNull();
+    const odd = fakeFetch({ "/api/me/name": json({ ok: true }) });
+    expect(await postName("Owen", odd.fn)).toBeNull();
   });
 });
 

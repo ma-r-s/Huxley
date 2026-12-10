@@ -92,6 +92,16 @@ class FrontConfig:
     spend_seconds: float = 5.0
     # How long a call waits for a person's Huxley to come up.
     wake_timeout_seconds: float = 90.0
+    # The owner's People page (admin.py): its own listener on the box's
+    # Tailscale address, off unless set. Only `admin_peers` (the owner's
+    # own devices' tailnet addresses) get an answer; `admin_hosts` adds
+    # Host names besides `<admin_bind>:<admin_port>` (a MagicDNS name).
+    admin_bind: str | None = None
+    admin_port: int = 8791
+    admin_peers: tuple[str, ...] = ()
+    admin_hosts: tuple[str, ...] = ()
+    # A link on the People page to the caregiver page (huxley-watch).
+    caregiver_url: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -137,6 +147,8 @@ def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
             known[key] = _path(value) if value else None
         elif key == "extra_origins":
             known[key] = tuple(str(v).rstrip("/") for v in value)
+        elif key in ("admin_peers", "admin_hosts"):
+            known[key] = tuple(str(v) for v in value)
         elif key == "public_origin":
             known[key] = str(value).rstrip("/")
         elif key == "personas":

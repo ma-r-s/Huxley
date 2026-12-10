@@ -365,6 +365,8 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
   const [welcomed, setWelcomed] = useState(
     () => !isFront || frontStore.welcomed(),
   );
+  // What Huxley calls them; the About sheet changes it.
+  const [frontName, setFrontName] = useState(() => front?.person.name ?? "");
   const [triesHidden, setTriesHidden] = useState<string[]>(() =>
     isFront ? frontStore.triesHidden() : [],
   );
@@ -1339,7 +1341,8 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
         )}
         {front && activeSheet === "front-about" && (
           <AboutSheet
-            name={front.person.name}
+            name={frontName}
+            onRenamed={setFrontName}
             privacyUrl={front.privacy_url}
             onClose={() => setActiveSheet(null)}
             sheetClassName={sheetClass}

@@ -46,7 +46,9 @@ async def test_a_link_preview_spends_nothing(client: TestClient, db: Database) -
     text = await page.text()
     assert "<form method=post" in text and "Alex Kim" in text
     # A tap, not a script: mail scanners that run scripts can't spend it.
-    assert "<script" not in text
+    # The page's script only fills in the timezone and greys the button.
+    for submits in ("submit()", "requestSubmit", "fetch(", "XMLHttpRequest", "location"):
+        assert submits not in text
     assert db.invite_uses(token) == 0
 
 
@@ -96,6 +98,8 @@ async def test_bad_links(client: TestClient, db: Database) -> None:  # type: ign
     person = add(db)
     token = db.create_invite(person.id, days=14, max_uses=1)
     assert (await client.post(f"/join/{token}", headers=GOOD, allow_redirects=False)).status == 303
+    # Another phone (no sign-in cookie): the one use is gone.
+    client.session.cookie_jar.clear()
     again = await client.post(f"/join/{token}", headers=GOOD, allow_redirects=False)
     assert again.status == 410
     assert "already been used" in await again.text()

@@ -231,6 +231,7 @@ class Call:
         loop = asyncio.get_running_loop()
         opened = loop.time()
         self._log().info("front.ws.open", lang=self.lang)
+        self.front.call_started(self.person.id)
         reader = asyncio.create_task(self.read_client())
         tasks: list[asyncio.Task[None]] = []
         waker: asyncio.Task[None] | None = None
@@ -294,6 +295,8 @@ class Call:
                 audio_s=round(self.audio_seconds, 1),
                 dropped=self.dropped or None,
             )
+            if self.front.call_ended(self.person.id):
+                self._log().info("front.name.restart_after_call")
 
     async def read_client(self) -> None:
         """Reads the app from the start, waking included, so its pongs

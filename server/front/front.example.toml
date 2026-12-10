@@ -23,3 +23,13 @@ invite_uses = 3           # how many devices one link can sign in
 session_days = 180        # how long a sign-in lasts (pushed out by use)
 
 owner_name = "Mario"
+
+# The owner's People page (admin.py): its own listener, off unless set.
+# Bind it to the box's Tailscale address; only the owner's own devices'
+# tailnet addresses get an answer (never the box's own: containers on the
+# host network share it). docs/multi-user.md "What Mario does".
+# admin_bind = "100.x.y.z"
+# admin_port = 8791
+# admin_peers = ["100.a.b.c", "100.d.e.f"]
+# admin_hosts = []            # extra Host names, e.g. a MagicDNS name with :8791
+# caregiver_url = "http://100.x.y.z:8780/app/"

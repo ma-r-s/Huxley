@@ -618,9 +618,10 @@ The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to
 | Event | When | Key fields |
 | --- | --- | --- |
 | `front.start` | The front started. | `bind`, `origin`, `people` |
-| `front.join.page` | Someone opened a link (a preview opens it too; nothing is spent). | `token`, `reason` (`ok`, `unknown`, `expired`, `used_up`, `revoked`, `ended`), `person` |
+| `front.join.page` | Someone opened a link (a preview opens it too; nothing is spent). | `token`, `reason` (`ok`, `unknown`, `expired`, `used_up`, `revoked`, `ended`), `person`, `joining` (they haven't joined: the page asks their name) |
 | `front.join.redeemed` | A link signed someone in. | `person`, `token`, `uses`, `ua` |
-| `front.join.refused` | A sign-in POST refused. | `token`, `reason` (as above, or `origin`), `origin` |
+| `front.join.refused` | A sign-in POST refused. | `token`, `reason` (as above, or `origin`, `bad_name`), `origin` |
+| `front.join.joined` | Someone joined from an invite: name and timezone kept, their personas rendered, their Huxley's start queued. | `person`, `renamed` (not the owner's hint), `timezone` |
 | `front.join.already_in` | A link opened by someone already signed in as that person: sent to the app, nothing spent. | `person`, `token` |
 | `front.auth.refused` | `/api/me`, a POST or the socket without a valid sign-in or from another site. | `path`, `reason` (`unknown`, `expired`, `revoked`, `ended`, `origin`), `origin` |
 | `front.ws.open` / `front.ws.closed` | A call through the front. `closed` is the call's summary. | `persona`, `lang`; `by` (`client`, `upstream`, `front`), `code` sent to the app, `upstream_code`, `seconds`, `waited_ms` (for their Huxley), `frames_in`, `frames_out`, `audio_s` (speech forwarded), `dropped` (type: count) |
@@ -634,6 +635,11 @@ The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to
 | `front.spend.read` | New replies or errors read from a person's log. | `replies`, `usd`, `errors`, `rotated` |
 | `front.spend.read_failed` / `front.spend.loop_failed` | Reading a log failed (the next pass retries). | `error` |
 | `front.timezone.set` / `front.timezone.kept` / `front.timezone.refused` | The phone's timezone, first visit only: their personas re-rendered and their Huxley restarting in the background (a call meanwhile waits, "waking"); a later, different one ignored (`huxley-users set` changes it); not a timezone. | `timezone`; `timezone`, `sent`; `value` |
+| `front.name.set` / `front.name.refused` | A new name: from the app (`by=self`, their Huxley restarting now) or the People page (`by=owner`; `restarted_now` false: after their open call ends). The name itself isn't logged. | `by`, `length`, `peer`, `restarted_now` |
+| `front.name.restart_after_call` | Their last call ended and a rename was waiting on it: their Huxley restarting. | `person` |
+| `front.admin.listening` / `front.admin.bind_failed` | The People page's listener is up; or couldn't bind (tailscaled not up yet after a power cut), retried every 30 s while the public side runs. | `bind`, `peers`; `bind`, `error` |
+| `front.admin.refused` | A request to the People page refused: not one of the owner's devices, another Host, or a form from another origin. | `reason` (`peer`, `host`, `origin`), `peer`, `host`, `origin`, `method`, `path` |
+| `front.admin.invited` / `front.admin.limits` / `front.admin.revoked` | The owner made an invite, changed an allowance, revoked someone, from the People page. | `person`, `peer`; `hint`, `daily_usd`, `total_usd`; the old and new allowances; `was` |
 | `front.feedback` | "Report a problem". The note is also in the database (`huxley-users feedback`). | `persona`, `turn_id`, `note` (first 500 characters) |
 | `front.unit.failed` / `front.unit.skipped` | A `systemctl --user` call failed; or wasn't made (`systemctl = false`). | `args`, `code`, `stderr` |
 
