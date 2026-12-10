@@ -46,26 +46,26 @@ row needs the board either way.
               └─────────┬──────────┘
                         ▼
           ┌───────────────────────────┐     ┌─────────────────┐
-          │ BQ25622 charger           │◄───►│ 1S2P Li-ion     │
+          │ BQ25601 charger           │◄───►│ 1S2P Li-ion     │
           │ power path, QON key,      │     │ NTC, DW01A,     │
-          │ ship mode, ADC            │     │ BQ27220 gauge   │
+          │ ship mode, JEITA          │     │ BQ27220 gauge   │
           └─────────────┬─────────────┘     └─────────────────┘
-       SYS: 3.52 V min on the dock, the cell itself on battery
+       SYS: 3.5 V min on the dock, the cell itself on battery
       ┌─────────────────┼──────────────────────────┐
       ▼                 ▼                          ▼
 ┌───────────┐   ┌──────────────┐           ┌──────────────┐
-│ load sw.  │   │ 3.3 V        │           │ TPA2013D1    │──► speaker
-│ + bulk C  │   │ buck-boost   │           │ amp, boost   │
+│ load sw.  │   │ 3.3 V LDO    │           │ TPA2013D1    │──► speaker
+│ + bulk C  │   │ TLV75733P    │           │ amp, boost   │
 └─────┬─────┘   └──────┬───────┘           └──────▲───────┘
       ▼                ▼                          │
 ┌───────────┐ 1.8 V ┌─────────────────┐  I2S  ┌───┴─────┐
-│ SIM7670G  │◄─LS──►│ ESP32-S3 module │◄─────►│ ES8311  │─┐ DAC out:
+│ A7670SA   │◄─LS──►│ ESP32-S3 module │◄─────►│ ES8311  │─┐ DAC out:
 │ + SIM     │ UART  │ 16 MB + 8 MB    │       │ ES7210  │◄┘ echo ref (in 3)
 └─────┬─────┘       └─┬────┬────┬─────┘       └───▲─────┘
-      ▼               │    │    │                 └── 2 mics
+      ▼               │    │    │                 └── mic
  LTE dipole      Wi-Fi     │    └── WS2812 ring, lever, power key
                 antenna    └── I2C: gauge, charger, codecs
- watchdog (open drain) ──► charger QON           LS = level shifter
+ watchdog (open drain) ──► charger QON + LDO EN  LS = level shifter
 ```
 
 ## Keep, fix, add, drop
@@ -76,7 +76,8 @@ Read off Waveshare's schematic v1.1 (`../enclosure/reference/`).
 runs unchanged):
 
 - ESP32-S3 with 16 MB flash and 8 MB PSRAM (the 4 MB playback ring)
-- ES8311 codec, ES7210 mic ADC, two analog MEMS mics
+- ES8311 codec, ES7210 mic ADC, one analog MEMS mic (the firmware uses
+  one; the second footprint stays empty)
 - The echo loop: the ES8311's DAC outputs (OUTP/OUTN, before the amp)
   through the passive network into ES7210 input 3 (the echo gate measured
   100 % of tone and speech frames gated, 2026-10-14)
@@ -87,7 +88,7 @@ the always-on LED (table above), and the amp: louder on a cell.
 
 **Add**: LTE modem + SIM behind level shifters (the island), fuel gauge,
 power-path charger with a key and a thermistor, an external watchdog on
-that key, a load switch so the ESP can power-cycle a hung modem, dock
+that key and the 3.3 V enable, a resettable fuse per cell, a load switch so the ESP can power-cycle a hung modem, dock
 pads, test pads.
 
 **Drop**: LCD and touch connectors, camera connector and its two LDOs, TF
@@ -102,7 +103,7 @@ the table asks for it yet.
 
 **References to copy.**
 
-- The charger block is TI's **BQ25622EVM**, schematic and layout copied
+- The charger block is TI's **BQ25601EVM**, schematic and layout copied
   verbatim: the block that decides whether the board turns on must be a
   proven one.
 - LILYGO's **T-LoRa Pager** shows the same pattern working: an ESP32-S3
@@ -117,42 +118,40 @@ the table asks for it yet.
 Stock was checked in JLCPCB's library (jlcsearch mirror) on 2026-12-09.
 None of these is a JLC Basic part, so each one adds a loading fee.
 
-| Block        | Part                                                                                                                             | LCSC                                                         | Why                                                                                                                                                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modem        | **SIMCom SIM7670G** (LTE Cat-1bis, LTE only) on pads that also take the A7670SA                                                  | C45935408                                                    | Covers B2/4/5/7/28/66, every LTE band in Colombia; no GSM, so ~0.6 A peaks; sleep 0.8 mA; FCC/PTCRB/GCF/CE. Fallback A7670SA, forced LTE-only                                                                                         |
-| Modem I/O    | 2T45-class translators (74AXC/LVC), the 1.8 V side fed from the modem's VDD_EXT; PWRKEY and RESET through open-drain transistors | to pin                                                       | The modem's UART is 1.8 V (2.1 V absolute max) and the ESP reads high only above 2.48 V: wired straight, neither side works. An intent test: no 3V3 net touches a 1.8 V modem pin                                                     |
-| Modem supply | Load switch with controlled slew, then ≥ 100 µF at the modem pins (≥ 300 µF if the A7670SA goes on)                              | to pin                                                       | The ESP cuts power only after an AT power-off or on a hang (SIMCom §3.1.2). The modem's USB, VBUS and USB_BOOT go to test pads: its firmware updates over USB only                                                                    |
-| SIM          | Nano-SIM push-push socket + ESD                                                                                                  | to pin                                                       | A Claro prepaid line; an MFF2 eSIM chip only pays with an IoT SIM                                                                                                                                                                     |
-| Antennas     | LTE: ground-plane-independent flex dipole on u.FL, ≥ 15 mm from the cells. Wi-Fi: the module's u.FL                              | to pin                                                       | No matching network on the board: a dipole needs none, and without a network analyser nobody could tune one. Both on the case walls away from his hand                                                                                |
-| SoC          | ESP32-S3-WROOM-1U-N16R8                                                                                                          | to pin                                                       | The same chip, memory and firmware; a pre-certified module, so no RF matching of our own; u.FL puts the antenna where the hand isn't                                                                                                  |
-| Charger      | **BQ25622**, copied from the BQ25622EVM                                                                                          | C6135214 (5.9k)                                              | 3.5 A buck charger with power path, QON key, ship mode 0.15 µA, ADC for VBUS, VBAT and both currents. A 103AT NTC on the cells into TS (JEITA); charge at 1-1.5 A; no LED on STAT; firmware kicks its 50 s watchdog. Fallback BQ25895 |
-| Fuel gauge   | **BQ27220** + 10 mΩ 1 % sense resistor, laid out as TI's system-side gauge                                                       | C528617 (40.9k)                                              | Counts charge and reports signed current (±80 mV across 10 mΩ reads up to 8 A). Its CEDV setup lives in RAM: firmware rewrites capacity and EDV thresholds after every gauge reset; GPOUT to a GPIO. Fallback: the charger's own ADC  |
-| Watchdog     | Supervisor with a watchdog input and open-drain output to QON (STWD100 or TPS3828 class; TPL5010 is not stocked at JLC)          | C46043 candidate (33k); output type checked in the pin table | A hang recovers with nobody holding a button for 15 s, docked or not                                                                                                                                                                  |
-| Protection   | DW01A + 2 × FS8205A in parallel                                                                                                  | C351410 / C2830320                                           | Two FETs move the trip from ~3 A to ~6 A for modem bursts. Whether DW01A releases only when the load goes away is a bench question                                                                                                    |
-| 3.3 V        | TPS63802 buck-boost                                                                                                              | C2845237 (33k)                                               | 2 A from 2.3 V in, against ~1 A worst-case 3.3 V load: the ESP stays up while the modem drags the cell down                                                                                                                           |
-| Audio        | ES8311 + ES7210, unchanged                                                                                                       | C962342 / C365743                                            | Firmware drives them today. ES7210 stock was thin in an older snapshot: buy on the day                                                                                                                                                |
-| Amp          | **TPA2013D1** (boost built in)                                                                                                   | C129808 (792)                                                | 2.2 W into 4 Ω at 1 % distortion from a 3.6 V cell, steady as it drains. Its input network is recomputed: its 15 kΩ input won't take Waveshare's 150 kΩ (a copy loses ~10x gain). Fallback NS4150B on a TPS61023 5 V boost            |
-| Mics         | 2 × GTA3526BA-2 analog MEMS                                                                                                      | C50275763                                                    | -38 dBV, 66 dB SNR (Espressif asks for -38 dBV and 62 dB); 4-6.5 cm apart                                                                                                                                                             |
-| Dock         | Gold pads + two magnets on the device, an ideal-diode OR behind them; pogo pins (2 per rail) + USB-C on the dock                 | C2988082                                                     | Nothing on the device wears; magnets key it; USB-C never puts 5 V on the exposed pads; a TVS on the pads; the charger's VBUS status says "docked"                                                                                     |
-| Lever, key   | Keyed connectors, a TVS on each line                                                                                             | to pin                                                       | Lines a hand touches                                                                                                                                                                                                                  |
-| Cells        | A matched, pre-welded 1S2P pack of 18650s rated 8-10 A (Molicel M35A, Samsung 35E), the NTC on it                                | n/a                                                          | Barely sag on modem bursts; welded, because a spring holder dropped is a brownout                                                                                                                                                     |
+| Block        | Part                                                                                                                                                                                                                  | LCSC                                                         | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modem        | **SIMCom A7670SA-LASC** (LTE Cat-1, the Latin America model), locked to LTE in firmware, on pads that also take the SIM7670G                                                                                          | C18548276 (584)                                              | US$7.61, half the SIM7670G's US$15.05. Covers B1/2/3/4/5/7/8/28/66, every LTE band in Colombia; the A7670 family is the one ESP32 boards already run (LILYGO T-A7670). Its 2G hardware stays off: firmware locks it to LTE. Fallback SIM7670G (Cat-1bis, LTE only, no GSM, FCC/PTCRB) on the same pads; check the -LASC suffix's bands in its own datasheet                                                                                                                                                                                                                                                                            |
+| Modem I/O    | TXS0108E 8-line auto-direction translator, the 1.8 V side fed from the modem's VDD_EXT; PWRKEY and RESET through open-drain transistors                                                                               | C17206 (53.6k)                                               | The modem's UART is 1.8 V (2.1 V absolute max) and the ESP reads high only above 2.48 V: wired straight, neither side works. One chip for TXD, RXD, RTS, CTS, DTR, RI (US$0.45 against two 2T45s at US$1.04); with the modem unpowered its outputs go high-impedance. Not BSS138: no on-resistance spec below 4.5 V gate, and 1.8 V can't drive it; SIMCom's transistor circuit stops at 115200 baud. An intent test: no 3V3 net touches a 1.8 V modem pin                                                                                                                                                                             |
+| Modem supply | Load switch with controlled slew, then ≥ 600 µF at the modem pins                                                                                                                                                     | to pin                                                       | The A7670SA keeps 2G hardware (2 A peaks) even locked to LTE: SIMCom asks ≥ 600 µF when the source droops over 300 mV, and springs, FETs and the sense resistor do. Firmware also re-asserts LTE-only at every boot. The ESP cuts power only after an AT power-off or on a hang (SIMCom §3.1.2). The modem's USB, VBUS and USB_BOOT go to test pads: its firmware updates over USB only                                                                                                                                                                                                                                                |
+| SIM          | Nano-SIM push-push socket + ESD                                                                                                                                                                                       | to pin                                                       | A Claro prepaid line; an MFF2 eSIM chip only pays with an IoT SIM                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Antennas     | LTE: ground-plane-independent flex dipole on u.FL, ≥ 15 mm from the cells. Wi-Fi: the module's u.FL                                                                                                                   | to pin                                                       | No matching network on the board: a dipole needs none, and without a network analyser nobody could tune one. Both on the case walls away from his hand                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| SoC          | ESP32-S3-WROOM-1U-N16R8                                                                                                                                                                                               | to pin                                                       | The same chip, memory and firmware; a pre-certified module, so no RF matching of our own; u.FL puts the antenna where the hand isn't                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Charger      | **BQ25601**, copied from the BQ25601EVM                                                                                                                                                                               | C468236 (4.3k)                                               | 3 A buck charger with power path (SYS min 3.5 V), QON key, ship mode 17 µA (~25 mAh a month), JEITA on a 103AT NTC into TS; charge at 1-1.5 A; no LED on STAT; firmware kicks its 40 s watchdog. US$1.22 against the BQ25622's US$4.75; what that loses is covered: no ADC (the gauge counts current), TS only works on the dock (a second NTC on the gauge reads the cells on battery), its QON reset needs the adapter absent (the watchdog also cuts the 3.3 V enable). Firmware clears EN_HIZ after every ship-mode exit or the dock won't charge (SLUSCK5A p.28). Fallback BQ25622 (QON reset on the dock with BATFET_CTRL_WVBUS) |
+| Fuel gauge   | **BQ27220** + 10 mΩ 1 % sense resistor, laid out as TI's system-side gauge; a 10k NTC on BIN                                                                                                                          | C528617 (40.9k)                                              | Counts charge and reports signed current (±80 mV across 10 mΩ reads up to 8 A) and the cells' temperature on battery. Its CEDV setup lives in RAM: firmware rewrites capacity and EDV thresholds at every power-on and keeps the learned capacity in NVS, since a cell swap resets it; GPOUT to a GPIO. DSBGA at 0.5 mm pitch is within JLC Economic's limit. Fallback: voltage-only gauging                                                                                                                                                                                                                                           |
+| Watchdog     | Supervisor with a watchdog input and open-drain output, stretched, to QON and to the 3.3 V LDO's enable (STWD100 or TPS3828 class; TPL5010 is not stocked at JLC)                                                     | C46043 candidate (33k); output type checked in the pin table | A hang recovers with nobody holding a button for 15 s, docked or not: off the dock QON power-cycles the board; on the dock the LDO's enable resets the ESP (the TLV75733P discharges its output), and the ESP resets the modem                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Protection   | DW01A + 2 × FS8205A in parallel                                                                                                                                                                                       | C351410 / C2830320                                           | Two FETs move the trip from ~3 A to ~6 A for modem bursts. Whether DW01A releases only when the load goes away is a bench question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 3.3 V        | TLV75733P 1 A LDO from SYS                                                                                                                                                                                            | C485517 (64k)                                                | US$0.20 against US$1.02 for the TPS63802 and its inductor, one loading fee fewer. Same efficiency on one Li-ion cell (3.3 V out of a 3.5-4.2 V cell is 79-94 %, a buck-boost ~90 %). Dropout ≤ 425 mV at 1 A, the ESP's 3.0 V floor and 355 mA Wi-Fi peaks hold from 3.4 V, below the gauge's 0 % at 3.5 V. The modem and amp run from SYS, not 3.3 V                                                                                                                                                                                                                                                                                  |
+| Audio        | ES8311 + ES7210, unchanged                                                                                                                                                                                            | C962342 / C365743                                            | Firmware drives them today. ES7210 stock was thin in an older snapshot: buy on the day                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Amp          | **TPA2013D1** (boost built in), kept                                                                                                                                                                                  | C129808 (792)                                                | 2.7 W into 4 Ω, steady as the cell drains (SLOS520A). Not the HT6872 (US$0.11): no boost, 1.1 W at 1 % into 4 Ω at 3.6 V, sagging with the cell, and its anti-clipping pumps the gain on modem bursts, breaking the echo loop. Loudness is the feature for him. Its input network is recomputed: its 15 kΩ input won't take Waveshare's 150 kΩ (a copy loses ~10x gain). Fallback NS4150B on a TPS61023 5 V boost                                                                                                                                                                                                                      |
+| Mics         | 1 × GTA3526BA-2 analog MEMS; a second footprint left empty                                                                                                                                                            | C50275763                                                    | -38 dBV, 66 dB SNR (Espressif asks for -38 dBV and 62 dB). The firmware uses one mic plus the echo loop (the other ES7210 channels are unused), so the second is fitted only if beamforming ever earns it                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Dock         | Gold pads + two magnets on the device, an ideal-diode OR behind them; pogo pins (2 per rail) + USB-C on the dock                                                                                                      | C2988082                                                     | Nothing on the device wears; magnets key it; USB-C never puts 5 V on the exposed pads; a TVS on the pads; the charger's VBUS status says "docked"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Lever, key   | Keyed connectors, a TVS on each line                                                                                                                                                                                  | to pin                                                       | Lines a hand touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Cells        | Two 18650s in the case's spring holders (HX-1 already holds them, with a bar that presses them in a drop); each holder on its own plug and its own resettable fuse (3 A hold), joined on the board ahead of the DW01A | SMD1812P300 (C2892380)                                       | A pre-welded pack costs about US$25; the holders take cells we have. Loose parallel cells add a fault no board protection stops: a reversed cell or two at different charge dump current into each other. The per-cell fuses trip it. Charge both to within 0.05 V before fitting (the enclosure README's rule). 0 % is set from the modem's VBAT measured in a TX burst through springs, FETs and BATFET; a logged drop test                                                                                                                                                                                                          |
 
-**The power key, as the BQ25622 actually behaves** (datasheet SLUSEG2D
-§8.3.9):
+**The power key, as the BQ25601 behaves** (datasheet SLUSCK5A §9.4.4):
 
 - **Off on battery**: firmware hears the press, says goodbye and writes
-  ship mode (0.15 µA). A press or docking wakes it. BATFET_DLY goes to
-  25 ms (its default is 12.5 s).
-- **Off on the dock**: ship mode can't be entered with power present, and
-  docking exits it, so docking an "off" walkie boots it. Off on the dock
-  is therefore a firmware state: speaker, lights and mic silent, still
-  charging, still reachable. That is T1.57's intent ("off should be
-  completely silent") with the charge it lacked.
-- **A hung board**: QON held low 9.0-14.5 s (12.5 typical) power-cycles
-  it; tell him 15 s. On the dock that works only after firmware sets
-  BATFET_CTRL_WVBUS, which resets to 0 with every ship-mode or
-  undervoltage exit. So the watchdog on QON, not the button, is what
-  guarantees recovery.
+  ship mode (17 µA). A QON press or docking wakes it; firmware then clears
+  EN_HIZ, or the dock won't charge.
+- **Off on the dock**: ship mode can't be held with power present, so
+  docking an "off" walkie boots it. Off on the dock is therefore a
+  firmware state: speaker, lights and mic silent, still charging, still
+  reachable. That is T1.57's intent ("off should be completely silent")
+  with the charge it lacked.
+- **A hung board**: off the dock, QON held low for the reset time
+  power-cycles it (tell him 15 s). On the dock QON can't, so the watchdog
+  also pulls the 3.3 V LDO's enable: the ESP restarts and power-cycles
+  the modem. The watchdog, not the button, is what guarantees recovery.
 
 **Echo reference** as on Korvo-2: the ES8311's DAC output through a
 divider into ES7210 input 3, after the DAC and before the amp, so any amp
@@ -167,8 +166,8 @@ the DAC instead. The biggest loudness lever is the speaker itself: 4 Ω,
 - **X-Powers AXP2101 PMU** (LILYGO and M5Stack use it): the whole system
   is capped at 2 A, its charger is linear at 1 A (7 h and 1.3 W of heat
   for 7 Ah), and its gauge reads voltage only.
-- **MAX17048 gauge**: voltage only, and the charger's ADC already reads
-  VBAT and signed battery current.
+- **MAX17048 gauge**: voltage only, US$1.95 against the BQ27220's
+  US$0.63.
 - **Qi charging:** a 30-50 mm ferrite coil kept away from the steel cells,
   a transmitter base, heat, and a blind user still needs a cradle to line
   it up.
@@ -184,7 +183,7 @@ the DAC instead. The biggest loudness lever is the speaker itself: 4 Ω,
   and B28.
 - **No LTE-M.** Only Movistar launched Cat-M1 (2024), and Tigo finished
   buying Movistar in 2026, so its future is unclear. NB-IoT isn't
-  commercial. Cat-1bis on plain LTE works on every network.
+  commercial. Cat-1 or Cat-1bis on plain LTE works on every network.
 - **No 2G fallback.** There is no national shutdown date and Movistar has
   already switched 2G off. The design is LTE-only.
 - **SIM and cost.** Claro prepaid: 12 GB for 30 days is COP 24,000; 30 GB
@@ -198,10 +197,12 @@ the DAC instead. The biggest loudness lever is the speaker itself: 4 Ω,
   still blocked. Register the module's IMEI on the line (Mi Claro app or
   \*611#).
 - **The first thing to prove.** esp_modem runs PPP with any modem, but
-  nobody has published PPP over UART on the SIM7670G yet (Waveshare's
-  board uses USB). That is the first test on the dev board. Fallbacks:
-  the A7670SA, or TLS inside the modem over AT commands, the way
-  xiaozhi's `esp-ml307` does it.
+  PPP over UART on an A7670 is the common ESP32 setup (LILYGO's T-A7670
+  boards); nobody has published it on the SIM7670G (Waveshare's board
+  uses USB), one more reason the A7670SA is the default. Proven on any
+  ESP32 + A7670 board before spin 1 if one is at hand, else on spin 1.
+  Fallback: TLS inside the modem over AT commands, the way xiaozhi's
+  `esp-ml307` does it.
 
 ## Power and data
 
@@ -217,6 +218,11 @@ current; two 18650s, ~6 Ah usable).
 | Talking on LTE                        | 450-800 mA                                   | 7.5-13 h  |
 | Playing loud on LTE                   | ~550 mA                                      | ~11 h     |
 
+- **The A7670SA's idle is the open question.** SIMCom lists 23 mA idle
+  and 2 mA asleep (A7670 hardware design V1.04, Table 40) against the
+  SIM7670G's 4.2 mA and 0.8 mA. If PPP keeps the modem awake that is
+  about 0.45 Ah more a day. Spin 1 measures it; past ~0.3 Ah a day the
+  SIM7670G goes on the same pads for US$7.44 more.
 - **A typical day** (19 h idle, 1 h talking, 4 h listening) is about
   3.5 Ah on LTE: **1.7 days on two cells, 0.85 on one.** Keep two cells.
 - **On battery, SYS is the cell.** The charger holds SYS at 3.52 V only
@@ -224,7 +230,8 @@ current; two 18650s, ~6 Ah usable).
   through protection, sense resistor and battery FET. The modem degrades
   below 3.4 V and shuts down soon after, so the gauge's 0 % (EDV0) sits at
   the modem's floor (~3.5 V loaded), and below it the firmware drops to
-  Wi-Fi only and says so. The buck-boost keeps the ESP up to the end.
+  Wi-Fi only and says so. The LDO keeps the ESP up to the end: it holds
+  3.3 V down to about 3.4 V.
 - **What sets idle power on LTE** is the keepalive interval, not the
   modem. Each keepalive wakes the radio for the operator's inactivity
   timer (5-20 s). On cellular, stretch the keepalive to just under
@@ -322,9 +329,9 @@ around February 2027) drops the old Python bindings.
    (the key on battery and on the dock, a cold boot with a flat pack on a
    weak dock supply, DW01A overcurrent recovery, the modem's droop near
    3.5 V, PPP over UART) run on spin 1 instead. Decided 2026-12-09.
-3. **The board measures itself.** The BQ27220 reports battery current
-   and the BQ25622's ADC reports VBUS, VBAT and both currents, so every
-   state (idle on Wi-Fi, idle on LTE, talking, playing loud) is logged by
+3. **The board measures itself.** The BQ27220 reports battery current,
+   voltage and the cells' temperature, and the BQ25601 reports charging
+   and input status, so every state (idle on Wi-Fi, idle on LTE, talking, playing loud) is logged by
    the firmware with no meter. Modem bursts are too fast for either: bulk
    capacitance is sized from SIMCom's hardware design guide with
    unpopulated footprints for more.
@@ -355,45 +362,82 @@ around February 2027) drops the old Python bindings.
 | 3   | Spin 1            | Five PCBs, three assembled; the bring-up script and the scripted power cases pass; PPP over UART works or the island stays empty |
 | 4   | Case + spin 2     | HX case revised for the board; a closed-case charge at 35 °C passes; a week on the bench; then it replaces his walkie            |
 
-## What spin 1 costs
+## What it costs, and the cost-down
 
 Priced from JLC's parts data (jlcsearch, 2026-12-09, unit price at low
-quantity) and JLC's published assembly fees. The exact figure comes from
-JLC's quote page once phase 1 writes the BOM; a test prices it.
+quantity) and JLC's Economic assembly fees (US$3.07 per non-basic part
+type per order, JLC's price page as of 2026-10-22). The exact figure
+comes from JLC's quote page once phase 1 writes the BOM; a test prices
+it. Rule for every cut: the walkie does everything it did, as well.
 
-| Per board                                                 | US$    |
-| --------------------------------------------------------- | ------ |
-| ESP32-S3-WROOM-1U-N16R8 module                            | 5.15   |
-| BQ25622 charger                                           | 4.75   |
-| Everything else in the core (gauge, rails, audio, lights) | 9.00   |
-| **Core**                                                  | **19** |
-| SIM7670G modem module                                     | 15.05  |
-| Level shifters, SIM socket, u.FL, load switch, bulk caps  | 2.00   |
-| **Modem island**                                          | **17** |
+**Parts: about US$24 a board, from US$35.**
 
-| Order (five 4-layer PCBs, shipped to Colombia) | Total US$ |
-| ---------------------------------------------- | --------- |
-| **Three assembled, modem on all** (the plan)   | 185-250   |
-| Five assembled, modem on all                   | 255-325   |
-| Five assembled, Wi-Fi only                     | 170-235   |
+| Block         | Was                 | Now                         | Saves     | What keeps the feature                                     |
+| ------------- | ------------------- | --------------------------- | --------- | ---------------------------------------------------------- |
+| Modem         | SIM7670G, US$15.05  | A7670SA-LASC, US$7.61       | 7.44      | Same bands, one antenna, LTE-only in firmware, 600 µF bulk |
+| Charger       | BQ25622, US$4.75    | BQ25601, US$1.22            | 3.53      | Gauge counts current; NTC on the gauge; watchdog on LDO EN |
+| 3.3 V         | TPS63802 + inductor | TLV75733P LDO               | 0.82      | Same efficiency on one cell; holds to 3.4 V, below 0 %     |
+| Modem I/O     | 2 × SN74AXC2T45     | 1 × TXS0108E                | 0.59      | Same lines and speed, one chip                             |
+| Mics          | 2 × GTA3526BA-2     | 1, second footprint empty   | 0.27      | The firmware uses one mic                                  |
+| Added         |                     | Per-cell fuses, 600 µF, NTC | -1.54     | Safety for loose cells; the modem's 2G-class peaks         |
+| **Per board** | **35.05**           | **23.94**                   | **11.11** |                                                            |
 
-The range is JLC's fees: about 25 non-basic part types at US$1.5-3 each
-to load, and US$8 (economic) or US$25 (standard) setup if a part needs
-standard assembly. Colombian import charges not included. A typical
-hobby board lands near US$100 for five because it carries no modules;
-this one carries US$20 of modules per board.
+**Per walkie: the cells.** A pre-welded 1S2P pack is about US$25; the
+case already holds two 18650s in spring holders, with a fuse per cell on
+the board. For his walkie the cells and holders exist: US$25 saved, about
+US$13 when cells must be bought.
 
-Beyond the boards: the pre-welded 1S2P pack with its NTC (about US$25
-per walkie), a flex LTE dipole (a few dollars) and a Claro prepaid SIM
-(COP 24k), all parts of the walkie itself.
+**One-time: about US$100-120 an order,** the same for two boards or
+fifty: setup US$8, the stencil, US$3.07 to load each of the 18-24
+non-basic part types, the bare PCBs (~US$10), shipping (~US$25).
+Colombian import charges not included.
+
+| Assembled      | Each US$  | Order US$   | Was (order) |
+| -------------- | --------- | ----------- | ----------- |
+| 2              | 74-83     | 148-167     | 192         |
+| **3 (spin 1)** | **57-64** | **172-190** | 227         |
+| 5              | 44-48     | 220-238     | 297         |
+| 10             | 34-36     | 340-358     | 472         |
+
+**The biggest lever left is the loading fee.** Each non-basic type
+dropped saves US$3.07 an order, a dollar a board at three boards. Phase 1
+uses a JLC Basic or Preferred part wherever one fits (resistors,
+capacitors, diodes, the modem's load switch as an AO3401A P-FET, which is
+Basic), and its cost test fails above 18 types.
+
+**Looked at and kept**, because the cut loses something:
+
+- **TPA2013D1 amp** (the HT6872 saves US$1.43): no boost, 1.1 W against
+  2.7 W, sagging with the cell, and its anti-clipping breaks the echo
+  loop. Loudness is the feature for him.
+- **ES7210** (US$0.90 and a type): the call's echo gate reads the
+  speaker through it. A spin 2 candidate: the gate could use the samples
+  the ESP sends to the DAC instead; the firmware's shadow mode can compare
+  both on today's board first.
+- **ESP32-S3 module** (the bare chip saves ~US$1): RF matching we can't
+  tune without a network analyser. The N16R8 is also cheaper than the
+  N8R8 (US$5.15 against 5.79).
+- **LM66100 ideal diodes** (Schottkys save US$0.35): 0.35 V lost on the
+  dock, and the charger throttles at 4.5 V in.
+- **The light ring, the watchdog, the 4-layer board**: the family sees
+  the ring; the watchdog is how a hung board comes back with nobody
+  there; LTE and Wi-Fi need the ground planes.
+
+**Why a mass-produced audio board sells for about US$15**: thousands per
+batch turn the one-time costs into cents, chips cost less in volume, it
+uses the bare ESP32-S3 chip (~US$3) instead of a module, and it has no
+LTE. A retail ESP32 + LTE board (LILYGO T-SIM7670G-S3) is about US$60.
+Our parts cost less than that; a small first order is what costs.
+
+Beyond the boards: a flex LTE dipole (a few dollars) and a Claro prepaid
+SIM (COP 24k).
 
 ## Open for Mario
 
 - **Dock or USB-C only.** The spec assumes a magnetic dock (the enclosure
   brief raised it); it changes the case and adds a second small build.
 - **The name.** "HX board" is a placeholder.
-- **Money.** Two spins at about US$185-250 each (above), the pack and
-  the SIM. No dev kits, no paid review unless spin 1 fails in the power
+- **Money.** Two spins at about US$172-190 each (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
   path.
 
 Decided here, reversible: off on the dock is silent but charging (T1.57's
