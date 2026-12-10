@@ -85,6 +85,9 @@ class FrontConfig:
     # False: they don't (tests, a Mac without systemd).
     systemctl: bool = True
     unit_prefix: str = "huxley-person@"
+    # Where a person's unit drop-in goes (person_file.unit_dropin), as
+    # `<unit_prefix><id>.service.d/person.conf`; only when `systemctl` is on.
+    units_dir: Path = _HOME / ".config/systemd/user"
     owner_name: str = "Mario"
     # How often each open call re-reads its person (revoked? allowance?).
     watch_seconds: float = 5.0
@@ -100,7 +103,6 @@ class FrontConfig:
     admin_port: int = 8791
     admin_peers: tuple[str, ...] = ()
     admin_hosts: tuple[str, ...] = ()
-    # A link on the People page to the caregiver page (huxley-watch).
     # A day page per person, by id, linked from their name on the People
     # page (today grandpa's caregiver page, huxley-watch's /app/).
     person_pages: dict[str, str] = field(default_factory=dict)
@@ -141,7 +143,7 @@ def load_config(path: Path | None = None) -> FrontConfig:
 
 def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
     known: dict[str, Any] = {}
-    paths = {"db_path", "people_root", "repo_root", "web_dist"}
+    paths = {"db_path", "people_root", "repo_root", "web_dist", "units_dir"}
     for key, value in raw.items():
         if key in paths:
             known[key] = _path(value)

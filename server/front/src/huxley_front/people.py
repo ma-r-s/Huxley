@@ -2,11 +2,14 @@
 
 `~/huxley-people/<id>/` is the person's working directory:
 
-    personas/<name>/persona.yaml   rendered from the repo's, with their timezone and name
+    person.yaml                    their settings beyond the row (person_file.py); none: a tester
+    personas/<name>/persona.yaml   rendered from the repo's, for their class and timezone
+    personas/<name>/<the rest>     -> the repo's (sounds/, books/)
     personas/<name>/data/          theirs: history, timers, reminders
     personas/_shared               -> the repo's shared sounds
     logs/huxley.log                their Huxley's log (the spend reader reads it)
     huxley.env                     port, connect secret, default persona (mode 600)
+    secrets.env                    theirs, by hand (mode 600): tokens, account ids
 
 The runtime finds `./personas/` from its working directory, so nothing
 in it changes. Rendering never touches `data/`: re-rendering after a
@@ -28,7 +31,17 @@ from typing import TYPE_CHECKING, Any
 import structlog
 import yaml
 
+from huxley_front.person_file import (
+    FILE_NAME,
+    PersonFileError,
+    PersonSettings,
+    load_settings,
+    merge,
+    unit_dropin,
+)
+
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from huxley_front.config import FrontConfig
@@ -150,9 +163,31 @@ def log_path(cfg: FrontConfig, person_id: str) -> Path:
 
 
 def render_persona(
-    raw: dict[str, Any], *, timezone: str | None, cfg: FrontConfig, name: str | None = None
+    raw: dict[str, Any],
+    *,
+    timezone: str | None,
+    cfg: FrontConfig,
+    name: str | None = None,
+    settings: PersonSettings | None = None,
+    overlay: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The repo's persona.yaml with this person's timezone, place and name."""
+    """The repo's persona.yaml for this person. A tester's gets their
+    timezone, a place, the shared library, their name, and no recording;
+    a household person's is theirs as written, with only their timezone
+    set. Then the person file's overlay for this persona, if any."""
+    settings = settings or PersonSettings()
+    if settings.tester:
+        data = _tester_persona(raw, timezone=timezone, cfg=cfg, name=name)
+    else:
+        data = dict(raw)
+        if timezone:
+            data["timezone"] = timezone
+    return merge(data, overlay) if overlay else data
+
+
+def _tester_persona(
+    raw: dict[str, Any], *, timezone: str | None, cfg: FrontConfig, name: str | None
+) -> dict[str, Any]:
     data = dict(raw)
     data.pop("recording", None)  # never record testers
     skills: dict[str, Any] = {k: dict(v or {}) for k, v in (data.get("skills") or {}).items()}
@@ -198,43 +233,68 @@ def _write(path: Path, text: str, mode: int = 0o644) -> None:
     tmp.replace(path)
 
 
-def env_text(person: Person, cfg: FrontConfig) -> str:
+def env_text(person: Person, cfg: FrontConfig, settings: PersonSettings | None = None) -> str:
+    settings = settings or PersonSettings()
     lines = [
         "# Written by huxley-front (docs/multi-user.md); re-rendered on every change.",
         "HUXLEY_SERVER_HOST=127.0.0.1",
         f"HUXLEY_SERVER_PORT={person.port}",
-        f"HUXLEY_CONNECT_SECRET={person.connect_secret}",
-        f"HUXLEY_PERSONA={cfg.default_persona}",
-        "HUXLEY_LOG_FILE=logs/huxley.log",
-        "HUXLEY_LOG_KEEP_DAYS=30",
-        f"TZ={person.timezone or 'UTC'}",
     ]
+    if settings.wants_secret:
+        lines.append(f"HUXLEY_CONNECT_SECRET={person.connect_secret}")
+    lines.append(f"HUXLEY_PERSONA={settings.persona or cfg.default_persona}")
+    if settings.persona_at_boot:
+        lines.append("HUXLEY_PERSONA_AT_BOOT=true")
+    lines.append("HUXLEY_LOG_FILE=logs/huxley.log")
+    if settings.keep_days is not None:
+        lines.append(f"HUXLEY_LOG_KEEP_DAYS={settings.keep_days}")
+    lines.append(f"TZ={person.timezone or 'UTC'}")
+    lines += [f"{key}={value}" for key, value in sorted(settings.env.items())]
     return "\n".join(lines) + "\n"
 
 
+def settings_path(cfg: FrontConfig, person_id: str) -> Path:
+    return person_dir(cfg, person_id) / FILE_NAME
+
+
 def render_person(cfg: FrontConfig, person: Person) -> Path:
-    """Write (or rewrite) the person's directory. Their data is never touched."""
-    root = person_dir(cfg, person.id)
+    """Write (or rewrite) the person's directory from their row and their
+    person file. Their data is never touched."""
+    settings = load_settings(settings_path(cfg, person.id))
+    root = render_into(cfg, person, settings, person_dir(cfg, person.id))
+    if cfg.systemctl:
+        write_unit_dropin(cfg, person.id, settings)
+    return root
+
+
+def render_into(cfg: FrontConfig, person: Person, settings: PersonSettings, root: Path) -> Path:
+    """Render into `root`: the person's directory, or a scratch one to
+    compare against what they run now (`huxley-users parity`)."""
+    names = settings.personas or tuple(offer.name for offer in cfg.personas)
+    default = settings.persona or cfg.default_persona
+    if default not in names:
+        msg = f"{person.id}: their persona {default!r} is not among the ones rendered for them"
+        raise PersonFileError(msg)
+    for name in names:
+        if not (cfg.personas_dir / name / "persona.yaml").is_file():
+            msg = f"{person.id}: no persona {name!r} in {cfg.personas_dir}"
+            raise PersonFileError(msg)
     personas = root / "personas"
     personas.mkdir(parents=True, exist_ok=True)
     (root / "logs").mkdir(exist_ok=True)
     root.chmod(0o700)
-    shared = personas / "_shared"
-    target = cfg.personas_dir / "_shared"
-    if shared.is_symlink() or shared.exists():
-        if not shared.is_symlink() or shared.readlink() != target:
-            if shared.is_dir() and not shared.is_symlink():
-                shutil.rmtree(shared)
-            else:
-                shared.unlink()
-            shared.symlink_to(target)
-    else:
-        shared.symlink_to(target)
-    offered = {offer.name for offer in cfg.personas}
-    for name in sorted(offered):
-        src = cfg.personas_dir / name / "persona.yaml"
-        raw = yaml.safe_load(src.read_text(encoding="utf-8"))
-        rendered = render_persona(raw, timezone=person.timezone, cfg=cfg, name=person.name)
+    _link(personas / "_shared", cfg.personas_dir / "_shared")
+    for name in names:
+        src_dir = cfg.personas_dir / name
+        raw = yaml.safe_load((src_dir / "persona.yaml").read_text(encoding="utf-8"))
+        rendered = render_persona(
+            raw,
+            timezone=person.timezone,
+            cfg=cfg,
+            name=person.name,
+            settings=settings,
+            overlay=settings.overlay.get(name),
+        )
         out = personas / name
         (out / "data").mkdir(parents=True, exist_ok=True)
         _write(
@@ -243,15 +303,58 @@ def render_person(cfg: FrontConfig, person: Person) -> Path:
             f"{name}/persona.yaml. Edits here are overwritten.\n"
             + yaml.safe_dump(rendered, sort_keys=False, allow_unicode=True),
         )
-    # A persona no longer offered: hide it (its data stays).
+        # Everything else the persona ships (sounds/, books/), linked:
+        # the spoken "unavailable" clip is an audio surface.
+        for entry in sorted(src_dir.iterdir()):
+            if entry.name in ("persona.yaml", "data") or entry.name.startswith("."):
+                continue
+            _link(out / entry.name, entry, person_id=person.id)
+    # A persona no longer rendered for them: hide it (its data stays).
     for child in personas.iterdir():
-        if child.name.startswith("_") or child.name in offered:
+        if child.name.startswith("_") or child.name in names:
             continue
         yaml_file = child / "persona.yaml"
         if yaml_file.is_file():
             yaml_file.unlink()
-    _write(root / "huxley.env", env_text(person, cfg), mode=0o600)
+    _write(root / "huxley.env", env_text(person, cfg, settings), mode=0o600)
     return root
+
+
+def _link(path: Path, target: Path, *, person_id: str | None = None) -> None:
+    """`path` -> `target`. Something real already at `path` (theirs) is
+    left alone and logged, except the shared sounds, always a link."""
+    if path.is_symlink():
+        if path.readlink() == target:
+            return
+        path.unlink()
+    elif path.exists():
+        if person_id is not None:
+            logger.warning("front.render.kept", person=person_id, path=str(path))
+            return
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    path.symlink_to(target)
+
+
+def write_unit_dropin(cfg: FrontConfig, person_id: str, settings: PersonSettings) -> bool:
+    """Write (or remove) the person's unit drop-in; True if it changed
+    (the caller reloads systemd)."""
+    path = cfg.units_dir / f"{cfg.unit_prefix}{person_id}.service.d" / "person.conf"
+    text = unit_dropin(settings)
+    if text is None:
+        if not path.exists():
+            return False
+        path.unlink()
+        logger.info("front.person.unit", person=person_id, dropin="removed")
+        return True
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write(path, text)
+    logger.info("front.person.unit", person=person_id, dropin=settings.klass)
+    return True
 
 
 class Units:
@@ -325,6 +428,6 @@ class Units:
 
     async def astart(self, person_id: str) -> int:
         """Queue a start and return: the unit's start can wait minutes
-        (NTP, grandpa's server after a power cut) and a call is waiting."""
+        (NTP after a power cut) and a call is waiting."""
         await self.arun("reset-failed", self.unit(person_id))
         return await self.arun("start", "--no-block", self.unit(person_id))

@@ -212,10 +212,12 @@ grandpa: its own checkout (`~/huxley-front`, from the `front` ref of
 `~/huxley.git`, never `main`), its own units (`huxley-front.service`,
 `huxley-person@<id>.service`, one always-on Huxley per person on
 127.0.0.1:8801 and up), its own tunnel (`huxley-try`, `try-tunnel.sh`) and
-its own OpenAI key (`~/.config/huxley-front/openai.env`). Each person's
-Huxley waits for grandpa's `/health` at boot and runs behind it for memory,
-CPU and disk; all of them share `huxley-people.slice` (4 GB at most,
-together).
+its own key file (`~/.config/huxley-front/openai.env`, since 2026-12-09 the
+same Default-project key as grandpa's). A tester's Huxley runs behind
+everyone for memory, CPU and disk, in `huxley-people.slice` (4 GB at most,
+together); a household person's (their `person.yaml`, T1.66) gets a
+drop-in that never gives up restarting and puts them first. Nobody waits
+for anybody's `/health` at boot any more: the priorities do that job.
 
 Deploy from the Mac, on a clean tree: `scripts/pi/deploy-front.sh` (builds
 the app, pushes the commit, syncs, installs the units, restarts the front

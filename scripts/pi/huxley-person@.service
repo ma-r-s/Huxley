@@ -6,12 +6,15 @@
 # Runs from the front's checkout (~/huxley-front), never grandpa's, in the
 # person's own directory: ~/huxley-people/<id>/ (personas, data, logs).
 # Only the front can reach it: 127.0.0.1 and a connect secret, both in
-# huxley.env. The OpenAI key for testers is in openai.env (mode 600,
-# written by Mario, never in the repo).
+# huxley.env. The OpenAI key is in openai.env (mode 600, written by
+# Mario, never in the repo); a person's own secrets (tokens, account
+# ids) in their secrets.env, if they have one.
 #
-# Grandpa first: started after his server answers /health, and always
-# behind it for memory, CPU and disk. All of them together live in
-# huxley-people.slice, which caps their memory as a group.
+# This file is tester policy: behind everyone else for memory, CPU and
+# disk, in huxley-people.slice, which caps their memory as a group. A
+# household person (their person.yaml, T1.66) gets a drop-in from the
+# front, huxley-person@<id>.service.d/person.conf: never give up
+# restarting, and first, not last.
 
 [Unit]
 Description=Huxley for %i (huxley-front)
@@ -29,11 +32,10 @@ UMask=0077
 WorkingDirectory=%h/huxley-people/%i
 EnvironmentFile=%h/.config/huxley-front/openai.env
 EnvironmentFile=%h/huxley-people/%i/huxley.env
+EnvironmentFile=-%h/huxley-people/%i/secrets.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # No RTC on the Pi: timers and reminders need the right clock.
 ExecStartPre=/bin/sh -c 'until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do sleep 2; done'
-# Up to 2 minutes for grandpa's server after a boot, then start anyway.
-ExecStartPre=/bin/sh -c 'i=0; while [ $i -lt 60 ]; do curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8765/health && exit 0; i=$((i+1)); sleep 2; done; exit 0'
 TimeoutStartSec=600
 ExecStart=%h/huxley-front/.venv/bin/huxley
 KillSignal=SIGINT

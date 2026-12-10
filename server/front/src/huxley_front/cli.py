@@ -12,6 +12,9 @@
     huxley-users spend                  today, this month, per person
     huxley-users feedback               the latest "Report a problem" notes
     huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
+    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--person-file F]
+                                        render them into a scratch directory from their person
+                                        file and list what differs from what they run (names only)
     huxley-users adopt grandpa --name N --logs DIR --port 8765 --timezone TZ
                                         list someone whose Huxley already runs on its own server:
                                         their spend and replies read from its log, nothing started
@@ -32,7 +35,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
-from huxley_front.people import Units, invite, invite_message, person_dir, render_person
+from huxley_front.parity import compare
+from huxley_front.people import (
+    Units,
+    invite,
+    invite_message,
+    person_dir,
+    render_person,
+    settings_path,
+)
+from huxley_front.person_file import PersonFileError, load_settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -291,13 +303,34 @@ def cmd_feedback(cfg: FrontConfig, db: Database, units: Units, args: argparse.Na
 
 def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     people = [_person(db, args.who)] if args.who else db.people()
-    for person in people:
-        if person.status != "active":
-            continue
+    rendered = [p for p in people if p.status == "active"]
+    for person in rendered:
         render_person(cfg, person)
+    if rendered and cfg.systemctl:
+        units.run("daemon-reload")  # a person file's class changes their unit's drop-in
+    for person in rendered:
         if args.restart:
             units.restart(person.id)
         print(f"rendered {person.id}" + (" and restarted" if args.restart else ""))
+
+
+def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    settings = load_settings(args.person_file or settings_path(cfg, person.id))
+    lines = compare(
+        cfg,
+        person,
+        settings,
+        persona_dir=args.persona_dir,
+        env_file=args.env,
+        also_env=args.also_env or (),
+    )
+    for line in lines:
+        print(line)
+    if lines:
+        msg = f"{len(lines)} difference(s) between {person.id}'s render and what they run"
+        raise CliError(msg)
+    print(f"{person.id}: the render matches what they run")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -363,6 +396,21 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("who", nargs="?")
     rd.add_argument("--restart", action="store_true")
     rd.set_defaults(func=cmd_render)
+
+    par = sub.add_parser(
+        "parity", help="compare someone's render with what they run now (names only)"
+    )
+    par.add_argument("who")
+    par.add_argument("--persona-dir", type=Path, required=True, help="their personas directory")
+    par.add_argument("--env", type=Path, required=True, help="the env file their Huxley reads")
+    par.add_argument(
+        "--also-env",
+        type=Path,
+        action="append",
+        help="another env file the template unit reads for them (openai.env, secrets.env)",
+    )
+    par.add_argument("--person-file", type=Path, help="a draft person file (default: theirs)")
+    par.set_defaults(func=cmd_parity)
     return parser
 
 
@@ -372,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     db = Database(cfg.db_path)
     try:
         args.func(cfg, db, Units(cfg), args)
-    except CliError as exc:
+    except (CliError, PersonFileError) as exc:
         print(f"huxley-users: {exc}", file=sys.stderr)
         return 2
     finally:

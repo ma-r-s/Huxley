@@ -646,6 +646,8 @@ The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to
 | `front.admin.out_of_reach` | An allowance or revoke for someone whose Huxley runs on its own server (status `elsewhere`, T1.66): refused, the page says why. | `person`, `action` (`limits`, `revoke`), `status` |
 | `front.admin.invited` / `front.admin.limits` / `front.admin.revoked` | The owner made an invite, changed an allowance, revoked someone, from the People page. | `person`, `peer`; `hint`, `daily_usd`, `total_usd`; the old and new allowances; `was` |
 | `front.feedback` | "Report a problem". The note is also in the database (`huxley-users feedback`). | `persona`, `turn_id`, `note` (first 500 characters) |
+| `front.person.unit` | A person's unit drop-in written or removed (their person file's class changed, T1.66). | `person`, `dropin` (`household`, `removed`) |
+| `front.render.kept` | A render found a real file or folder where it links what the persona ships (`sounds/`, `books/`) and left it: someone put it there by hand. | `person`, `path` |
 | `front.unit.failed` / `front.unit.skipped` | A `systemctl --user` call failed; or wasn't made (`systemctl = false`). | `args`, `code`, `stderr` |
 
 The app adds its own `client_event`s, in the person's Huxley log as `client.front.*`: `front.mic_constraints` (`echo_cancellation`, `ios_browser`), `front.wake_lock` (`acquired`, `failed`, `unsupported`), `front.page_reload` (`reason`: `stuck_connecting`, a socket WebKit left stuck after the background; `halt_return`, back to the front on a stopped screen).

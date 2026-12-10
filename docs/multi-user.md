@@ -31,7 +31,7 @@ So **many people means many agents**: each person gets their own Huxley process 
         v
  huxley-person@<id>  one always-on Huxley per person   (systemd user unit)
    ~/huxley-people/<id>/: personas (rendered with their timezone and name), data, logs
-   memory-capped, behind grandpa's server for CPU and disk, after it at boot
+   testers memory-capped and last for CPU and disk; household people first (T1.66)
         |  TLS
         v
  OpenAI: the org's one project (Default), the same key and $30 cap as grandpa's server

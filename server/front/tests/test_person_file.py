@@ -1,0 +1,269 @@
+"""T1.66: a person file instead of a code path. A household person's
+persona passes through as written; a tester renders exactly as before."""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+import yaml
+
+from huxley_front.cli import main
+from huxley_front.parity import compare, read_env, yaml_diff
+from huxley_front.people import render_person, settings_path, write_unit_dropin
+from huxley_front.person_file import (
+    HOUSEHOLD,
+    PersonFileError,
+    PersonSettings,
+    load_settings,
+    merge,
+    unit_dropin,
+)
+from tests.conftest import REPO, add
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from huxley_front.config import FrontConfig
+    from huxley_front.db import Database, Person
+
+# What the repo ships for the household persona: never its data/.
+SHIPPED = ("persona.yaml", "README.md", "books", "sounds")
+
+HOUSEHOLD_FILE = """\
+class: household
+personas: [abuelos]
+persona: abuelos
+persona_at_boot: true
+env:
+  HUXLEY_EVENT_NAMES: phone.status
+"""
+
+
+@pytest.fixture
+def with_abuelos(cfg: FrontConfig) -> FrontConfig:
+    src = REPO / "server" / "personas" / "abuelos"
+    dst = cfg.personas_dir / "abuelos"
+    dst.mkdir(parents=True)
+    for name in SHIPPED:
+        if (src / name).is_dir():
+            shutil.copytree(src / name, dst / name)
+        else:
+            shutil.copy(src / name, dst / name)
+    return cfg
+
+
+def _household(cfg: FrontConfig, db: Database, text: str = HOUSEHOLD_FILE) -> Person:
+    person = add(db, name="Grandpa", timezone="America/Bogota")
+    path = settings_path(cfg, person.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return person
+
+
+def _loaded(path: Path) -> dict[str, object]:
+    data = yaml.safe_load(path.read_text())
+    assert isinstance(data, dict)
+    return data
+
+
+def test_no_file_is_a_tester(tmp_path: Path) -> None:
+    settings = load_settings(tmp_path / "missing.yaml")
+    assert settings == PersonSettings()
+    assert settings.tester and settings.wants_secret and settings.keep_days == 30
+    assert unit_dropin(settings) is None
+
+
+def test_a_tester_file_renders_byte_for_byte_like_no_file(cfg: FrontConfig, db: Database) -> None:
+    person = add(db, timezone="America/Los_Angeles")
+    root = render_person(cfg, person)
+    before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    settings_path(cfg, person.id).write_text("class: tester\n")
+    render_person(cfg, person)
+    after = {
+        p.relative_to(root): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file() and p.name != "person.yaml"
+    }
+    assert after == before
+
+
+def test_household_persona_is_theirs_as_written(with_abuelos: FrontConfig, db: Database) -> None:
+    cfg = with_abuelos
+    person = _household(cfg, db)
+    root = render_person(cfg, person)
+    raw = _loaded(cfg.personas_dir / "abuelos" / "persona.yaml")
+    rendered = _loaded(root / "personas" / "abuelos" / "persona.yaml")
+    # No name line (his prompt forbids names), his own news place, his
+    # recording: nothing a tester's render changes.
+    assert rendered == raw
+    assert "recording" in rendered
+    # What the persona ships besides its YAML: the spoken "unavailable"
+    # clip and the Spotify shelf.
+    out = root / "personas" / "abuelos"
+    assert (out / "sounds" / "unavailable.wav").is_file()
+    assert (out / "books" / "shelf.json").is_file()
+    # Only his persona is rendered; the testers' are not.
+    assert not (root / "personas" / "chief").exists()
+
+
+def test_household_env(with_abuelos: FrontConfig, db: Database) -> None:
+    cfg = with_abuelos
+    person = _household(cfg, db)
+    env = read_env(render_person(cfg, person) / "huxley.env")
+    assert env["HUXLEY_PERSONA"] == "abuelos"
+    assert env["HUXLEY_PERSONA_AT_BOOT"] == "true"
+    assert env["HUXLEY_EVENT_NAMES"] == "phone.status"
+    assert env["TZ"] == "America/Bogota"
+    # His walkie connects straight to his Huxley until the device door:
+    # a connect secret would lock it out. And his logs are kept.
+    assert "HUXLEY_CONNECT_SECRET" not in env
+    assert "HUXLEY_LOG_KEEP_DAYS" not in env
+
+
+def test_secret_and_keep_days_can_be_set(with_abuelos: FrontConfig, db: Database) -> None:
+    cfg = with_abuelos
+    person = _household(cfg, db, HOUSEHOLD_FILE + "connect_secret: true\nlog_keep_days: 90\n")
+    env = read_env(render_person(cfg, person) / "huxley.env")
+    assert env["HUXLEY_CONNECT_SECRET"] == person.connect_secret
+    assert env["HUXLEY_LOG_KEEP_DAYS"] == "90"
+
+
+def test_overlay_merges_replaces_and_deletes(with_abuelos: FrontConfig, db: Database) -> None:
+    cfg = with_abuelos
+    text = HOUSEHOLD_FILE + (
+        "overlay:\n"
+        "  abuelos:\n"
+        "    skills:\n"
+        "      news: {location: Elsewhere}\n"
+        "      spotify: null\n"
+        "    constraints: [never_say_no]\n"
+    )
+    person = _household(cfg, db, text)
+    rendered = _loaded(render_person(cfg, person) / "personas" / "abuelos" / "persona.yaml")
+    raw = _loaded(cfg.personas_dir / "abuelos" / "persona.yaml")
+    skills = rendered["skills"]
+    raw_skills = raw["skills"]
+    assert isinstance(skills, dict) and isinstance(raw_skills, dict)
+    assert skills["news"]["location"] == "Elsewhere"
+    assert skills["news"]["latitude"] == raw_skills["news"]["latitude"]  # merged, not replaced
+    assert "spotify" not in skills
+    assert rendered["constraints"] == ["never_say_no"]
+    assert yaml_diff(raw, rendered) == [
+        "differs: constraints",
+        "differs: skills.news.location",
+        "only theirs: skills.spotify",
+    ]
+
+
+def test_merge_leaves_its_input_alone() -> None:
+    base = {"a": {"b": [1, 2]}, "c": 1}
+    out = merge(base, {"a": {"b": [3]}, "c": None, "d": {"e": 1}})
+    assert out == {"a": {"b": [3]}, "d": {"e": 1}}
+    assert base == {"a": {"b": [1, 2]}, "c": 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "fragment"),
+    [
+        ("colour: blue\n", "unknown setting"),
+        ("class: vip\n", "class must be"),
+        ("personas: []\n", "non-empty list"),
+        ("personas: [abuelos]\npersona: chief\n", "not in personas"),
+        ("persona_at_boot: yes please\n", "true or false"),
+        ("log_keep_days: -1\n", "whole number"),
+        ("env: {HUXLEY_SERVER_PORT: 1}\n", "set by the front"),
+        ("env: {PATH: /tmp}\n", "not a HUXLEY_ setting"),
+        ("env: {HUXLEY_X: [1]}\n", "single value"),
+        ("overlay: {abuelos: [1]}\n", "must be a mapping"),
+        ("- a list\n", "must be a mapping"),
+    ],
+)
+def test_bad_files_are_refused(tmp_path: Path, text: str, fragment: str) -> None:
+    path = tmp_path / "person.yaml"
+    path.write_text(text)
+    with pytest.raises(PersonFileError, match=fragment):
+        load_settings(path)
+
+
+def test_a_persona_the_repo_lacks_is_refused(cfg: FrontConfig, db: Database) -> None:
+    person = _household(cfg, db)  # no abuelos in this checkout
+    with pytest.raises(PersonFileError, match="no persona 'abuelos'"):
+        render_person(cfg, person)
+
+
+def test_unit_dropin_only_for_household(cfg: FrontConfig, tmp_path: Path) -> None:
+    on = replace(cfg, systemctl=True, units_dir=tmp_path / "units")
+    household = PersonSettings(klass=HOUSEHOLD)
+    path = on.units_dir / "huxley-person@grandpa.service.d" / "person.conf"
+    assert write_unit_dropin(on, "grandpa", household) is True
+    text = path.read_text()
+    # Never gives up (walkie traffic never passes the front to start it
+    # again) and is never behind the testers.
+    assert "StartLimitIntervalSec=0" in text
+    assert "MemoryMax=infinity" in text and "OOMScoreAdjust=0" in text
+    assert write_unit_dropin(on, "grandpa", household) is False
+    assert write_unit_dropin(on, "grandpa", PersonSettings()) is True
+    assert not path.exists()
+
+
+def test_the_template_waits_for_nobody() -> None:
+    unit = (REPO / "scripts" / "pi" / "huxley-person@.service").read_text()
+    assert "8765" not in unit
+    assert "EnvironmentFile=-%h/huxley-people/%i/secrets.env" in unit
+
+
+def test_parity_with_what_he_runs(
+    with_abuelos: FrontConfig, db: Database, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = with_abuelos
+    person = _household(cfg, db)
+    theirs = tmp_path / "theirs"
+    shutil.copytree(cfg.personas_dir, theirs)
+    secret = "s3cret-value-never-printed"
+    env = tmp_path / ".env"
+    env.write_text(
+        f"HUXLEY_PERSONA=abuelos\nHUXLEY_PERSONA_AT_BOOT=true\nHUXLEY_DEVICE_TOKEN={secret}\n"
+        "HUXLEY_EVENT_NAMES=phone.status\nHUXLEY_SERVER_PORT=1\n"
+    )
+    secrets = tmp_path / "secrets.env"
+    secrets.write_text(f"HUXLEY_DEVICE_TOKEN={secret}\n")
+    lines = compare(
+        cfg,
+        person,
+        load_settings(settings_path(cfg, person.id)),
+        persona_dir=theirs,
+        env_file=env,
+        also_env=[secrets],
+    )
+    assert lines == [
+        "env: only rendered: HUXLEY_LOG_FILE",
+        "env: only rendered: HUXLEY_SERVER_HOST",
+        "env: only rendered: TZ",
+        "env: differs: HUXLEY_SERVER_PORT",
+    ]
+    # The CLI: names only, and a failing exit while anything differs.
+    db.close()
+    config = tmp_path / "front.toml"
+    config.write_text(
+        "\n".join(
+            [
+                f'db_path = "{cfg.db_path}"',
+                f'people_root = "{cfg.people_root}"',
+                f'repo_root = "{cfg.repo_root}"',
+                "systemctl = false",
+            ]
+        )
+    )
+    argv = ["--config", str(config), "parity", person.id, "--persona-dir", str(theirs)]
+    code = main([*argv, "--env", str(env), "--also-env", str(secrets)])
+    out = capsys.readouterr()
+    assert code == 2
+    assert "differs: HUXLEY_SERVER_PORT" in out.out
+    assert secret not in out.out + out.err
+    # A shipped file he has and the render lacks is named.
+    (theirs / "abuelos" / "sounds" / "extra.wav").write_bytes(b"x")
+    assert main([*argv, "--env", str(env)]) == 2
+    assert "persona abuelos: sounds differs" in capsys.readouterr().out
