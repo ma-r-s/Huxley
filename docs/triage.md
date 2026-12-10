@@ -6486,3 +6486,42 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 **Plan v2** (2026-12-09, after Mario: "I really want to get to the point where my grandpa is just an implementation of Huxley, like one of the clients using the server, but nothing special in code. ... What are we missing?"): the first plan made his process like the testers' but kept his walkie's door, device builds, ops scripts and monitoring hand-made for him. Done is now **the second walkie**: a second person with a walkie, the keeper, Telegram and Spotify, set up only through `huxley-users` and the People page, no edits anywhere, and grandpa exactly what those commands produce. A fresh critic read the draft against the code: keep one process per person; a person file with a narrow persona overlay (not ten settings, not columns); `tester` and `household` classes; the existing `~/huxley` and `~/huxley-front` as rings (not release folders); a small `huxley-door` apart from the front routing devices by token digest (not a hostname per person: the tunnel API replaces the whole route list); cut moving his facts out of his 1,238-line prompt, stock images and the `tell me` allowance. It found what would break him if moved today (all verified): the template waits on 8765 and stops after 10 failures; the renderer changes his news place, adds a name line his prompt forbids, drops recording, his `sounds/` and `books/`, and his env's tokens; the connect secret gates `/health` for every probe; Spotify's Soloist is one container defaulting to his persona; backups are one same-disk snapshot. The plan and order: [`docs/multi-user.md`](./multi-user.md#one-kind-of-person-t166). The S2 card (ten settings) withdrawn.
 
 **Lessons**: a front written to "never touch grandpa" kept him safe and also made him a second kind of person; the right line is a setting per person, never a separate system. A local server from before a change can read a new row with old code first (it stored a position past his history): on the Pi, deploy before `adopt`.
+
+## T1.67: Huxley on his phone, with a Bluetooth talk button (2026-12-09)
+
+**Status**: `proposal` (2026-12-09: evidence and research done; Mario decides whether to test it before T1.64's spin 1) · **Effort**: M (a talk mode in the keeper app, one button, a week in his hands)
+
+**Validated**: Mario, 2026-12-09, asked whether he is spending a lot of time getting Huxley onto custom hardware when he could hack this Android phone to do the job well. Measured on his phone the same day (call log, usage stats):
+
+- He places 4-5 calls a day and answers about 90 % of calls himself.
+- Holding the power button for Gemini is the thing he does most on the phone: 305 opens in a month.
+
+So he already works one physical button on this phone many times a day. The walkie also lives on this phone's hotspot (T1.63). That means two devices to charge, and a chain that once broke for 18 days.
+
+**Research** (a subagent, sources in its report; the unverified items are marked):
+
+- **The phone's own keys are out.**
+  - Apps get no key presses while the screen is off, only wake keys. Zello and Button Mapper both say screen-off use needs an external button or root.
+  - Holding power goes to the default assistant (`ROLE_ASSISTANT`). Taking it would replace Gemini, which places his calls, and the app probably sees the press but not the release. Not chosen.
+- **A Bluetooth LE button works with the screen off.** Candidates are the Flic 2 (about US$35) and the Pryme BT-PTT (about US$33-45). The app reads raw press and release over its own Bluetooth link, so the screen doesn't matter while the app is alive. Flic's SDK recommends a foreground service.
+- **Starting the microphone needs a visible screen.** Since Android 14, a microphone foreground service can't start from the background or from boot. The keeper already wakes and unlocks the screen for the hotspot (no PIN), so it could open its own screen once after a restart to start it. This is an inference to test.
+- **Xiaomi's app killer is rated the worst** (dontkillmyapp). The keeper's self-repair (T1.63 v5) is already measured surviving it on this phone.
+- **Rugged phones with a talk key don't settle it.** Samsung's XCover7 documents press and release broadcasts, but not whether they arrive with the screen off, and it isn't in stock in Colombia.
+
+**Design sketch**: keeper v6 gets a talk mode.
+
+- A microphone foreground service speaks the walkie's protocol (`docs/protocol.md`) to the same server, under a device id of its own.
+- Pressing the button opens a turn and releasing it commits, so the walkie-talkie rule holds.
+- The answer plays on the phone's speaker.
+- Gemini, calls and the answer swipe are untouched.
+
+**The test** (a week in his hands, the walkie kept as it is):
+
+- Does he find and hold the button?
+- Is the phone's speaker loud enough?
+- Does the service survive the killer, restarts and calls?
+- What does it cost in battery on a phone that is also the hotspot?
+
+**Against**: still two objects, and a small button can get lost. The speaker is in his hand, not at his ear. Android changes its background rules every year. A call takes the audio mid-turn.
+
+**If it holds up**: one device to charge, and the walkie's network problem disappears. T1.64's board stops being urgent and the walkie becomes optional. It also fits T1.66, which makes him one more client of the server.
