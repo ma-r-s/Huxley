@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -149,3 +150,72 @@ def test_a_long_old_file_is_read_over_passes(
         passes += 1
     assert passes >= 4
     assert _today_total(db, person.id) == (0.015, 12)
+
+
+def _archive(log: Path, name: str, mtime: int, *lines: str) -> None:
+    path = log.with_name(name)
+    _append(path, *lines)
+    os.utime(path, (mtime, mtime))
+
+
+def test_first_read_counts_the_rotated_logs_too(cfg: FrontConfig, db: Database) -> None:
+    # Someone whose Huxley ran before the front read them: their history
+    # counts, oldest first, whatever the names say (formats changed).
+    person = add(db)
+    render_person(cfg, person)
+    log = log_path(cfg, person.id)
+    _archive(log, "huxley_20261201T100000.log", 1_000_200, _cost(0.004))
+    _archive(log, "huxley_2026-11-30_10-00-00.log", 1_000_100, _cost(0.002), _cost(0.002))
+    _append(log, _cost(0.001))
+    assert read_person(db, cfg, person) == 4
+    assert _today_total(db, person.id) == (0.009, 4)
+    assert read_person(db, cfg, person) == 0
+    _append(log, _cost(0.001))
+    assert read_person(db, cfg, person) == 1
+    assert _today_total(db, person.id) == (0.01, 5)
+
+
+def test_two_restarts_between_passes(cfg: FrontConfig, db: Database) -> None:
+    person = add(db)
+    render_person(cfg, person)
+    log = log_path(cfg, person.id)
+    _append(log, _cost(0.001))
+    read_person(db, cfg, person)
+    _append(log, _cost(0.002))
+    log.rename(log.with_name("huxley_a.log"))
+    os.utime(log.with_name("huxley_a.log"), (2_000_000, 2_000_000))
+    _append(log, _cost(0.004))
+    log.rename(log.with_name("huxley_b.log"))
+    os.utime(log.with_name("huxley_b.log"), (2_000_100, 2_000_100))
+    _append(log, _cost(0.008))
+    assert read_person(db, cfg, person) == 3
+    assert _today_total(db, person.id) == (0.015, 4)
+    assert read_person(db, cfg, person) == 0
+
+
+def test_history_is_read_over_passes(
+    cfg: FrontConfig, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = add(db)
+    render_person(cfg, person)
+    log = log_path(cfg, person.id)
+    line = _cost(0.001)
+    for n in range(5):
+        _archive(log, f"huxley_{n}.log", 3_000_000 + n, line, line, line)
+    _append(log, line)
+    monkeypatch.setattr(spend, "MAX_READ_BYTES", len(line) * 2 + 2)
+    passes = 0
+    while read_person(db, cfg, person):
+        passes += 1
+    assert passes >= 7
+    assert _today_total(db, person.id) == (0.016, 16)
+    assert read_person(db, cfg, person) == 0
+
+
+def test_no_history_starts_at_the_top(cfg: FrontConfig, db: Database) -> None:
+    person = add(db)
+    render_person(cfg, person)
+    log = log_path(cfg, person.id)
+    _append(log, _cost(0.001), _cost(0.001))
+    assert read_person(db, cfg, person) == 2
+    assert db.log_position(person.id) == (log.stat().st_ino, log.stat().st_size)
