@@ -237,7 +237,7 @@ def env_text(person: Person, cfg: FrontConfig, settings: PersonSettings | None =
     settings = settings or PersonSettings()
     lines = [
         "# Written by huxley-front (docs/multi-user.md); re-rendered on every change.",
-        "HUXLEY_SERVER_HOST=127.0.0.1",
+        f"HUXLEY_SERVER_HOST={'0.0.0.0' if settings.lan else '127.0.0.1'}",
         f"HUXLEY_SERVER_PORT={person.port}",
     ]
     if settings.wants_secret:

@@ -19,7 +19,7 @@ import yaml
 from huxley_front.people import render_into
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from huxley_front.config import FrontConfig
     from huxley_front.db import Person
@@ -82,8 +82,11 @@ def compare(
     persona_dir: Path,
     env_file: Path,
     also_env: Sequence[Path] = (),
+    assume: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Every difference between the render and what they run, by name."""
+    """Every difference between the render and what they run, by name.
+    `assume`: what they run with but their env file doesn't say (the
+    runtime's defaults, the box's timezone); their file wins."""
     out: list[str] = []
     names = settings.personas or tuple(offer.name for offer in cfg.personas)
     with tempfile.TemporaryDirectory(prefix="huxley-parity-") as tmp:
@@ -108,7 +111,7 @@ def compare(
         ours_env = read_env(root / "huxley.env")
         for extra in also_env:
             ours_env.update(read_env(extra))
-    theirs_env = read_env(env_file)
+    theirs_env = {**(assume or {}), **read_env(env_file)}
     out += [f"env: only theirs: {k}" for k in sorted(theirs_env.keys() - ours_env.keys())]
     out += [f"env: only rendered: {k}" for k in sorted(ours_env.keys() - theirs_env.keys())]
     out += [

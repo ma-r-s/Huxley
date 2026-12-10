@@ -12,6 +12,7 @@ rendered exactly as before it existed.
     persona_at_boot: true       # skip the 'pick a persona' step on connect
     log_keep_days: 0            # 0 keeps every log; default: tester 30, household the runtime's
     connect_secret: false       # default: tester yes, household no (until the device door)
+    lan: true                   # listen on every address, not only 127.0.0.1 (a walkie at home)
     env:                        # more runtime settings; secrets go in secrets.env
       HUXLEY_EVENT_NAMES: phone.status
     overlay:                    # merged onto a persona: maps merge, lists replace, null deletes
@@ -64,7 +65,7 @@ FRONT_KEYS = frozenset(
 _ENV_NAME = re.compile(r"HUXLEY_[A-Z0-9_]+")
 _PERSONA_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _KEYS = frozenset(
-    {"class", "personas", "persona", "persona_at_boot", "log_keep_days", "connect_secret"}
+    {"class", "personas", "persona", "persona_at_boot", "log_keep_days", "connect_secret", "lan"}
     | {"env", "overlay"}
 )
 
@@ -81,6 +82,7 @@ class PersonSettings:
     persona_at_boot: bool = False
     log_keep_days: int | None = None
     connect_secret: bool | None = None
+    lan: bool = False
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
@@ -143,7 +145,7 @@ def load_settings(path: Path) -> PersonSettings:
         if personas is not None and persona not in personas:
             raise _fail(path, f"persona {persona!r} is not in personas")
 
-    for key in ("persona_at_boot", "connect_secret"):
+    for key in ("persona_at_boot", "connect_secret", "lan"):
         if key in raw and not isinstance(raw[key], bool):
             raise _fail(path, f"{key} must be true or false")
     keep = raw.get("log_keep_days")
@@ -182,6 +184,7 @@ def load_settings(path: Path) -> PersonSettings:
         persona_at_boot=bool(raw.get("persona_at_boot", False)),
         log_keep_days=keep,
         connect_secret=raw.get("connect_secret"),
+        lan=bool(raw.get("lan", False)),
         env=env,
         overlay=overlay,
     )

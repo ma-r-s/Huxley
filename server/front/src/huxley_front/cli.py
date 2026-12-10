@@ -12,7 +12,7 @@
     huxley-users spend                  today, this month, per person
     huxley-users feedback               the latest "Report a problem" notes
     huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
-    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--person-file F]
+    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V]
                                         render them into a scratch directory from their person
                                         file and list what differs from what they run (names only)
     huxley-users adopt grandpa --name N --logs DIR --port 8765 --timezone TZ
@@ -314,6 +314,14 @@ def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
         print(f"rendered {person.id}" + (" and restarted" if args.restart else ""))
 
 
+def _assumption(text: str) -> tuple[str, str]:
+    key, sep, value = text.partition("=")
+    if not sep or not key:
+        msg = f"--assume takes KEY=VALUE, not {text!r}"
+        raise CliError(msg)
+    return key, value
+
+
 def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
     settings = load_settings(args.person_file or settings_path(cfg, person.id))
@@ -324,6 +332,7 @@ def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
         persona_dir=args.persona_dir,
         env_file=args.env,
         also_env=args.also_env or (),
+        assume=dict(_assumption(a) for a in args.assume or ()),
     )
     for line in lines:
         print(line)
@@ -408,6 +417,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         action="append",
         help="another env file the template unit reads for them (openai.env, secrets.env)",
+    )
+    par.add_argument(
+        "--assume",
+        action="append",
+        metavar="KEY=VALUE",
+        help="what they run with that their env file doesn't say (a default, the box's TZ)",
     )
     par.add_argument("--person-file", type=Path, help="a draft person file (default: theirs)")
     par.set_defaults(func=cmd_parity)

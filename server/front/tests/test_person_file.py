@@ -129,6 +129,14 @@ def test_secret_and_keep_days_can_be_set(with_abuelos: FrontConfig, db: Database
     env = read_env(render_person(cfg, person) / "huxley.env")
     assert env["HUXLEY_CONNECT_SECRET"] == person.connect_secret
     assert env["HUXLEY_LOG_KEEP_DAYS"] == "90"
+    assert env["HUXLEY_SERVER_HOST"] == "127.0.0.1"
+
+
+def test_lan_listens_everywhere(with_abuelos: FrontConfig, db: Database) -> None:
+    cfg = with_abuelos
+    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    env = read_env(render_person(cfg, person) / "huxley.env")
+    assert env["HUXLEY_SERVER_HOST"] == "0.0.0.0"
 
 
 def test_overlay_merges_replaces_and_deletes(with_abuelos: FrontConfig, db: Database) -> None:
@@ -244,6 +252,23 @@ def test_parity_with_what_he_runs(
         "env: only rendered: TZ",
         "env: differs: HUXLEY_SERVER_PORT",
     ]
+    # What he runs with but his file doesn't say: stated, not hidden.
+    assumed = {
+        "HUXLEY_LOG_FILE": "logs/huxley.log",
+        "HUXLEY_SERVER_HOST": "127.0.0.1",
+        "TZ": "America/Bogota",
+        "HUXLEY_SERVER_PORT": "9",  # his file says 1: his file wins
+    }
+    still = compare(
+        cfg,
+        person,
+        load_settings(settings_path(cfg, person.id)),
+        persona_dir=theirs,
+        env_file=env,
+        also_env=[secrets],
+        assume=assumed,
+    )
+    assert still == ["env: differs: HUXLEY_SERVER_PORT"]
     # The CLI: names only, and a failing exit while anything differs.
     db.close()
     config = tmp_path / "front.toml"
@@ -267,3 +292,5 @@ def test_parity_with_what_he_runs(
     (theirs / "abuelos" / "sounds" / "extra.wav").write_bytes(b"x")
     assert main([*argv, "--env", str(env)]) == 2
     assert "persona abuelos: sounds differs" in capsys.readouterr().out
+    assert main([*argv, "--env", str(env), "--assume", "nonsense"]) == 2
+    assert "KEY=VALUE" in capsys.readouterr().err
