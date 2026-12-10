@@ -42,6 +42,7 @@ import structlog
 from aiohttp import web
 
 from huxley_front.db import clean_name, local_day, now_utc, parse_iso
+from huxley_front.design import FONT_CSP, THEME_COLOR, page
 from huxley_front.people import invite, invite_message, render_person
 from huxley_front.state import STATE
 
@@ -58,7 +59,7 @@ RETRY_BIND_SECONDS = 30.0
 
 _HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
+        f"default-src 'none'; {FONT_CSP}; img-src 'self'; "
         "manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -109,52 +110,142 @@ async def _guard(
 
 # -- the page ---------------------------------------------------------------
 
-_STYLE = """
-:root { color-scheme: light dark; }
-body { font: 17px/1.45 -apple-system, system-ui, sans-serif; margin: 0;
-  background: #0f1115; color: #e9e9ee; }
-main { max-width: 36rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
-h1 { font-size: 1.7rem; margin: .5rem 0 .25rem; }
-h2 { font-size: 1.15rem; margin: 0; }
-.muted, small { color: #9a9caa; }
-.month { margin: 0 0 1.25rem; }
-.card { background: #181b22; border-radius: 1rem; padding: 1rem; margin: 0 0 .9rem; }
-.row { display: flex; gap: .5rem; align-items: center; margin-top: .6rem; }
-.row input { flex: 1; min-width: 0; }
-input, textarea { font: inherit; box-sizing: border-box; padding: .55rem .75rem;
-  border-radius: .6rem; border: 1px solid #3a3d47; background: #0f1115; color: #e9e9ee; }
-textarea { width: 100%; }
-button, .button { font: inherit; font-weight: 600; padding: .55rem 1rem; border: 0;
-  border-radius: 999px; background: #e9e9ee; color: #0f1115; text-decoration: none;
-  display: inline-block; }
-.danger { background: #5a1f24; color: #ffd9dc; }
-.tag { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; background: #2a2e38; }
-.note { border-left: 3px solid #3a3d47; padding-left: .75rem; margin: .75rem 0; }
-.error { color: #ff9b9b; }
-a { color: #8fb4ff; }
+# The People page's own pieces on top of design.CSS: numbers as numbers,
+# a meter per allowance, edits folded away until asked for.
+_CSS = """
+h1.title { margin-top: 4px; }
+.num { font-family: var(--hux-serif); font-weight: 400; line-height: 1; letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums; }
+.of { color: var(--hux-fg-dim); font-size: 13px; }
+.meter { height: 6px; border-radius: 999px; background: var(--hux-fg-faint);
+  border: 1px solid var(--hux-fg-line); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--hux-fg);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--hux-fg) 50%, transparent); }
+.meter.full i { background: repeating-linear-gradient(135deg, var(--hux-fg) 0 6px,
+  color-mix(in oklab, var(--hux-fg) 60%, transparent) 6px 12px); }
+.month .figure { display: flex; align-items: baseline; gap: 10px; }
+.month .num { font-size: 56px; }
+.month .meter { height: 10px; }
+.counts { display: flex; gap: 18px; }
+.counts b { font-family: var(--hux-serif); font-weight: 400; font-size: 22px; margin-right: 4px; }
+.who { display: flex; align-items: center; gap: 12px; }
+.who .dot { margin-top: 2px; }
+.who h2 { font-family: var(--hux-serif); font-weight: 400; font-size: 28px; line-height: 1.05;
+  margin: 0 0 4px; overflow-wrap: anywhere; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr .7fr; gap: 8px; }
+.tiles.two { grid-template-columns: 1fr 1fr; }
+.tile { border: 1px solid var(--hux-fg-line); border-radius: 14px; padding: 10px 11px;
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tile .num { font-size: 30px; }
+.tile .eyebrow { font-size: 10px; }
+.person.revoked { opacity: .6; }
+details.edit > summary { list-style: none; align-self: flex-start; }
+details.edit > summary::-webkit-details-marker { display: none; }
+details.edit[open] > summary { background: var(--hux-fg-faint); border-color: var(--hux-fg); }
+.edit-body { display: flex; flex-direction: column; gap: 18px; margin-top: 14px; }
+details.edit form { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 10px; align-items: flex-end; }
+.row > .field { flex: 1; min-width: 0; }
+.row .btn { flex: 0 0 auto; align-self: flex-end; padding: 15px 18px; }
+.revoke { color: var(--hux-fg-dim); font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
+  align-self: flex-start; }
+.cardtitle { font-family: var(--hux-serif); font-weight: 400; font-size: 30px; line-height: 1.05;
+  margin: 0; }
+.invite form { display: flex; flex-direction: column; gap: 14px; }
+.note .quote { font-family: var(--hux-serif); font-style: italic; font-size: 19px; line-height: 1.3;
+  overflow-wrap: anywhere; }
+.ready textarea { min-height: 200px; }
+.stack, .stack form { display: flex; flex-direction: column; gap: 10px; }
+.layout, .primary, .side, .people { display: flex; flex-direction: column; gap: 18px; }
+.people-head { display: none; }
+.hint-fine { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .hint-touch { display: none; }
+  .hint-fine { display: inline; }
+}
+
+/* Wide screens (the owner's Mac): the people as a table, one row each,
+   columns shared across rows (subgrid). From 1100 px invite and notes move
+   into a side column; between, they sit side by side under the table. */
+@media (min-width: 760px) {
+  main.wide { max-width: 1180px; padding-left: 40px; padding-right: 40px; gap: 22px; }
+  main.wide h1.title { font-size: 56px; }
+  .side { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .month { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    column-gap: 32px; row-gap: 10px; padding: 18px 22px; }
+  .month .eyebrow { grid-column: 1 / -1; }
+  .month .num { font-size: 52px; }
+  .people { display: grid; gap: 0; border: 1px solid var(--hux-fg-line);
+    background: var(--hux-fg-faint); border-radius: 18px; overflow: hidden;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .55fr) auto; }
+  .people-head { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;
+    column-gap: 18px; padding: 14px 20px 12px; }
+  .people > .person { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid;
+    column-gap: 18px; row-gap: 0; align-items: center; position: relative; border: 0;
+    border-top: 1px solid var(--hux-fg-line); border-radius: 0; background: transparent;
+    padding: 16px 20px; transition: background 160ms ease; }
+  .people > .person:hover { background: var(--hux-fg-faint); }
+  .people > .person.revoked { opacity: .55; }
+  .person .who h2 { font-size: 24px; margin-bottom: 3px; }
+  .person .tiles, .person .tiles.two { display: contents; }
+  .person .tile { border: 0; border-radius: 0; padding: 0; gap: 5px; }
+  .person .tile .eyebrow { display: none; }
+  .person.invited .tile .eyebrow { display: block; }
+  .person .tile .num { font-size: 26px; }
+  .person .tile .meter { max-width: 150px; }
+  /* The Edit button holds the last column; its panel opens under the row. */
+  .people-head > span:last-child { width: 76px; }
+  .person details.edit { grid-column: 1 / -1; }
+  .person details.edit > summary { position: absolute; right: 20px; top: 22px;
+    padding: 9px 18px; }
+  .person .edit-body { flex-direction: row; flex-wrap: wrap; align-items: flex-end;
+    gap: 16px 28px; margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--hux-fg-line); }
+  .person .edit-body form { flex: 1 1 260px; }
+  .person .edit-body .revoke { align-self: center; }
+  .note .quote { font-size: 17px; }
+}
+@media (min-width: 1100px) {
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px;
+    align-items: start; }
+  .side { display: flex; flex-direction: column; position: sticky; top: 28px; }
+}
 """
 
 _HEAD = (
-    '<meta name=viewport content="width=device-width,initial-scale=1">'
-    '<meta name=robots content="noindex">'
     '<link rel=manifest href="/manifest.json">'
     '<link rel=apple-touch-icon href="/icon.png">'
     '<meta name=apple-mobile-web-app-title content="People">'
     '<meta name=apple-mobile-web-app-capable content="yes">'
+    '<meta name=mobile-web-app-capable content="yes">'
+    '<meta name=apple-mobile-web-app-status-bar-style content="black-translucent">'
 )
 
 
-def _page(title: str, body: str) -> web.Response:
-    html = (
-        f"<!doctype html><html lang=en><head><meta charset=utf-8>{_HEAD}"
-        f"<title>{escape(title)}</title><style>{_STYLE}</style></head>"
-        f"<body><main>{body}</main></body></html>"
-    )
+def _page(title: str, body: str, *, wide: bool = False) -> web.Response:
+    html = page(title, body, head=_HEAD, css=_CSS, main_class="wide" if wide else "")
     return web.Response(text=html, content_type="text/html")
+
+
+def _top(front: FrontState, *, back: bool = False) -> str:
+    """The wordmark, and on the right either Back or grandpa's page."""
+    right = ""
+    if back:
+        right = '<a class=chip href="/">Back</a>'
+    elif front.cfg.caregiver_url:
+        right = (
+            f'<a class=chip href="{escape(front.cfg.caregiver_url)}">'
+            "<span class=dot></span>Grandpa&#x27;s walkie</a>"
+        )
+    return f"<div class=top><span class=wordmark>huxley</span>{right}</div>"
 
 
 def _money(usd: float) -> str:
     return f"${usd:.2f}" if usd >= 0.01 or usd == 0 else f"${usd:.3f}"
+
+
+def _cap(usd: float) -> str:
+    """An allowance: `$5`, `$0.50`."""
+    return f"${usd:g}" if usd == int(usd) else f"${usd:.2f}"
 
 
 def _when(text: str | None) -> str:
@@ -166,6 +257,25 @@ def _when(text: str | None) -> str:
     return f"{local:%b %d, %H:%M}"
 
 
+def _meter(used: float, cap: float, *, thick: bool = False) -> str:
+    share = 1.0 if cap <= 0 else min(used / cap, 1.0)
+    klass = "meter" + (" full" if share >= 1.0 else "")
+    label = f"{share:.0%} used"
+    return (
+        f'<div class="{klass}" role=meter aria-valuemin=0 aria-valuemax=100 '
+        f'aria-valuenow="{share * 100:.0f}" aria-label="{label}">'
+        f'<i style="width:{share * 100:.1f}%"></i></div>'
+    )
+
+
+def _tile(label: str, used: float, cap: float) -> str:
+    return (
+        f"<div class=tile><span class=eyebrow>{label}</span>"
+        f"<span><b class=num>{_money(used)}</b></span>"
+        f"<span class=of>of {_cap(cap)}</span>{_meter(used, cap)}</div>"
+    )
+
+
 def _person_card(front: FrontState, person: Person) -> str:
     db = front.db
     rows = [r for r in db.spend_rows() if r.person_id == person.id]
@@ -174,73 +284,123 @@ def _person_card(front: FrontState, person: Person) -> str:
     total_usd = sum(r.usd for r in rows)
     replies = sum(r.replies for r in rows)
     pid = escape(person.id)
-    name = escape(person.name) if person.name else "<span class=muted>(no name yet)</span>"
-    status = {
-        "active": "",
-        "invited": " <span class=tag>invited, not joined yet</span>",
-        "revoked": " <span class=tag>revoked</span>",
-    }.get(person.status, f" <span class=tag>{escape(person.status)}</span>")
-    head = f'<h2 id="p-{pid}">{name}{status}</h2><small>{pid} · last seen {_when(person.last_seen_at)}</small>'
+    name = escape(person.name) if person.name else "<span class=dim>No name yet</span>"
+    dot, state = {
+        "active": ("dot", f"Active &middot; seen {_when(person.last_seen_at)}"),
+        "invited": ("dot hollow", "invited, not joined yet"),
+        "revoked": ("dot off", "revoked"),
+    }.get(person.status, ("dot off", escape(person.status)))
+    head = (
+        f"<div class=who><span class='{dot}'></span><div>"
+        f'<h2 id="p-{pid}">{name}</h2><p class=eyebrow>{state}</p></div></div>'
+    )
     if person.status == "revoked":
-        return f"<section class=card>{head}</section>"
-    spend = (
-        f"<p>{_money(today_usd)} today of {_money(person.daily_usd)} · "
-        f"{_money(total_usd)} of {_money(person.total_usd)} in all · {replies} replies</p>"
+        return f"<section class='card person revoked' role=listitem>{head}</section>"
+    if person.status == "invited":
+        # Nothing spent yet: just what they'll get.
+        tiles = (
+            "<div class='tiles two'>"
+            f"<div class=tile><span class=eyebrow>A day</span><span><b class=num>{_cap(person.daily_usd)}</b></span></div>"
+            f"<div class=tile><span class=eyebrow>In all</span><span><b class=num>{_cap(person.total_usd)}</b></span></div>"
+            "</div>"
+        )
+    else:
+        tiles = (
+            "<div class=tiles>"
+            f"{_tile('Today', today_usd, person.daily_usd)}"
+            f"{_tile('In all', total_usd, person.total_usd)}"
+            f"<div class=tile><span class=eyebrow>Replies</span><span><b class=num>{replies}</b></span></div>"
+            "</div>"
+        )
+    edit = (
+        "<details class=edit><summary class='btn ghost'>Edit</summary><div class=edit-body>"
+        f'<form method=post action="/p/{pid}/name"><div class=row>'
+        f"<div class=field><label class=eyebrow for='n-{pid}'>Name</label>"
+        f"<input id='n-{pid}' name=name value=\"{escape(person.name)}\" maxlength=40 required "
+        "autocapitalize=words></div>"
+        "<button class='btn ghost'>Rename</button></div></form>"
+        f'<form method=post action="/p/{pid}/limits"><div class=row>'
+        f"<div class=field><label class=eyebrow for='d-{pid}'>A day</label><div class=money>"
+        f"<input id='d-{pid}' name=daily inputmode=decimal value=\"{person.daily_usd:g}\"></div></div>"
+        f"<div class=field><label class=eyebrow for='t-{pid}'>In all</label><div class=money>"
+        f"<input id='t-{pid}' name=total inputmode=decimal value=\"{person.total_usd:g}\"></div></div>"
+        "<button class='btn ghost'>Save</button></div></form>"
+        f'<a class=revoke href="/p/{pid}/revoke">Revoke</a>'
+        "</div></details>"
     )
-    rename = (
-        f'<form method=post action="/p/{pid}/name" class=row>'
-        f'<input name=name value="{escape(person.name)}" maxlength=40 aria-label="Name" required>'
-        "<button>Rename</button></form>"
+    klass = "card person invited" if person.status == "invited" else "card person"
+    return f"<section class='{klass}' role=listitem>{head}{tiles}{edit}</section>"
+
+
+def _month(front: FrontState, people: list[Person]) -> str:
+    used = front.db.month_usd()
+    cap = front.cfg.monthly_all_usd
+    active = sum(1 for p in people if p.status == "active")
+    invited = sum(1 for p in people if p.status == "invited")
+    return (
+        "<section class='card month'><span class=eyebrow>This month, everyone</span>"
+        f"<div class=figure><b class=num>{_money(used)}</b><span class=of>of {_cap(cap)}</span></div>"
+        f"{_meter(used, cap)}"
+        f"<div class='counts small dim'><span><b>{active}</b>active</span>"
+        f"<span><b>{invited}</b>invited</span></div></section>"
     )
-    limits = (
-        f'<form method=post action="/p/{pid}/limits" class=row>'
-        f'<small>Day $</small><input name=daily inputmode=decimal value="{person.daily_usd:g}" aria-label="Daily allowance">'
-        f'<small>All $</small><input name=total inputmode=decimal value="{person.total_usd:g}" aria-label="Total allowance">'
-        "<button>Save</button></form>"
-    )
-    revoke = f'<p><a href="/p/{pid}/revoke" class=muted>Revoke</a></p>'
-    return f"<section class=card>{head}{spend}{rename}{limits}{revoke}</section>"
 
 
 async def people_page(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     cfg = front.cfg
     people = front.db.people()
-    cards = "".join(_person_card(front, p) for p in people) or "<p>Nobody yet.</p>"
+    names = {p.id: p.name or p.id for p in people}
+    rows = "".join(_person_card(front, p) for p in people)
+    head_row = (
+        "<div class=people-head aria-hidden=true>"
+        "<span class=eyebrow>Person</span><span class=eyebrow>Today</span>"
+        "<span class=eyebrow>In all</span><span class=eyebrow>Replies</span><span></span></div>"
+    )
+    cards = (
+        f"<div class=people role=list aria-label=People>{head_row}{rows}</div>"
+        if rows
+        else "<p class=dim>Nobody yet.</p>"
+    )
     invite_form = (
-        "<section class=card><h2>Invite someone</h2>"
-        "<p class=muted>They type their own name when they open the link; yours is just a hint.</p>"
+        "<section class='card invite' id=invite><h2 class=cardtitle>Invite someone</h2>"
+        "<p class='dim small'>They type their own name when they open the link; yours is just a hint.</p>"
         "<form method=post action=/invite>"
-        '<div class=row><input name=name maxlength=40 placeholder="Their name (optional)" aria-label="Name"></div>'
-        "<div class=row><small>Day $</small>"
-        f'<input name=daily inputmode=decimal value="{cfg.daily_usd:g}" aria-label="Daily allowance">'
-        f'<small>All $</small><input name=total inputmode=decimal value="{cfg.total_usd:g}" aria-label="Total allowance"></div>'
-        "<div class=row><button>Make an invite</button></div></form></section>"
+        "<div class=field><label class=eyebrow for=i-name>Their name</label>"
+        '<input id=i-name name=name maxlength=40 placeholder="Optional" autocapitalize=words></div>'
+        "<div class=row>"
+        "<div class=field><label class=eyebrow for=i-daily>A day</label><div class=money>"
+        f'<input id=i-daily name=daily inputmode=decimal value="{cfg.daily_usd:g}"></div></div>'
+        "<div class=field><label class=eyebrow for=i-total>In all</label><div class=money>"
+        f'<input id=i-total name=total inputmode=decimal value="{cfg.total_usd:g}"></div></div>'
+        "</div><button class='btn wide'>Make an invite</button></form></section>"
     )
     notes = front.db.feedback(10)
     notes_html = ""
     if notes:
         items = "".join(
-            f"<div class=note><small>{escape(_when(str(n['at'])))} · {escape(str(n['person_id']))}"
-            f" · {escape(str(n['persona'] or '-'))}</small><br>{escape(str(n['note']))}</div>"
+            "<article class='card note'>"
+            f"<p class=eyebrow>{escape(names.get(str(n['person_id']), str(n['person_id'])))}"
+            f" &middot; {escape(str(n['persona'] or '-'))} &middot; {escape(_when(str(n['at'])))}</p>"
+            f"<p class=quote>&ldquo;{escape(str(n['note']))}&rdquo;</p></article>"
             for n in notes
         )
-        notes_html = f"<section class=card><h2>Reported problems</h2>{items}</section>"
-    caregiver = (
-        f'<p><a href="{escape(cfg.caregiver_url)}">Grandpa\'s walkie: the caregiver page</a></p>'
-        if cfg.caregiver_url
-        else ""
+        notes_html = f"<div class=stack><h2 class=eyebrow>Reported</h2>{items}</div>"
+    body = (
+        f"{_top(front)}<h1 class=title>People</h1>"
+        "<div class=layout>"
+        f"<div class=primary>{_month(front, people)}{cards}</div>"
+        f"<aside class=side>{invite_form}{notes_html}</aside>"
+        "</div>"
     )
-    month = (
-        f"<p class='month muted'>This month, everyone: {_money(front.db.month_usd())} "
-        f"of {_money(cfg.monthly_all_usd)}</p>"
-    )
-    return _page("People", f"<h1>People</h1>{month}{cards}{invite_form}{notes_html}{caregiver}")
+    return _page("People", body, wide=True)
 
 
 def _error(message: str) -> web.Response:
     response = _page(
-        "People", f'<h1>People</h1><p class=error>{escape(message)}</p><p><a href="/">Back</a></p>'
+        "People",
+        f"<h1 class=title>That didn&#x27;t work</h1><p class=error role=alert>{escape(message)}</p>"
+        '<a class="btn ghost" href="/">Back</a>',
     )
     response.set_status(400)
     return response
@@ -288,16 +448,17 @@ async def make_invite(request: web.Request) -> web.StreamResponse:
     message = invite_message(cfg, person, token)
     who = escape(hint) if hint else "them"
     body = (
-        "<h1>Invite ready</h1>"
-        f"<p>Send this to {who}. It works on up to {cfg.invite_uses} phones for "
-        f"{cfg.invite_days} days. This is the only time it's shown.</p>"
-        f"<textarea readonly rows=9>{escape(message)}</textarea>"
-        "<div class=row>"
-        f'<a class=button href="sms:&amp;body={escape(quote(message))}">Text message</a>'
-        f'<a class=button href="https://wa.me/?text={escape(quote(message))}">WhatsApp</a>'
+        f"{_top(front, back=True)}"
+        "<h1 class=title>Invite ready</h1>"
+        f"<p class=lede>Send this to {who}. This is the only time it&#x27;s shown.</p>"
+        f"<p class=eyebrow>Works on up to {cfg.invite_uses} phones for {cfg.invite_days} days</p>"
+        f"<div class=ready><textarea readonly rows=9 aria-label=Message>{escape(message)}</textarea></div>"
+        "<div class=stack>"
+        f'<a class="btn wide" href="sms:&amp;body={escape(quote(message))}">Text message</a>'
+        f'<a class="btn ghost wide" href="https://wa.me/?text={escape(quote(message))}">WhatsApp</a>'
         "</div>"
-        "<p class=muted>Or press and hold the text to copy it.</p>"
-        '<p><a href="/">Back to People</a></p>'
+        "<p class='dim small'><span class=hint-touch>Or press and hold the text to copy it.</span>"
+        "<span class=hint-fine>Or click in the text, select all and copy it.</span></p>"
     )
     return _page("Invite ready", body)
 
@@ -356,11 +517,13 @@ async def revoke_confirm(request: web.Request) -> web.StreamResponse:
     pid = escape(person.id)
     who = escape(person.name or person.id)
     body = (
-        f"<h1>Revoke {who}?</h1>"
-        "<p>Signed out on every phone now, their links stop working, their Huxley stops. "
-        "Their conversations stay until you wipe them (huxley-users wipe).</p>"
-        f'<form method=post action="/p/{pid}/revoke"><button class=danger>Revoke {who}</button></form>'
-        '<p><a href="/">Cancel</a></p>'
+        f"{_top(front, back=True)}"
+        f"<h1 class=title>Revoke {who}?</h1>"
+        "<p class=lede>Signed out on every phone now, their links stop working, their Huxley stops.</p>"
+        "<p class='dim small'>Their conversations stay until you wipe them (huxley-users wipe).</p>"
+        "<div class=stack>"
+        f'<form method=post action="/p/{pid}/revoke"><button class="btn danger wide">Revoke {who}</button></form>'
+        '<a class="btn ghost wide" href="/">Cancel</a></div>'
     )
     return _page(f"Revoke {person.name or person.id}?", body)
 
@@ -381,8 +544,8 @@ async def manifest(request: web.Request) -> web.StreamResponse:
         "short_name": "People",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#0f1115",
-        "theme_color": "#0f1115",
+        "background_color": THEME_COLOR,
+        "theme_color": THEME_COLOR,
         "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}],
     }
     return web.Response(text=json.dumps(body), content_type="application/manifest+json")

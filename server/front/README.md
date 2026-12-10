@@ -16,6 +16,7 @@ huxley-users --help                                          # people: add, link
 | `spend.py`  | Reads each person's `cost.response_done` lines, once each, across log rotations                             |
 | `web.py`    | Invite links (and joining, with a name), `/api/me`, timezone, name, feedback, the app, the privacy page      |
 | `admin.py`  | The owner's People page: its own listener on the tailnet, only the owner's devices, no script             |
+| `design.py` | The house style every page shares (the app's and the site's): coral, Instrument Serif, pill buttons      |
 | `cli.py`    | `huxley-users`                                                                                              |
 
 Tests use a fake per-person Huxley on a real socket:

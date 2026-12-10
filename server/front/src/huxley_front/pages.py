@@ -4,36 +4,23 @@ from __future__ import annotations
 
 from html import escape
 
-_STYLE = """
-:root { color-scheme: light dark; }
-body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0;
-  min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  background: #0f1115; color: #e9e9ee; }
-main { max-width: 32rem; padding: 2rem 1.5rem; }
-h1 { font-size: 1.6rem; margin: 0 0 .75rem; }
-h2 { font-size: 1.1rem; margin: 1.5rem 0 .25rem; }
-p, li { color: #c4c6cf; }
-a { color: #8fb4ff; }
-button { font: inherit; font-weight: 600; padding: .8rem 1.6rem; border: 0;
-  border-radius: 999px; background: #e9e9ee; color: #0f1115; margin-top: 1rem; }
-button:disabled { opacity: .5; }
-label { display: block; margin-top: 1rem; color: #c4c6cf; }
-input { font: inherit; width: 100%; box-sizing: border-box; margin-top: .35rem;
-  padding: .7rem .9rem; border-radius: .7rem; border: 1px solid #3a3d47;
-  background: #1a1d24; color: #e9e9ee; }
-.note { font-size: .9rem; color: #9a9caa; }
-.error { color: #ff9b9b; }
+from huxley_front import design
+
+_CSS = """
+.join .ring { margin-bottom: 6px; }
+.join form { display: flex; flex-direction: column; gap: 18px; margin-top: 6px; }
+.prose h2 { font-family: var(--hux-serif); font-weight: 400; font-size: 26px; line-height: 1.1;
+  margin: 14px 0 -8px; }
+.prose p:not(.lede) { font-size: 15px; line-height: 1.6; }
 """
 
 
-def _page(title: str, body: str, *, head: str = "") -> str:
-    return (
-        "<!doctype html><html lang=en><head><meta charset=utf-8>"
-        '<meta name=viewport content="width=device-width,initial-scale=1">'
-        '<meta name=robots content="noindex">'
-        f"<title>{escape(title)}</title>{head}<style>{_STYLE}</style></head>"
-        f"<body><main>{body}</main></body></html>"
-    )
+def _top() -> str:
+    return "<div class=top><span class=wordmark>huxley</span></div>"
+
+
+def _page(title: str, body: str, *, head: str = "", main_class: str = "") -> str:
+    return design.page(title, body, head=head, css=_CSS, main_class=main_class)
 
 
 # Fills the phone's timezone into the form and stops a second tap. The
@@ -68,36 +55,38 @@ def join_page(
         '<meta property="og:description" content="A voice assistant you talk to like a walkie-talkie.">'
     )
     switch = (
-        f"<p class=note>This phone is signed in as {escape(signed_in_as)}. "
+        f"<p class=tip>This phone is signed in as {escape(signed_in_as)}. "
         "Starting signs it in with this invite instead.</p>"
         if signed_in_as
         else ""
     )
-    problem = f'<p class="error">{escape(error)}</p>' if error else ""
+    problem = f"<p class=error role=alert>{escape(error)}</p>" if error else ""
     if joining:
         body = (
-            "<h1>Welcome to Huxley</h1>"
-            "<p>A voice assistant you talk to like a walkie-talkie.</p>"
+            "<div class=ring aria-hidden=true></div>"
+            "<h1 class=title>Welcome to Huxley</h1>"
+            "<p class=lede>A voice assistant you talk to like a walkie-talkie.</p>"
             f'<form method=post action="{action}">'
-            "<label for=name>What should Huxley call you?</label>"
+            "<div class=field><label for=name class=eyebrow>What should Huxley call you?</label>"
             f'<input id=name name=name value="{escape(name)}" maxlength=40 required '
-            'autocomplete="given-name" autocapitalize=words enterkeyhint=go>'
+            'autocomplete="given-name" autocapitalize=words enterkeyhint=go></div>'
             f"{problem}"
             "<input type=hidden id=tz name=tz>"
             f"{switch}"
-            "<button type=submit>Start</button></form>"
-            "<p class=note>You can change your name later in the app.</p>"
+            "<button type=submit class=btn>Start</button></form>"
+            "<p class='dim small'>You can change your name later in the app.</p>"
         )
     else:
         body = (
-            f"<h1>Hi {escape(name)}</h1>"
-            "<p>Your invite to try Huxley, a voice assistant you talk to like a walkie-talkie.</p>"
+            "<div class=ring aria-hidden=true></div>"
+            f"<h1 class=title>Hi {escape(name)}</h1>"
+            "<p class=lede>Your invite to try Huxley, a voice assistant you talk to like a walkie-talkie.</p>"
             f'<form method=post action="{action}">'
             "<input type=hidden id=tz name=tz>"
             f"{switch}"
-            "<button type=submit>Start</button></form>"
+            "<button type=submit class=btn>Start</button></form>"
         )
-    return _page("Huxley", body + _JOIN_SCRIPT, head=head)
+    return _page("Huxley", body + _JOIN_SCRIPT, head=head, main_class="center join")
 
 
 _REASONS = {
@@ -112,20 +101,23 @@ _REASONS = {
 def join_refused_page(reason: str, owner: str) -> str:
     text = _REASONS.get(reason, "This link can't be used.")
     body = (
-        f"<h1>Huxley</h1><p>{escape(text)}</p><p>Ask {escape(owner)} for a new personal link.</p>"
+        "<div class=ring aria-hidden=true></div>"
+        f"<h1 class=title>{escape(text)}</h1>"
+        f"<p class=lede>Ask {escape(owner)} for a new personal link.</p>"
     )
-    return _page("Huxley", body)
+    return _page("Huxley", body, main_class="center join")
 
 
 def no_app_page() -> str:
-    return _page("Huxley", "<h1>Huxley</h1><p>The app isn't built on this server yet.</p>")
+    body = "<h1 class=title>Huxley</h1><p class=lede>The app isn't built on this server yet.</p>"
+    return _page("Huxley", body, main_class="center")
 
 
 def privacy_page(owner: str) -> str:
     o = escape(owner)
     body = f"""
-<h1>Privacy</h1>
-<p>Huxley is a personal project of {o}'s, open to a few invited people.
+<h1 class=title>Privacy</h1>
+<p class=lede>Huxley is a personal project of {o}'s, open to a few invited people.
 This is everything that happens to what you say.</p>
 <h2>Your voice</h2>
 <p>While you hold the button, your voice goes to {o}'s server and on to
@@ -144,6 +136,6 @@ Google News and Open-Meteo.</p>
 <h2>Deleting it</h2>
 <p>Ask {o} and everything of yours is deleted: your conversations,
 timers, reminders and logs.</p>
-<p><a href="/">Back to Huxley</a></p>
+<p><a class="btn ghost" href="/">Back to Huxley</a></p>
 """
-    return _page("Huxley: privacy", body)
+    return _page("Huxley: privacy", _top() + body, main_class="prose")
