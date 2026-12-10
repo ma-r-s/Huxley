@@ -62,6 +62,10 @@ class FrontConfig:
     # The checkout the people run from: personas are rendered from
     # `<repo_root>/server/personas`, the app is served from `web_dist`.
     repo_root: Path = _HOME / "huxley-front"
+    # The two rings a person file can name (T1.66): `edge` is repo_root
+    # (deployed with the front), `stable` is this checkout (deployed on
+    # its own, when everyone on it is idle).
+    stable_root: Path = _HOME / "huxley"
     web_dist: Path = _HOME / "huxley-front/clients/pwa/dist"
     # The Librarian's books, shared read-only by everyone. None: the
     # persona's own data/audiobooks (empty).
@@ -112,6 +116,9 @@ class FrontConfig:
     def personas_dir(self) -> Path:
         return self.repo_root / "server" / "personas"
 
+    def ring_root(self, ring: str) -> Path:
+        return self.stable_root if ring == "stable" else self.repo_root
+
     @property
     def secure_cookies(self) -> bool:
         return self.public_origin.startswith("https://")
@@ -143,7 +150,7 @@ def load_config(path: Path | None = None) -> FrontConfig:
 
 def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
     known: dict[str, Any] = {}
-    paths = {"db_path", "people_root", "repo_root", "web_dist", "units_dir"}
+    paths = {"db_path", "people_root", "repo_root", "stable_root", "web_dist", "units_dir"}
     for key, value in raw.items():
         if key in paths:
             known[key] = _path(value)

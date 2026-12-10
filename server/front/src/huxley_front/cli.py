@@ -11,8 +11,11 @@
     huxley-users wipe alex-kim --yes    their directory and record deleted (spend kept)
     huxley-users spend                  today, this month, per person
     huxley-users feedback               the latest "Report a problem" notes
-    huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
-    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V]
+    huxley-users render [ID] [--ring edge|stable] [--restart]
+                                        rewrite people's persona files (after a deploy)
+    huxley-users busy [ID] [--ring edge|stable] [-v]
+                                        who is using their Huxley now; exit 3 if anyone is
+    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V] [--unit F]
                                         render them into a scratch directory from their person
                                         file and list what differs from what they run (names only)
     huxley-users adopt grandpa --name N --logs DIR --port 8765 --timezone TZ
@@ -35,6 +38,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
+from huxley_front.idle import busy_reason
 from huxley_front.parity import compare
 from huxley_front.people import (
     Units,
@@ -44,7 +48,7 @@ from huxley_front.people import (
     render_person,
     settings_path,
 )
-from huxley_front.person_file import PersonFileError, load_settings
+from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -301,9 +305,19 @@ def cmd_feedback(cfg: FrontConfig, db: Database, units: Units, args: argparse.Na
         print(f"    {n['note']}")
 
 
+def _settings(cfg: FrontConfig, person: Person) -> PersonSettings:
+    return load_settings(settings_path(cfg, person.id))
+
+
+def _on_ring(cfg: FrontConfig, people: list[Person], ring: str | None) -> list[Person]:
+    if ring is None:
+        return people
+    return [p for p in people if _settings(cfg, p).ring_name == ring]
+
+
 def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     people = [_person(db, args.who)] if args.who else db.people()
-    rendered = [p for p in people if p.status == "active"]
+    rendered = [p for p in _on_ring(cfg, people, args.ring) if p.status == "active"]
     for person in rendered:
         render_person(cfg, person)
     if rendered and cfg.systemctl:
@@ -312,6 +326,21 @@ def cmd_render(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
         if args.restart:
             units.restart(person.id)
         print(f"rendered {person.id}" + (" and restarted" if args.restart else ""))
+
+
+def cmd_busy(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Exit 3 while anyone asked about is using their Huxley (a deploy waits)."""
+    people = [_person(db, args.who)] if args.who else db.people()
+    watched = [p for p in _on_ring(cfg, people, args.ring) if p.status in ("active", ELSEWHERE)]
+    busy = 0
+    for person in watched:
+        why = busy_reason(cfg, person, _settings(cfg, person))
+        if why is not None:
+            busy += 1
+            print(f"{person.id}: busy, {why}")
+        elif args.verbose:
+            print(f"{person.id}: idle")
+    return 3 if busy else 0
 
 
 def _assumption(text: str) -> tuple[str, str]:
@@ -333,6 +362,7 @@ def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
         env_file=args.env,
         also_env=args.also_env or (),
         assume=dict(_assumption(a) for a in args.assume or ()),
+        unit_file=args.unit,
     )
     for line in lines:
         print(line)
@@ -403,8 +433,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     rd = sub.add_parser("render", help="rewrite persona files (after a deploy)")
     rd.add_argument("who", nargs="?")
+    rd.add_argument("--ring", choices=RINGS, help="only the people on this ring")
     rd.add_argument("--restart", action="store_true")
     rd.set_defaults(func=cmd_render)
+
+    by = sub.add_parser(
+        "busy", help="who is using their Huxley right now (exit 3 if anyone: a deploy waits)"
+    )
+    by.add_argument("who", nargs="?")
+    by.add_argument("--ring", choices=RINGS, help="only the people on this ring")
+    by.add_argument("-v", "--verbose", action="store_true", help="name the idle ones too")
+    by.set_defaults(func=cmd_busy)
 
     par = sub.add_parser(
         "parity", help="compare someone's render with what they run now (names only)"
@@ -422,7 +461,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--assume",
         action="append",
         metavar="KEY=VALUE",
-        help="what they run with that their env file doesn't say (a default, the box's TZ)",
+        help="what they run with that their files don't say: an env default, the box's TZ, "
+        "a unit setting inherited from the user manager (OOMScoreAdjust, UMask)",
+    )
+    par.add_argument(
+        "--unit", type=Path, help="their systemd unit file (its .d drop-ins too), to compare"
     )
     par.add_argument("--person-file", type=Path, help="a draft person file (default: theirs)")
     par.set_defaults(func=cmd_parity)
@@ -434,13 +477,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     cfg = load_config(args.config)
     db = Database(cfg.db_path)
     try:
-        args.func(cfg, db, Units(cfg), args)
+        code = args.func(cfg, db, Units(cfg), args)
     except (CliError, PersonFileError) as exc:
         print(f"huxley-users: {exc}", file=sys.stderr)
         return 2
     finally:
         db.close()
-    return 0
+    return code if isinstance(code, int) else 0
 
 
 if __name__ == "__main__":

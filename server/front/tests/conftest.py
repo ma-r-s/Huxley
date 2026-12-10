@@ -51,6 +51,7 @@ def cfg(tmp_path: Path, repo: Path) -> FrontConfig:
             "db_path": str(tmp_path / "front.db"),
             "people_root": str(tmp_path / "people"),
             "repo_root": str(repo),
+            "stable_root": str(tmp_path / "stable"),
             "systemctl": False,
             "watch_seconds": 0.2,
             "spend_seconds": 0.2,

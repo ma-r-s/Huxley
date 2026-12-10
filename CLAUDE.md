@@ -114,7 +114,7 @@ uv run --package huxley-skill-phone pytest server/skills/phone/tests            
 uv run --package huxley-watch pytest server/watch/tests                          # huxley-watch
 uv run --package huxley-watch huxley-watch [--once] [--config FILE]              # the caregiver's page (127.0.0.1:8780) + alerts; server/watch/README.md
 uv run --package huxley-front pytest server/front/tests                          # huxley-front
-scripts/pi/deploy-front.sh                                                       # deploy the front + testers' Huxleys to the Pi (docs/multi-user.md); on the Pi: huxley-users --help
+scripts/pi/deploy-front.sh                                                       # deploy the front + the edge ring's Huxleys to the Pi, once nobody's busy (docs/multi-user.md); on the Pi: huxley-users --help
 uv run python scripts/privacy_scan.py                                            # BEFORE ANY PUSH: real numbers/ids in the commits to push (the repo is public)
 cd server/runtime && uv run huxley                                               # run the server (loads .env from server/runtime/)
 # Run Basic in parallel for persona A/B testing:

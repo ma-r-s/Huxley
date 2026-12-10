@@ -115,7 +115,7 @@ def test_nothing_the_front_cant_do_to_them(
     assert person is not None and person.status == ELSEWHERE
     assert (their_logs / "huxley.log").is_file()
     # A deploy's render --restart passes them by: no personas in their folder.
-    cli.cmd_render(cfg, db, units, argparse.Namespace(who=None, restart=True))
+    cli.cmd_render(cfg, db, units, argparse.Namespace(who=None, ring=None, restart=True))
     assert not (person_dir(cfg, "grandpa") / "personas").exists()
     # A new name is fine: it's the one the page shows.
     rename = argparse.Namespace(**{**vars(limits), "daily": None, "name": "Abuelo"})

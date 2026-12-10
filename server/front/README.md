@@ -13,7 +13,8 @@ huxley-users --help                                          # people: add, link
 | `db.py`     | SQLite: people, invite and sign-in digests, spend per person per day, log positions, notes                  |
 | `people.py` | Invites; a person's directory (personas rendered for their class, `huxley.env`, their unit's drop-in) and their systemd unit |
 | `person_file.py` | `person.yaml`: a person's class (`tester`, `household`), personas, settings and persona overlay (T1.66) |
-| `parity.py` | `huxley-users parity`: a render compared with what someone runs now, names only |
+| `parity.py` | `huxley-users parity`: a render (persona, env, unit) compared with what someone runs now; env by name only |
+| `idle.py` | `huxley-users busy`: is someone using their Huxley (pressed or spoke in 3 min, a stream, something waiting to be heard); deploys wait |
 | `proxy.py`  | One call: the app's socket to the person's Huxley; whitelist, allowances, revocation, "waking"              |
 | `spend.py`  | Reads each person's `cost.response_done` lines, once each, across log rotations, history first; in a worker thread |
 | `web.py`    | Invite links (and joining, with a name), `/api/me`, timezone, name, feedback, the app, the privacy page      |

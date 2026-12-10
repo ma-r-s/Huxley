@@ -42,11 +42,18 @@ env:
 """
 
 
+def stable_personas(cfg: FrontConfig) -> Path:
+    return cfg.stable_root / "server" / "personas"
+
+
 @pytest.fixture
 def with_abuelos(cfg: FrontConfig) -> FrontConfig:
+    """The household persona in the stable checkout (a household
+    person's default ring), not in the front's."""
     src = REPO / "server" / "personas" / "abuelos"
-    dst = cfg.personas_dir / "abuelos"
+    dst = stable_personas(cfg) / "abuelos"
     dst.mkdir(parents=True)
+    (stable_personas(cfg) / "_shared" / "sounds").mkdir(parents=True)
     for name in SHIPPED:
         if (src / name).is_dir():
             shutil.copytree(src / name, dst / name)
@@ -73,7 +80,8 @@ def test_no_file_is_a_tester(tmp_path: Path) -> None:
     settings = load_settings(tmp_path / "missing.yaml")
     assert settings == PersonSettings()
     assert settings.tester and settings.wants_secret and settings.keep_days == 30
-    assert unit_dropin(settings) is None
+    assert settings.ring_name == "edge"
+    assert unit_dropin(settings, stable_root=tmp_path) is None
 
 
 def test_a_tester_file_renders_byte_for_byte_like_no_file(cfg: FrontConfig, db: Database) -> None:
@@ -94,8 +102,12 @@ def test_household_persona_is_theirs_as_written(with_abuelos: FrontConfig, db: D
     cfg = with_abuelos
     person = _household(cfg, db)
     root = render_person(cfg, person)
-    raw = _loaded(cfg.personas_dir / "abuelos" / "persona.yaml")
+    raw = _loaded(stable_personas(cfg) / "abuelos" / "persona.yaml")
     rendered = _loaded(root / "personas" / "abuelos" / "persona.yaml")
+    # From the stable checkout, his ring, with its shared sounds.
+    assert (root / "personas" / "_shared").resolve() == (
+        stable_personas(cfg) / "_shared"
+    ).resolve()
     # No name line (his prompt forbids names), his own news place, his
     # recording: nothing a tester's render changes.
     assert rendered == raw
@@ -151,7 +163,7 @@ def test_overlay_merges_replaces_and_deletes(with_abuelos: FrontConfig, db: Data
     )
     person = _household(cfg, db, text)
     rendered = _loaded(render_person(cfg, person) / "personas" / "abuelos" / "persona.yaml")
-    raw = _loaded(cfg.personas_dir / "abuelos" / "persona.yaml")
+    raw = _loaded(stable_personas(cfg) / "abuelos" / "persona.yaml")
     skills = rendered["skills"]
     raw_skills = raw["skills"]
     assert isinstance(skills, dict) and isinstance(raw_skills, dict)
@@ -186,6 +198,7 @@ def test_merge_leaves_its_input_alone() -> None:
         ("env: {PATH: /tmp}\n", "not a HUXLEY_ setting"),
         ("env: {HUXLEY_X: [1]}\n", "single value"),
         ("overlay: {abuelos: [1]}\n", "must be a mapping"),
+        ("ring: beta\n", "ring must be"),
         ("- a list\n", "must be a mapping"),
     ],
 )
@@ -202,19 +215,34 @@ def test_a_persona_the_repo_lacks_is_refused(cfg: FrontConfig, db: Database) -> 
         render_person(cfg, person)
 
 
-def test_unit_dropin_only_for_household(cfg: FrontConfig, tmp_path: Path) -> None:
+def test_unit_dropin_by_class_and_ring(cfg: FrontConfig, tmp_path: Path) -> None:
     on = replace(cfg, systemctl=True, units_dir=tmp_path / "units")
     household = PersonSettings(klass=HOUSEHOLD)
     path = on.units_dir / "huxley-person@grandpa.service.d" / "person.conf"
     assert write_unit_dropin(on, "grandpa", household) is True
     text = path.read_text()
     # Never gives up (walkie traffic never passes the front to start it
-    # again) and is never behind the testers.
+    # again), is never behind the testers, and runs the stable checkout.
     assert "StartLimitIntervalSec=0" in text
-    assert "MemoryMax=infinity" in text and "OOMScoreAdjust=0" in text
+    assert "MemoryMax=infinity" in text and "OOMScoreAdjust=200" in text
+    assert f"uv run --project {on.stable_root} --package huxley huxley" in text
     assert write_unit_dropin(on, "grandpa", household) is False
+    # A household person on the edge ring: the priorities, the front's code.
+    edge = unit_dropin(PersonSettings(klass=HOUSEHOLD, ring="edge"), stable_root=on.stable_root)
+    assert edge is not None and "StartLimitIntervalSec=0" in edge and "ExecStart" not in edge
+    # A tester on the stable ring: only the code changes.
+    stable = unit_dropin(PersonSettings(ring="stable"), stable_root=on.stable_root)
+    assert stable is not None and "ExecStart=" in stable and "MemoryMax" not in stable
     assert write_unit_dropin(on, "grandpa", PersonSettings()) is True
     assert not path.exists()
+
+
+def test_a_household_person_on_the_edge_ring_renders_from_the_front(
+    with_abuelos: FrontConfig, db: Database
+) -> None:
+    person = _household(with_abuelos, db, HOUSEHOLD_FILE + "ring: edge\n")
+    with pytest.raises(PersonFileError, match="huxley-front|repo"):
+        render_person(with_abuelos, person)  # abuelos is only in the stable checkout
 
 
 def test_the_template_waits_for_nobody() -> None:
@@ -229,7 +257,7 @@ def test_parity_with_what_he_runs(
     cfg = with_abuelos
     person = _household(cfg, db)
     theirs = tmp_path / "theirs"
-    shutil.copytree(cfg.personas_dir, theirs)
+    shutil.copytree(stable_personas(cfg), theirs)
     secret = "s3cret-value-never-printed"
     env = tmp_path / ".env"
     env.write_text(
@@ -278,6 +306,7 @@ def test_parity_with_what_he_runs(
                 f'db_path = "{cfg.db_path}"',
                 f'people_root = "{cfg.people_root}"',
                 f'repo_root = "{cfg.repo_root}"',
+                f'stable_root = "{cfg.stable_root}"',
                 "systemctl = false",
             ]
         )
@@ -294,3 +323,33 @@ def test_parity_with_what_he_runs(
     assert "persona abuelos: sounds differs" in capsys.readouterr().out
     assert main([*argv, "--env", str(env), "--assume", "nonsense"]) == 2
     assert "KEY=VALUE" in capsys.readouterr().err
+
+
+def test_parity_of_the_unit(with_abuelos: FrontConfig, db: Database, tmp_path: Path) -> None:
+    """His unit (the repo's copy) against the template plus his drop-in:
+    only what moving him changes on purpose."""
+    cfg = replace(with_abuelos, units_dir=tmp_path / "units")
+    cfg.units_dir.mkdir()
+    shutil.copy(REPO / "scripts" / "pi" / "huxley-person@.service", cfg.units_dir)
+    person = _household(cfg, db, HOUSEHOLD_FILE + "lan: true\n")
+    theirs = tmp_path / "theirs"
+    shutil.copytree(stable_personas(cfg), theirs)
+    env = tmp_path / ".env"
+    env.write_text("")
+    lines = compare(
+        cfg,
+        person,
+        load_settings(settings_path(cfg, person.id)),
+        persona_dir=theirs,
+        env_file=env,
+        # Inherited from the user manager on the Pi (systemd 255), measured.
+        assume={"OOMScoreAdjust": "200", "UMask": "0002"},
+        unit_file=REPO / "scripts" / "pi" / "huxley-user.service",
+    )
+    unit = [line for line in lines if line.startswith("unit:")]
+    assert [line.split(" (")[0] for line in unit] == [
+        "unit: differs: ExecStart",  # the same command, pointed at the stable checkout
+        "unit: differs: WorkingDirectory",  # his own directory, not the checkout's
+        "unit: differs: StartLimit",  # never gives up (his: 5 in 10 s, never reached at 3 s)
+    ]
+    assert "theirs 5 in 10s; rendered none" in unit[2]

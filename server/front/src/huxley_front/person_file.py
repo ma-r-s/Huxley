@@ -13,6 +13,8 @@ rendered exactly as before it existed.
     log_keep_days: 0            # 0 keeps every log; default: tester 30, household the runtime's
     connect_secret: false       # default: tester yes, household no (until the device door)
     lan: true                   # listen on every address, not only 127.0.0.1 (a walkie at home)
+    ring: stable                # which checkout runs them: edge (~/huxley-front, deployed with
+                                # the front) or stable (~/huxley); default: tester edge, household stable
     env:                        # more runtime settings; secrets go in secrets.env
       HUXLEY_EVENT_NAMES: phone.status
     overlay:                    # merged onto a persona: maps merge, lists replace, null deletes
@@ -48,6 +50,9 @@ SECRETS_NAME = "secrets.env"
 TESTER = "tester"
 HOUSEHOLD = "household"
 CLASSES = (TESTER, HOUSEHOLD)
+EDGE = "edge"
+STABLE = "stable"
+RINGS = (EDGE, STABLE)
 
 # Settings the front writes itself: a person file can't override them.
 FRONT_KEYS = frozenset(
@@ -66,7 +71,7 @@ _ENV_NAME = re.compile(r"HUXLEY_[A-Z0-9_]+")
 _PERSONA_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _KEYS = frozenset(
     {"class", "personas", "persona", "persona_at_boot", "log_keep_days", "connect_secret", "lan"}
-    | {"env", "overlay"}
+    | {"ring", "env", "overlay"}
 )
 
 
@@ -83,6 +88,7 @@ class PersonSettings:
     log_keep_days: int | None = None
     connect_secret: bool | None = None
     lan: bool = False
+    ring: str | None = None
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
@@ -96,6 +102,12 @@ class PersonSettings:
         if self.log_keep_days is not None:
             return self.log_keep_days
         return 30 if self.tester else None
+
+    @property
+    def ring_name(self) -> str:
+        if self.ring is not None:
+            return self.ring
+        return EDGE if self.tester else STABLE
 
     @property
     def wants_secret(self) -> bool:
@@ -148,6 +160,9 @@ def load_settings(path: Path) -> PersonSettings:
     for key in ("persona_at_boot", "connect_secret", "lan"):
         if key in raw and not isinstance(raw[key], bool):
             raise _fail(path, f"{key} must be true or false")
+    ring = raw.get("ring")
+    if ring is not None and ring not in RINGS:
+        raise _fail(path, f"ring must be one of {', '.join(RINGS)}, not {ring!r}")
     keep = raw.get("log_keep_days")
     if keep is not None and (not isinstance(keep, int) or isinstance(keep, bool) or keep < 0):
         raise _fail(path, "log_keep_days must be a whole number, 0 or more")
@@ -185,6 +200,7 @@ def load_settings(path: Path) -> PersonSettings:
         log_keep_days=keep,
         connect_secret=raw.get("connect_secret"),
         lan=bool(raw.get("lan", False)),
+        ring=ring,
         env=env,
         overlay=overlay,
     )
@@ -208,8 +224,11 @@ def merge(base: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
 # (scripts/pi/huxley-person@.service, which is tester policy): never give
 # up restarting (walkie traffic never passes the front, so nothing else
 # would start it again), and first, not last, for memory, CPU and disk.
+# OOMScoreAdjust is the user manager's own on systemd 255: an unprivileged
+# unit can't go lower (it would fail to start), and testers get 500. UMask
+# 0002 as the user manager's: Spotify's container shares their data folder.
+# Output to the journal, as a server's should be.
 HOUSEHOLD_UNIT = """\
-# Written by huxley-front for a household person (T1.66). Edits are overwritten.
 [Unit]
 StartLimitIntervalSec=0
 
@@ -218,13 +237,34 @@ Slice=app.slice
 MemoryMax=infinity
 CPUWeight=100
 Nice=0
-OOMScoreAdjust=0
+OOMScoreAdjust=200
 IOSchedulingClass=best-effort
+UMask=0002
 RestartSec=3
 TimeoutStopSec=30
+StandardOutput=journal
+StandardError=inherit
 """
 
+DROPIN_HEADER = (
+    "# Written by huxley-front from their person.yaml (T1.66). Edits are overwritten.\n"
+)
 
-def unit_dropin(settings: PersonSettings) -> str | None:
-    """The drop-in for this person's unit; None: the template as it is."""
-    return None if settings.tester else HOUSEHOLD_UNIT
+
+def unit_dropin(settings: PersonSettings, *, stable_root: Path) -> str | None:
+    """The drop-in for this person's unit; None: the template as it is
+    (a tester on the edge ring)."""
+    parts: list[str] = []
+    if not settings.tester:
+        parts.append(HOUSEHOLD_UNIT)
+    if settings.ring_name == STABLE:
+        # The stable checkout's code, the way a server there always ran:
+        # `uv run` syncs it first. Their own directory stays the working one.
+        parts.append(
+            "[Service]\n"
+            "ExecStart=\n"
+            f"ExecStart=%h/.local/bin/uv run --project {stable_root} --package huxley huxley\n"
+        )
+    if not parts:
+        return None
+    return DROPIN_HEADER + "\n".join(parts)

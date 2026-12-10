@@ -275,17 +275,18 @@ def render_into(cfg: FrontConfig, person: Person, settings: PersonSettings, root
     if default not in names:
         msg = f"{person.id}: their persona {default!r} is not among the ones rendered for them"
         raise PersonFileError(msg)
+    source = ring_personas(cfg, settings)
     for name in names:
-        if not (cfg.personas_dir / name / "persona.yaml").is_file():
-            msg = f"{person.id}: no persona {name!r} in {cfg.personas_dir}"
+        if not (source / name / "persona.yaml").is_file():
+            msg = f"{person.id}: no persona {name!r} in {source}"
             raise PersonFileError(msg)
     personas = root / "personas"
     personas.mkdir(parents=True, exist_ok=True)
     (root / "logs").mkdir(exist_ok=True)
     root.chmod(0o700)
-    _link(personas / "_shared", cfg.personas_dir / "_shared")
+    _link(personas / "_shared", source / "_shared")
     for name in names:
-        src_dir = cfg.personas_dir / name
+        src_dir = source / name
         raw = yaml.safe_load((src_dir / "persona.yaml").read_text(encoding="utf-8"))
         rendered = render_persona(
             raw,
@@ -320,6 +321,11 @@ def render_into(cfg: FrontConfig, person: Person, settings: PersonSettings, root
     return root
 
 
+def ring_personas(cfg: FrontConfig, settings: PersonSettings) -> Path:
+    """The personas of the checkout their person file's ring names."""
+    return cfg.ring_root(settings.ring_name) / "server" / "personas"
+
+
 def _link(path: Path, target: Path, *, person_id: str | None = None) -> None:
     """`path` -> `target`. Something real already at `path` (theirs) is
     left alone and logged, except the shared sounds, always a link."""
@@ -342,7 +348,7 @@ def write_unit_dropin(cfg: FrontConfig, person_id: str, settings: PersonSettings
     """Write (or remove) the person's unit drop-in; True if it changed
     (the caller reloads systemd)."""
     path = cfg.units_dir / f"{cfg.unit_prefix}{person_id}.service.d" / "person.conf"
-    text = unit_dropin(settings)
+    text = unit_dropin(settings, stable_root=cfg.stable_root)
     if text is None:
         if not path.exists():
             return False
@@ -353,7 +359,9 @@ def write_unit_dropin(cfg: FrontConfig, person_id: str, settings: PersonSettings
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     _write(path, text)
-    logger.info("front.person.unit", person=person_id, dropin=settings.klass)
+    logger.info(
+        "front.person.unit", person=person_id, dropin=settings.klass, ring=settings.ring_name
+    )
     return True
 
 
