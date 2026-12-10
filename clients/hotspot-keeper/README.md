@@ -221,6 +221,23 @@ he stops talking.
   2 MB queued) closes the socket, and the reader gives up after 60 s of
   silence (the server pings every 20 s). A mic that stops delivering is the
   error tone, not a silent wait.
+- **Opus both ways** (the server's `?audio=opus`, docs/protocol.md), with
+  Android's own codecs: asked for once they pass a self-test (encode 100 ms,
+  decode it back; once per app start, on its own thread, and a press waits
+  for it at most 0.3 s), used once the server's hello confirms it. Each 20 ms mic frame is one packet at 32 kbit/s; the answer
+  comes as 60 ms packets, decoded at 48 kHz and halved to 24 kHz. The
+  same question and answer on the phone: 7 KB up and 21 KB down as Opus,
+  211 KB and 355 KB as PCM in JSON. An encoder that
+  fails finishes the press as PCM (the server takes both). A decoder that
+  can't be made, or fails 3 packets in a row, would leave every answer
+  silent while the server hears him: Opus goes off until the app restarts
+  and the press ends in the error tone and Gemini (`talk.opus_disabled`); the
+  next press is PCM. Measured on the phone: the server transcribes its
+  Opus, and its decoded answer (dumped by a test build) transcribes back
+  correctly. What Opus can't fix, measured here on one bar of LTE (-123 dBm,
+  SINR -3 dB): the uplink froze for ~10 s at a time and then delivered
+  everything at once, 8 KB or 100 KB alike; the 5 s check above sends him to
+  Gemini. At home the phone is on his Wi-Fi.
 
 Build and switch:
 
@@ -241,7 +258,11 @@ Unplugged, the server is unreachable and the hold goes to Gemini.
 `/sdcard/Android/data/org.huxley.keeper/files/inject.wav` (PCM16 24 kHz mono,
 44-byte header) instead of the mic when that file exists: speech made with
 `say -o` and ffmpeg, so a test plays nothing on the Mac. Press with
-`adb shell input keyevent --longpress KEYCODE_POWER`.
+`adb shell input keyevent --longpress KEYCODE_POWER`. A test build also
+writes what played (the server's audio, not the tones) to `heard.pcm` in
+the same folder, PCM16 24 kHz mono, one session's worth: `whisper-cli` on
+the Mac checks it without a sound. An `opus_break` file there makes
+every decode fail (the broken-decoder path).
 
 `tests/run.sh` tests the Android-free parts on the Mac (contact matching,
 the volume floor, when an answer asks him something; the WebSocket client
@@ -249,14 +270,18 @@ against a local server, including an uplink that stops taking data), no
 phone needed.
 
 **Giving the phone back to him** after work over USB: `./handback.sh`
-(the button back on Gemini, the injected-speech file removed, ringer
+(the button back on Gemini, the test files removed, ringer
 NORMAL, every stream unmuted at its old level, then all of it read back),
 or `./handback.sh --huxley <apk>` to keep Huxley, which refuses a build that
 isn't `wss://` without injected speech. `./handback.sh --check` only reads
 and reports. It exits non-zero until every line is right.
 
 Logs (`adb logcat -s HotspotKeeper`, and the app's log file): `assist.show`,
-`talk.press`, `talk.listen` (floor), `talk.connected`, `talk.state`,
+`talk.press`, `talk.listen` (floor), `opus.selftest` (ok, packets,
+samples, the decoder's out_hz; once per app start), `talk.connected`,
+`talk.hello` (audio = opus, pcm, or pcm_server: asked, but the server has no
+libopus), `talk.opus_encode_failed`, `talk.opus_decode_failed`,
+`talk.opus_disabled`, `talk.state`,
 `talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
 mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
 `talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`, `talk.no_ack`,
@@ -265,7 +290,8 @@ mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
 `talk.closed` (why), `talk.ws_open` (ms to the open socket, even when the
 press had already given up on it), `talk.connect_failed` (HTTP code, ms), `talk.speaking_stuck`,
 `talk.crash` (exception and where), `talk.fallback` (why, heard_tone,
-hold_min), `talk.done` (why); `assist.check` (up, HTTP code,
+hold_min), `talk.done` (why, up_kb and down_kb over the session's
+sockets); `assist.check` (up, HTTP code,
 held_s), `assist.mode` (to, why, ok), `assist.hold`, `assist.press_failed`.
 Each report to the server carries `assistant` = `huxley`, `gemini` or `off`.
 

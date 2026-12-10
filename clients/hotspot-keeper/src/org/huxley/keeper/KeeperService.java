@@ -141,6 +141,7 @@ public class KeeperService extends AccessibilityService {
     protected void onServiceConnected() {
         instance = this;
         log = new KeeperLog(this);
+        Opus.prewarm(log); // the codecs' self-test, ready before the first press
         registerReceiver(apReceiver, new IntentFilter(ACTION_AP_STATE), Context.RECEIVER_NOT_EXPORTED);
         apState = -1; // nothing heard yet on this connection: don't trust an old value
         try {

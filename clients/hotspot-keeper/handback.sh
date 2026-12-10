@@ -55,7 +55,9 @@ if [ "$mode" != --check ]; then
     sh cmd audio adj-unmute "$s" >/dev/null || fail "unmuting stream $s"
     sh cmd audio set-volume "$s" "$(level_for "$s")" >/dev/null || fail "setting stream $s"
   done
-  sh rm -f /sdcard/Android/data/$P/files/inject.wav || fail "removing inject.wav"
+  # Test files: speech played instead of the mic, the broken-decoder switch, what played.
+  sh rm -f /sdcard/Android/data/$P/files/inject.wav /sdcard/Android/data/$P/files/opus_break \
+    /sdcard/Android/data/$P/files/heard.pcm || fail "removing the test files"
   if [ "$mode" = --huxley ]; then
     ./assistant.sh on >/dev/null || fail "giving the button to Huxley"
   else
@@ -66,6 +68,8 @@ fi
 echo "== the phone as he will find it"
 [ -z "$(sh ls /sdcard/Android/data/$P/files/inject.wav 2>/dev/null)" ] \
   && note "no injected speech file" || fail "inject.wav is still there: his presses would play it"
+[ -z "$(sh ls /sdcard/Android/data/$P/files/opus_break 2>/dev/null)" ] \
+  && note "no broken-decoder switch" || fail "opus_break is still there (a test build would fail every answer)"
 holder=$(sh cmd role get-role-holders android.app.role.ASSISTANT)
 case "$mode" in
   --huxley) [ "$holder" = $P ] && note "power-button hold: Huxley" || fail "power-button hold is '$holder', not Huxley" ;;

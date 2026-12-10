@@ -14,13 +14,14 @@ import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
  * A minimal WebSocket client (RFC 6455) for the Huxley voice socket: text
- * frames out (masked, as a client must), text frames in, pings answered,
+ * and binary frames out (masked, as a client must) and in, pings answered,
  * close. The app has no third-party libraries and Android ships no
  * WebSocket client. Plain Java (tests/WsClientTest.java runs it on the Mac).
  *
@@ -29,11 +30,14 @@ import javax.net.ssl.SSLSocketFactory;
  * stopped) or a backlog over MAX_PENDING closes the socket; checkStall()
  * notices it between sends. The reader gives up after READ_TIMEOUT_MS of
  * silence: the server pings every 20 s, so a live link is never that quiet.
- * The listener hears every inbound text message, then onClosed once.
+ * The listener hears every inbound message, then onClosed once.
  */
 final class WsClient {
     interface Listener {
         void onText(String text);
+
+        /** A binary message (an Opus packet on an `audio=opus` socket). */
+        default void onBinary(byte[] data) {}
 
         /** Once, when the socket ends for any reason (`why` for the log). */
         void onClosed(String why);
@@ -69,6 +73,8 @@ final class WsClient {
     private final LinkedBlockingQueue<byte[]> outq = new LinkedBlockingQueue<>();
     private final AtomicInteger pending = new AtomicInteger();
     private volatile long writingSince; // ms (nanoTime), 0 when not writing
+    private final AtomicLong bytesOut = new AtomicLong(); // written to the socket
+    private final AtomicLong bytesIn = new AtomicLong(); // message payloads read
 
     private WsClient(Socket socket, Listener listener) throws IOException {
         this.socket = socket;
@@ -181,6 +187,27 @@ final class WsClient {
         return true;
     }
 
+    /** Queues one binary message; false if the socket is gone or stalled. */
+    boolean sendBinary(byte[] data) {
+        if (closed.get()) return false;
+        if (stalled()) {
+            finish("write_stall");
+            return false;
+        }
+        enqueue(frame(0x2, data));
+        return true;
+    }
+
+    /** Bytes written to the socket so far (frames, after the handshake). */
+    long bytesOut() {
+        return bytesOut.get();
+    }
+
+    /** Bytes of message payload read so far. */
+    long bytesIn() {
+        return bytesIn.get();
+    }
+
     /** Closes the socket if a write is stuck; call it every few hundred ms. */
     void checkStall() {
         if (!closed.get() && stalled()) finish("write_stall");
@@ -256,6 +283,7 @@ final class WsClient {
                 out.write(f);
                 out.flush();
                 writingSince = 0;
+                bytesOut.addAndGet(f.length);
                 pending.addAndGet(-f.length);
             }
         } catch (InterruptedException e) {
@@ -289,6 +317,7 @@ final class WsClient {
                 }
                 byte[] payload = new byte[(int) len];
                 readFully(payload);
+                bytesIn.addAndGet(payload.length);
                 if (mask != null) for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
                 if (op == 0x8) {
                     String why = "server_close";
@@ -305,7 +334,10 @@ final class WsClient {
                     message.write(payload, 0, payload.length);
                     if (message.size() > MAX_MESSAGE) throw new IOException("message too big");
                     if (fin) {
-                        if (messageOp == 0x1 && !closed.get()) listener.onText(message.toString("UTF-8"));
+                        if (!closed.get()) {
+                            if (messageOp == 0x1) listener.onText(message.toString("UTF-8"));
+                            else listener.onBinary(message.toByteArray());
+                        }
                         message.reset();
                     }
                 }

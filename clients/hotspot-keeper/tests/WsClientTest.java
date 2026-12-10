@@ -26,6 +26,7 @@ final class WsClientTest {
     /** Records what the client hears. */
     static final class Ears implements WsClient.Listener {
         final LinkedBlockingQueue<String> texts = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<byte[]> binaries = new LinkedBlockingQueue<>();
         final CountDownLatch closed = new CountDownLatch(1);
         final AtomicInteger closes = new AtomicInteger();
         volatile String why;
@@ -33,6 +34,11 @@ final class WsClientTest {
         @Override
         public void onText(String text) {
             texts.add(text);
+        }
+
+        @Override
+        public void onBinary(byte[] data) {
+            binaries.add(data);
         }
 
         @Override
@@ -120,10 +126,49 @@ final class WsClientTest {
         try (ServerSocket server = new ServerSocket(0)) {
             String url = "ws://127.0.0.1:" + server.getLocalPort() + "/";
             roundTrip(server, url);
+            binary(server, url);
             refused(server, url);
             serverClose(server, url);
             stalledUplink(server, url);
         }
+    }
+
+    /** Binary messages both ways, in order with text (Opus audio rides with JSON). */
+    private static void binary(ServerSocket server, String url) throws Exception {
+        Ears ears = new Ears();
+        byte[] packet = new byte[300]; // longer than 125: the 16-bit length form
+        for (int i = 0; i < packet.length; i++) packet[i] = (byte) (i * 7);
+        LinkedBlockingQueue<byte[][]> got = new LinkedBlockingQueue<>();
+        Thread t = new Thread(() -> {
+            try {
+                Peer p = accept(server, null);
+                p.send(0x2, packet);
+                p.send(0x1, "{\"type\":\"after\"}".getBytes(StandardCharsets.UTF_8));
+                for (int i = 0; i < 3; i++) got.add(p.read());
+                p.s.close();
+            } catch (Exception e) {
+                T.fail("binary peer: " + e);
+            }
+        });
+        t.start();
+        WsClient c = WsClient.connect(url, null, ears);
+        c.start();
+        byte[] in = ears.binaries.poll(5, TimeUnit.SECONDS);
+        T.check(in != null && java.util.Arrays.equals(in, packet), "binary message in, whole");
+        T.eq(ears.texts.poll(5, TimeUnit.SECONDS), "{\"type\":\"after\"}", "text after binary");
+        T.check(c.send("{\"type\":\"ptt_start\"}"), "text out");
+        T.check(c.sendBinary(new byte[] {1, 2, 3}), "binary out");
+        T.check(c.sendBinary(packet), "long binary out");
+        byte[][] a = got.poll(5, TimeUnit.SECONDS);
+        byte[][] b = got.poll(5, TimeUnit.SECONDS);
+        byte[][] d = got.poll(5, TimeUnit.SECONDS);
+        T.check(a != null && a[0][0] == 0x1, "text first, as queued");
+        T.check(b != null && b[0][0] == 0x2 && java.util.Arrays.equals(b[1], new byte[] {1, 2, 3}), "binary second");
+        T.check(d != null && d[0][0] == 0x2 && java.util.Arrays.equals(d[1], packet), "long binary third");
+        T.check(c.bytesIn() == packet.length + "{\"type\":\"after\"}".length(), "bytes in counted");
+        T.check(c.bytesOut() > 3 + packet.length, "bytes out counted");
+        ears.closed.await(5, TimeUnit.SECONDS);
+        t.join(5_000);
     }
 
     private static Peer accept(ServerSocket server, String status) throws Exception {

@@ -60,7 +60,9 @@ import org.json.JSONObject;
  * and Gemini opens, so he can still call people.
  *
  * Everything runs on one thread ("talk"). The mic, the speaker and the
- * socket each have their own threads and post to it; nothing on it blocks.
+ * socket each have their own threads and post to it; nothing on it blocks,
+ * but for the Opus codecs' calls (a few ms a packet, at most ~0.35 s to
+ * finish a press; a codec that breaks turns Opus off and ends in Gemini).
  * One tick every TICK_MS drives every timeout and the end of the session.
  */
 public final class TalkService extends Service {
@@ -106,6 +108,8 @@ public final class TalkService extends Service {
     // uplink died under us (a stalled mobile link took 40 s to show as a
     // closed socket, measured), so Gemini now, not after ANSWER_TIMEOUT_MS.
     private static final long ACK_WAIT_MS = 5_000;
+    // A connect waits this long for the Opus self-test, then goes PCM.
+    private static final long OPUS_WAIT_MS = 300;
     // The server dropped the press (silent, too short): an audio_clear and
     // then nothing this long. A refusal is an audio_clear and a clip.
     private static final long DROPPED_MS = 2_500;
@@ -156,6 +160,17 @@ public final class TalkService extends Service {
     private int wsGen;
     private boolean connecting;
     private boolean helloOk;
+    // Opus both ways (docs/protocol.md "Opus audio"): asked for in the URL
+    // when this phone's codecs work, used once the hello confirms it.
+    private boolean askedOpus;
+    private boolean opus;
+    private Opus.Decoder dec;
+    private int decodeFails; // this session's
+    private int decodeFailRun; // in a row, this socket
+    private boolean breakOpus; // test builds: `opus_break` exists, every decode fails
+    private long upBytes; // this session's, over all its sockets
+    private long downBytes;
+    private java.io.FileOutputStream heardDump; // test builds: what played
     // The server takes a press only once its voice session is up (state
     // CONVERSING); an IDLE one is started with wake_word.
     private boolean ready;
@@ -177,9 +192,13 @@ public final class TalkService extends Service {
     private int statusSinceStart;
     private int framesSeen;
     private boolean stopPending;
-    private final List<String> preHello = new ArrayList<>();
+    // Mic frames (PCM, 20 ms) held until the server takes the press: the
+    // audio format is known only from its hello.
+    private final List<byte[]> preHello = new ArrayList<>();
     private final ByteBuilder chunk = new ByteBuilder();
     private int chunkFrames;
+    private Opus.Encoder enc; // this press's, on an Opus socket
+    private boolean encFailed; // this press goes on as PCM
     private long micAt;
     private long lastFrameAt;
     private double floorDb = -60;
@@ -224,6 +243,7 @@ public final class TalkService extends Service {
         h = new Handler(t.getLooper());
         main = new Handler(Looper.getMainLooper());
         log = new KeeperLog(this);
+        Opus.prewarm(log);
         audio = getSystemService(AudioManager.class);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Huxley", NotificationManager.IMPORTANCE_LOW));
@@ -319,6 +339,17 @@ public final class TalkService extends Service {
         sessionAt = SystemClock.elapsedRealtime();
         lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
+        upBytes = downBytes = 0;
+        decodeFails = 0;
+        breakOpus = false;
+        if ("1".equals(getString(R.string.talk_inject))) {
+            breakOpus = new File(getExternalFilesDir(null), "opus_break").isFile();
+            try {
+                heardDump = new java.io.FileOutputStream(new File(getExternalFilesDir(null), "heard.pcm"));
+            } catch (IOException e) {
+                heardDump = null;
+            }
+        }
         PowerManager pm = getSystemService(PowerManager.class);
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "huxley:talk");
         wake.acquire(MAX_SESSION_MS);
@@ -351,8 +382,8 @@ public final class TalkService extends Service {
         stopSentAt = 0;
         framesSeen = 0;
         preHello.clear();
-        chunk.reset();
-        chunkFrames = 0;
+        dropUplink();
+        encFailed = false;
         speech = false;
         loudMs = quietMs = speechMs = 0;
         floorDb = getSharedPreferences("talk", MODE_PRIVATE).getFloat("floor_db", -60f);
@@ -373,13 +404,8 @@ public final class TalkService extends Service {
         long t = now - micAt;
         framesSeen++;
         heardSignal |= !zero;
-        chunk.add(pcm);
-        if (++chunkFrames >= CHUNK_FRAMES) {
-            String msg = audioMessage(chunk.take());
-            chunkFrames = 0;
-            if (pttSent) send(msg);
-            else preHello.add(msg);
-        }
+        if (pttSent) sendAudio(pcm);
+        else preHello.add(pcm);
         // Counted in frames received, not time: a mic slow to start is not silenced.
         if (!heardSignal && framesSeen * 20L >= SILENCED_MS) {
             endListening("mic_silenced");
@@ -416,12 +442,6 @@ public final class TalkService extends Service {
         if (!listening) return;
         tonePending = false; // nothing listens any more: no "I hear you" after this
         long t = SystemClock.elapsedRealtime() - micAt;
-        if (chunkFrames > 0) {
-            String msg = audioMessage(chunk.take());
-            chunkFrames = 0;
-            if (pttSent) send(msg);
-            else preHello.add(msg);
-        }
         stopMic();
         log.i("talk.end n=" + press + " why=" + why + " follow=" + followUp + " ms=" + t
                 + " speech_ms=" + speechMs + " floor_db=" + Math.round(floorDb)
@@ -430,6 +450,7 @@ public final class TalkService extends Service {
             // No usable mic (a call, another app, audioserver trouble). The
             // press is dropped by leaving; the session ends after the tone.
             preHello.clear();
+            dropUplink();
             player.clear();
             player.write(Tones.ERROR);
             closeSocket();
@@ -440,6 +461,7 @@ public final class TalkService extends Service {
             // ptt_stop: the tone is in the recording, and the server's
             // silent-press check would commit it).
             preHello.clear();
+            dropUplink();
             // A follow-up too: he heard "I'm listening", so he must hear it end.
             player.write(Tones.BYE);
             closeSocket();
@@ -447,6 +469,7 @@ public final class TalkService extends Service {
         }
         stopSentAt = 0;
         if (pttSent) {
+            endUplink();
             send("{\"type\":\"ptt_stop\"}");
             stopSentAt = SystemClock.elapsedRealtime();
         } else {
@@ -464,16 +487,126 @@ public final class TalkService extends Service {
     }
 
     private void sendPttStart() {
+        // The server's decoder starts afresh at every ptt_start (also one
+        // re-sent mid-press after its session restarted): so does our encoder.
+        if (enc != null) enc.release();
+        enc = null;
         send("{\"type\":\"ptt_start\"}");
         pttSent = true;
         statusSinceStart = 0;
-        for (String m : preHello) send(m);
+        for (byte[] f : preHello) sendAudio(f);
         preHello.clear();
     }
 
     private boolean send(String m) {
         WsClient c = ws;
         return c != null && c.send(m);
+    }
+
+    /** One 20 ms mic frame to the server: an Opus packet, or PCM in JSON (100 ms each). */
+    private void sendAudio(byte[] pcm) {
+        if (opus && !encFailed) {
+            try {
+                if (enc == null) enc = new Opus.Encoder();
+                WsClient c = ws;
+                for (byte[] packet : enc.encode(pcm)) {
+                    if (c != null) c.sendBinary(packet);
+                }
+                return;
+            } catch (IOException | RuntimeException e) {
+                // The server takes JSON audio on an Opus socket too.
+                log.w("talk.opus_encode_failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
+                encFailed = true;
+                dropUplink();
+            }
+        }
+        chunk.add(pcm);
+        if (++chunkFrames >= CHUNK_FRAMES) {
+            send(audioMessage(chunk.take()));
+            chunkFrames = 0;
+        }
+    }
+
+    /** Right before ptt_stop: the encoder's tail or the last partial chunk. */
+    private void endUplink() {
+        if (enc != null) {
+            try {
+                WsClient c = ws;
+                for (byte[] packet : enc.finish()) {
+                    if (c != null) c.sendBinary(packet);
+                }
+            } catch (RuntimeException e) {
+                log.w("talk.opus_encode_failed at=finish err=" + e.getClass().getSimpleName());
+            }
+        }
+        if (chunkFrames > 0) {
+            send(audioMessage(chunk.take()));
+            chunkFrames = 0;
+        }
+        dropUplink();
+    }
+
+    /** Forgets this press's unsent audio and its encoder. */
+    private void dropUplink() {
+        if (enc != null) enc.release();
+        enc = null;
+        chunk.reset();
+        chunkFrames = 0;
+    }
+
+    /** An Opus packet of the server's audio. */
+    private void onAudioPacket(byte[] packet) {
+        if (sessionAt == 0 || ending) return;
+        serverMsgAt = SystemClock.elapsedRealtime();
+        boolean creating = false;
+        byte[] pcm;
+        try {
+            // Decoded even while he talks: the decoder follows the server's stream.
+            if (dec == null) {
+                creating = true;
+                dec = new Opus.Decoder();
+                creating = false;
+            }
+            if (breakOpus) throw new IllegalStateException("test: opus_break");
+            pcm = dec.decode(packet);
+            decodeFailRun = 0;
+        } catch (IOException | RuntimeException e) {
+            decodeFails++;
+            String err = e.getClass().getSimpleName() + " " + e.getMessage();
+            if (decodeFails == 1) log.w("talk.opus_decode_failed err=" + err);
+            dropDecoder();
+            // A decoder that can't be made, or fails again and again, would
+            // leave every answer silent while the server hears him: Opus off
+            // for this process (the next press reconnects as PCM), Gemini now.
+            if (creating || ++decodeFailRun >= 3) {
+                Opus.disable("decode " + err);
+                log.w("talk.opus_disabled run=" + decodeFailRun + " err=" + err);
+                fallback("opus", 0);
+            }
+            return;
+        }
+        if (!listening) onAudio(pcm);
+    }
+
+    /** The server's audio, either format: to the speaker. */
+    private void onAudio(byte[] pcm) {
+        player.write(pcm);
+        lastAudioAt = SystemClock.elapsedRealtime();
+        // A wait cue, a refusal clip (anything before the server took
+        // the ptt_stop belongs to what the press interrupted).
+        if (awaitingAnswer && statusSinceStart >= 2) sideAudioAt = lastAudioAt;
+        if (heardDump != null) {
+            try {
+                heardDump.write(pcm);
+            } catch (IOException e) {
+                heardDump = null;
+            }
+        }
+    }
+
+    private void dropDecoder() {
+        if (dec != null) dec.release();
+        dec = null;
     }
 
     private static String audioMessage(byte[] pcm) {
@@ -485,17 +618,29 @@ public final class TalkService extends Service {
     private void connect() {
         connecting = true;
         readyDeadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS;
-        final String url = getString(R.string.talk_url);
+        final String base = getString(R.string.talk_url);
         final String token = getString(R.string.talk_token);
         final int g = ++wsGen;
         new Thread(() -> {
             long t0 = SystemClock.elapsedRealtime();
+            // Opus (~1/16th of the bytes) whenever this phone's codecs pass
+            // their self-test (once per process, started with the app); PCM
+            // while it hasn't answered.
+            final boolean wantOpus = Opus.works(log, OPUS_WAIT_MS);
+            final String url = wantOpus ? base + (base.contains("?") ? "&" : "?") + "audio=opus" : base;
             try {
                 WsClient c = WsClient.connect(url, token, new WsClient.Listener() {
                     @Override
                     public void onText(String text) {
                         h.post(safe(() -> {
                             if (g == wsGen) onMessage(text);
+                        }));
+                    }
+
+                    @Override
+                    public void onBinary(byte[] data) {
+                        h.post(safe(() -> {
+                            if (g == wsGen) onAudioPacket(data);
                         }));
                     }
 
@@ -510,7 +655,7 @@ public final class TalkService extends Service {
                 // From this thread: logged even when the press already gave
                 // up on it, or a slow link would leave no trace.
                 log.i("talk.ws_open ms=" + ms + " gen=" + g);
-                h.post(safe(() -> onConnected(g, c, ms)));
+                h.post(safe(() -> onConnected(g, c, ms, wantOpus)));
             } catch (WsClient.Refused e) {
                 long ms = SystemClock.elapsedRealtime() - t0;
                 log.w("talk.connect_failed http=" + e.code + " ms=" + ms + " gen=" + g + " err=" + e.getMessage());
@@ -524,12 +669,13 @@ public final class TalkService extends Service {
         }, "ws-connect").start();
     }
 
-    private void onConnected(int g, WsClient c, long ms) {
+    private void onConnected(int g, WsClient c, long ms, boolean wantOpus) {
         if (g != wsGen || sessionAt == 0 || ending) {
             c.close(); // too late for its press (talk.ws_open said when)
             return;
         }
         connecting = false;
+        askedOpus = wantOpus;
         ws = c;
         c.start(); // only now: its messages find `ws` set
         log.i("talk.connected ms=" + ms);
@@ -567,13 +713,11 @@ public final class TalkService extends Service {
                 break;
             case "audio":
                 if (listening) break; // he is talking; the press already cleared what played
-                player.write(Base64.getDecoder().decode(m.optString("data")));
-                lastAudioAt = SystemClock.elapsedRealtime();
-                // A wait cue, a refusal clip (anything before the server took
-                // the ptt_stop belongs to what the press interrupted).
-                if (awaitingAnswer && statusSinceStart >= 2) sideAudioAt = lastAudioAt;
+                onAudio(Base64.getDecoder().decode(m.optString("data")));
                 break;
             case "audio_clear":
+                // The server's encoder starts afresh after a clear: so does ours.
+                dropDecoder();
                 // While he talks there is nothing of the server's to clear
                 // (the press did it), only our tone, which must stay.
                 if (listening) break;
@@ -630,8 +774,11 @@ public final class TalkService extends Service {
             return;
         }
         helloOk = true;
+        JSONObject params = m.optJSONObject("audio_params");
+        opus = askedOpus && params != null && "opus".equals(params.optString("format"));
         log.i("talk.hello persona=" + m.optString("current_persona") + " ready="
-                + m.optBoolean("session_ready", true));
+                + m.optBoolean("session_ready", true)
+                + " audio=" + (opus ? "opus" : askedOpus ? "pcm_server" : "pcm"));
         try {
             JSONObject device = new JSONObject()
                     .put("shell", "native_app")
@@ -663,6 +810,7 @@ public final class TalkService extends Service {
             if (listening || stopPending) {
                 sendPttStart();
                 if (stopPending) {
+                    endUplink();
                     send("{\"type\":\"ptt_stop\"}");
                     stopPending = false;
                     stopSentAt = SystemClock.elapsedRealtime();
@@ -703,7 +851,14 @@ public final class TalkService extends Service {
     }
 
     private void clearSocketState() {
+        if (ws != null) {
+            upBytes += ws.bytesOut();
+            downBytes += ws.bytesIn();
+        }
         ws = null;
+        askedOpus = opus = false;
+        decodeFailRun = 0;
+        dropDecoder();
         wsGen++;
         connecting = false;
         helloOk = ready = wakeSent = false;
@@ -1047,9 +1202,20 @@ public final class TalkService extends Service {
 
     private void finishSession(String why) {
         if (sessionAt == 0) return;
-        log.i("talk.done why=" + why + " presses=" + press + " s=" + (SystemClock.elapsedRealtime() - sessionAt) / 1000);
         stopMic();
         closeSocket();
+        dropUplink();
+        log.i("talk.done why=" + why + " presses=" + press + " s=" + (SystemClock.elapsedRealtime() - sessionAt) / 1000
+                + " up_kb=" + upBytes / 1024 + " down_kb=" + downBytes / 1024
+                + (decodeFails > 0 ? " decode_fails=" + decodeFails : ""));
+        if (heardDump != null) {
+            try {
+                heardDump.close();
+            } catch (IOException ignored) {
+                // test builds only
+            }
+            heardDump = null;
+        }
         disarmCall();
         sessionAt = 0;
         press = 0;

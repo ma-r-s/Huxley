@@ -6503,7 +6503,7 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 ## T1.67: Huxley on the button he already uses: his phone's power button (2026-12-09)
 
-**Status**: `in_progress` (2026-12-09: built and tested on his phone with recorded speech; Mario's own test next) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
+**Status**: `in_progress` (2026-12-10: the phone trial is live on the production server, walkie off; keeper v18 speaks Opus; Mario's own voice test next, on Wi-Fi) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
 
 **Validated**: Mario, 2026-12-09, asked whether he should hack the Android phone instead of building custom hardware. He also set the bar for any answer: "My grandpa is 90 years old and never had any education ... He forgets things. He has trouble with motor skills." So the solution can only be built on something he already does, with one hand, one object and nothing new to remember.
 
@@ -6677,7 +6677,9 @@ Measured on his phone the same day (call log, usage stats):
 **Not done (code, later):**
 - the real mic has still never run on this phone: every test used recorded speech. Mario's voice test covers it: a dark locked screen, and a follow-up after the screen times out;
 - a quick "sí" said during the ~570 ms after the follow-up tone is masked; tuning it needs the tone's real echo, so it waits for the unmuted voice test;
-- Opus instead of PCM (the uplink, and data: about 230 MB an hour of radio);
+- ~~Opus instead of PCM~~ done 2026-12-10, v17/v18 ("The trial", below);
+- the Opus codecs on their own thread (review finding 3: their calls are bounded waits on the talk thread today, but a codec that hangs inside the codec service would stop the tick);
+- one write per batch of queued packets (each 20 ms packet is its own TLS record and TCP segment: the wire carries about twice `up_kb`, still ~8x under PCM);
 - counters in `phone.status` so Mario can see him struggling without the cable;
 - a press-cancel message so a silent press doesn't stop the radio (a protocol change);
 - relocking the phone after the Gemini fallback.
@@ -6692,8 +6694,42 @@ Measured on his phone the same day (call log, usage stats):
 - **Deployed to the production server** 2026-12-10 04:38Z (0aed540, from e925e73): 284f4081 (tools added in setup) and 90375876 (abandoned press). The second also fixes the walkie today: a press it loses mid-way (Wi-Fi) no longer blocks reminders until its next press. `/health` on the new commit, no errors since boot, Telegram connected, same skills.
 - **Proactive turns (reminders, charge reminders) are heard only at his next hold.** The phone connects only while he holds the button. That is fine for a test. It must change (a connection kept open, or a push that starts one) before the phone replaces the walkie.
 - Before the phone goes live:
-  - its role on the production server (a device token for the phone, and what happens to the walkie);
-  - the persona: phone calls replacing Telegram calls in Abuelo's prompt;
-  - `wss` and the token in the build;
+  - ~~its role on the production server~~ done 2026-12-10: the walkie's device token, the walkie off;
+  - ~~the persona~~ done 2026-12-10 (c0196fb6);
+  - ~~`wss` and the token in the build~~ done 2026-12-10 (v14 on);
   - the critic's items not yet done (above);
   - ~~a quiet up-check.~~ Done 2026-12-10 (server only, no phone change). The phone's check is a plain HTTP GET to the talk URL. Without a device token on the server, `websockets` logged it as an ERROR with a traceback ("opening handshake failed"); with one, it was a `server.auth.refused` warning from outside. Either way, one line per check: every 15 min, and every 2 min during an outage. Now any request without `Upgrade: websocket` gets 426 before the token check, logged at info as `server.http.not_upgrade`. No token is needed: a plain GET can never become a socket. 5 tests fail without the change.
+
+**The trial (2026-12-10).** Mario: "Yes, walkie off". The phone replaces the walkie on the production server for a week.
+
+- **Persona** c0196fb6, deployed to the Pi (health ok, `phone.setup calls=true`, no errors):
+  - "la batería" is the phone's (`get_phone_battery`); `system: {battery: false}` hides the walkie's;
+  - calls go through `call_phone_contact`;
+  - the walkie's lever and charging rules are out;
+  - Telegram is commented out, so the family calls his phone.
+
+  Back to the walkie: revert c0196fb6 and deploy.
+- **The phone's identity.** It uses the walkie's device token (one device per server), so the walkie must stay off or it evicts the phone. huxley-watch counts only `shell=firmware` as the walkie, so `walkie.offline` stays open all week without flapping.
+- **Battery** (03992709, 607cc0be, keeper v13): no walkie battery tool on the phone; an unknown level never sends him to a screen; the phone sends `phone.status` at each press.
+- **The production connection (v14 to v18).** The first presses against `wss://walkie.ma-r-s.com` fell back to Gemini with `no_hello`, and nothing said why.
+  - b556e38b (v15): every connect logs its outcome and time from its own thread (`talk.ws_open`, `talk.connect_failed ms=`). The TLS name check moved inside the handshake, which also lets the client run from the Mac (hello in 0.85 s through the tunnel).
+  - Measured: the phone was on one bar of LTE at Mario's (-123 to -127 dBm, SINR -3 to -5). In the same minutes its check timed out at 32 s and a report took 55 s. Over the USB cable (`adb reverse` to an ssh tunnel to the Pi's 8765), the same build asked the time on the production server and was answered. So the app and the server are fine, and the link is not.
+  - f458e197 (v16): nothing from the server 5 s after `ptt_stop` is `talk.no_ack`, then Gemini held 5 min. Before, the stalled upload made him wait 15 s, and the server only saw the socket die 40 s later.
+  - v17/v18: Opus both ways, with Android's own codecs (keeper README "Opus both ways"). The self-test passed on the phone (the decoder outputs 48 kHz, halved to 24). Over USB to production, the server transcribed the phone's Opus: 7 KB up and 21 KB down, against 211 KB and 355 KB for the same press as PCM. The answer the phone played, dumped by the test build, transcribes back with whisper.cpp ("Son las 11-06 de la mañana", against the server's "11:06").
+  - Over LTE at Mario's, Opus too: the upload arrived whole but ~10 s late (`ptt_stop` sent ~15:51:10Z, received 15:51:20Z together with the close the phone sent at 15:51:15Z), so `talk.no_ack` sent him to Gemini in 5 s, as designed. The radio freezes whatever the size. No codec fixes that.
+  - What it means: at home the phone is on his Wi-Fi, where it should behave like the cable test (his Wi-Fi itself is untested). On a signal like Mario's, mobile data can't carry a live answer, and Gemini takes over within ~5 s.
+- **Critic on Opus (fresh agent), and what was done (v18):**
+  1. A decoder that breaks after the self-test would leave every answer silent while the server still hears him. Fixed: a decoder that can't be made, or 3 failed packets in a row, turns Opus off for the process (`talk.opus_disabled`), then the error tone and Gemini; the next press is PCM. Measured with a fault switch (`opus_break`, test builds only): 3 failures, Opus off, the error tone and Gemini; the next press connected as PCM and its answer played (whisper heard it).
+  2. One late decode left the decoder a packet behind for good. Fixed: it counts packets queued against PCM out and waits until they match (with one last look at the deadline).
+  3. The talk thread now makes bounded codec calls. The class doc was corrected; moving the codecs to their own thread is listed under later.
+  4. A hung self-test would block every connect. Fixed: it runs on its own thread at app start, and a connect waits at most 0.3 s, then goes PCM.
+  5. Small items:
+     - the self-test now also fails at more than 6 frames of samples (an unhalved 48 kHz decoder);
+     - a fresh encoder at every `ptt_start`;
+     - the protocol's "Frames" line no longer says client packets are 60 ms.
+
+  Not taken: batching writes (listed under later).
+- **Left**:
+  - Mario's voice test, with the phone on Wi-Fi (his, or at his grandpa's). Mobile data at Mario's can't carry it.
+  - Then `clients/hotspot-keeper/handback.sh --huxley build/hotspot-keeper.apk` with a production build (wss, no injected speech). It turns the sound back on and removes the test files.
+  - Calling a real contact: never tried.
