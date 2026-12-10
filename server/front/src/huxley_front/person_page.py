@@ -137,12 +137,15 @@ def firmware_status(cfg: FrontConfig, person: Person) -> dict[str, Any] | None:
     return answer if isinstance(answer, dict) else {"error": "an answer that isn't JSON"}
 
 
+DAY_SECONDS = 24 * 3600  # how far back the errors card reads
+
+
 def latest_errors(
     log: Path, zone: Any, *, now: datetime | None = None, keep: int = 5
 ) -> tuple[int, list[str]]:
     """How many error events in the last day of the log's tail, and the
     newest `keep` of them as lines on their clock, newest first."""
-    since = (now or now_utc()) - timedelta(days=1)
+    since = (now or now_utc()) - timedelta(seconds=DAY_SECONDS)
     found: list[str] = []
     for raw in tail(log):
         try:
@@ -486,12 +489,22 @@ def settings_card(view: dict[str, Any]) -> tuple[str, str]:
     return _card("Settings", f"<div class=chips>{''.join(chips)}</div>{overlay}{draft}")
 
 
+def error_window(view: dict[str, Any]) -> str:
+    """What the errors card read: one log per run, so a run younger than
+    a day is all of it."""
+    up = (view.get("health") or {}).get("uptime_s")
+    if isinstance(up, int | float) and up < DAY_SECONDS:
+        return f"since it started, {duration(up)} ago"
+    return "in the last day"
+
+
 def errors_card(view: dict[str, Any]) -> tuple[str, str]:
     count, lines = view.get("errors") or (0, [])
+    window = error_window(view)
     if not count:
-        return _card("Latest errors", "<p class=small>None in the last day.</p>")
+        return _card("Latest errors", f"<p class=small>None {escape(window)}.</p>")
     items = "".join(f"<div class=mono>{escape(line)}</div>" for line in lines)
-    more = f"<p class='dim small'>{count} in the last day</p>" if count > len(lines) else ""
+    more = f"<p class='dim small'>{count} {escape(window)}</p>" if count > len(lines) else ""
     return _card("Latest errors", f"<div class=errs>{items}</div>{more}")
 
 

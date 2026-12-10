@@ -94,6 +94,17 @@ def test_latest_errors_are_the_last_day_newest_first(tmp_path: Path) -> None:
     assert latest_errors(tmp_path / "missing.log", None, now=NOW) == (0, [])
 
 
+def test_the_errors_card_says_what_it_read() -> None:
+    from huxley_front.person_page import errors_card
+
+    young = {"health": {"uptime_s": 17 * 60}, "errors": (0, [])}
+    assert "None since it started, 17 min ago." in errors_card(young)[1]
+    old = {"health": {"uptime_s": 3 * 86400}, "errors": (0, [])}
+    assert "None in the last day." in errors_card(old)[1]
+    stopped = {"health": None, "errors": (7, ["a", "b"])}
+    assert "7 in the last day" in errors_card(stopped)[1]
+
+
 def test_no_admin_token_means_no_walkie(cfg: FrontConfig, db: Database) -> None:
     person = add(db)
     db.update_person(person.id, status="active")
