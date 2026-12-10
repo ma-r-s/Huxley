@@ -101,6 +101,11 @@ public final class TalkService extends Service {
     // The server's wait cue blips every 1.5 s until the answer: a gap this
     // long means it stopped (its 30 s cap) with no answer.
     private static final long CUE_GAP_MS = 5_000;
+    // The server answers ptt_stop at once ("Enviado", within ~10 ms on a
+    // good link). Nothing at all from it this long after we sent it: the
+    // uplink died under us (a stalled mobile link took 40 s to show as a
+    // closed socket, measured), so Gemini now, not after ANSWER_TIMEOUT_MS.
+    private static final long ACK_WAIT_MS = 5_000;
     // The server dropped the press (silent, too short): an audio_clear and
     // then nothing this long. A refusal is an audio_clear and a clip.
     private static final long DROPPED_MS = 2_500;
@@ -194,6 +199,8 @@ public final class TalkService extends Service {
     // The answer.
     private boolean awaitingAnswer;
     private long pttStopAt;
+    private long stopSentAt; // when ptt_stop went out (0: not yet)
+    private long serverMsgAt; // the last message from the server
     private long clearedAt;
     private long sideAudioAt;
     private boolean modelSpeaking;
@@ -341,6 +348,7 @@ public final class TalkService extends Service {
         heardSignal = false;
         pttSent = false;
         stopPending = false;
+        stopSentAt = 0;
         framesSeen = 0;
         preHello.clear();
         chunk.reset();
@@ -437,8 +445,10 @@ public final class TalkService extends Service {
             closeSocket();
             return;
         }
+        stopSentAt = 0;
         if (pttSent) {
             send("{\"type\":\"ptt_stop\"}");
+            stopSentAt = SystemClock.elapsedRealtime();
         } else {
             stopPending = true;
         }
@@ -540,6 +550,7 @@ public final class TalkService extends Service {
 
     private void onMessage(String text) {
         if (sessionAt == 0 || ending) return;
+        serverMsgAt = SystemClock.elapsedRealtime();
         JSONObject m;
         try {
             m = new JSONObject(text);
@@ -654,6 +665,7 @@ public final class TalkService extends Service {
                 if (stopPending) {
                     send("{\"type\":\"ptt_stop\"}");
                     stopPending = false;
+                    stopSentAt = SystemClock.elapsedRealtime();
                 }
             }
         }
@@ -868,6 +880,12 @@ public final class TalkService extends Service {
                 awaitingAnswer = false;
                 fallback("refused", REFUSED_HOLD_MIN);
             }
+            return;
+        }
+        if (stopSentAt != 0 && serverMsgAt < stopSentAt && now - stopSentAt > ACK_WAIT_MS) {
+            log.w("talk.no_ack ms=" + (now - stopSentAt) + " silent_ms=" + (now - serverMsgAt));
+            awaitingAnswer = false;
+            fallback("no_ack", NO_ANSWER_HOLD_MIN);
             return;
         }
         long last = Math.max(pttStopAt, sideAudioAt);

@@ -205,7 +205,10 @@ he stops talking.
   6 s of the press (10 min), a protocol mismatch (30 min), or the provider
   refusing the account (the server's spoken "can't right now", then 30 min).
   No answer at all (15 s after he stops, or the server's wait blips stopping
-  for 5 s) holds it 5 min. A press that never speaks is ended by closing the
+  for 5 s) holds it 5 min; so does nothing at all from the server 5 s after
+  the end of his speech went out (it acknowledges within milliseconds: a
+  silent server means the uplink died, which a stalled mobile link took
+  40 s to show as a closed socket). A press that never speaks is ended by closing the
   socket without `ptt_stop`; the server drops a press its client left
   (`coord.press_abandoned`). Any failure inside the app's own code ends in
   Gemini (or the error sound), never in a dead app. A press the server dropped
@@ -256,7 +259,7 @@ Logs (`adb logcat -s HotspotKeeper`, and the app's log file): `assist.show`,
 `talk.press`, `talk.listen` (floor), `talk.connected`, `talk.state`,
 `talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
 mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
-`talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`,
+`talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`, `talk.no_ack`,
 `talk.call` (status, count and match score only, never names), `talk.call_cancelled`,
 `talk.dial`, `talk.press_dropped`, `talk.refused`, `talk.no_answer`,
 `talk.closed` (why), `talk.ws_open` (ms to the open socket, even when the
