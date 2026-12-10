@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
@@ -99,10 +99,13 @@ final class WsClient {
                 SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
                         .createSocket(raw, host, port, true);
                 s = ssl;
+                // The name is checked inside the handshake (as HTTPS does),
+                // the same on Android and on a desktop JDK, whose default
+                // HostnameVerifier refuses everything.
+                SSLParameters params = ssl.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+                ssl.setSSLParameters(params);
                 ssl.startHandshake();
-                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.getSession())) {
-                    throw new IOException("hostname mismatch");
-                }
             }
             WsClient c = new WsClient(s, listener);
             c.handshake(u, host, port, tls, bearer);

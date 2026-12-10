@@ -259,7 +259,8 @@ mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
 `talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`,
 `talk.call` (status, count and match score only, never names), `talk.call_cancelled`,
 `talk.dial`, `talk.press_dropped`, `talk.refused`, `talk.no_answer`,
-`talk.closed` (why), `talk.connect_failed` (HTTP code), `talk.speaking_stuck`,
+`talk.closed` (why), `talk.ws_open` (ms to the open socket, even when the
+press had already given up on it), `talk.connect_failed` (HTTP code, ms), `talk.speaking_stuck`,
 `talk.crash` (exception and where), `talk.fallback` (why, heard_tone,
 hold_min), `talk.done` (why); `assist.check` (up, HTTP code,
 held_s), `assist.mode` (to, why, ok), `assist.hold`, `assist.press_failed`.

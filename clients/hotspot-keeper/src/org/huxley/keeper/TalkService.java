@@ -497,19 +497,26 @@ public final class TalkService extends Service {
                     }
                 });
                 long ms = SystemClock.elapsedRealtime() - t0;
+                // From this thread: logged even when the press already gave
+                // up on it, or a slow link would leave no trace.
+                log.i("talk.ws_open ms=" + ms + " gen=" + g);
                 h.post(safe(() -> onConnected(g, c, ms)));
             } catch (WsClient.Refused e) {
-                h.post(safe(() -> onConnectFailed(g, e.getMessage(), e.code)));
+                long ms = SystemClock.elapsedRealtime() - t0;
+                log.w("talk.connect_failed http=" + e.code + " ms=" + ms + " gen=" + g + " err=" + e.getMessage());
+                h.post(safe(() -> onConnectFailed(g, e.getMessage(), e.code, ms)));
             } catch (IOException | RuntimeException e) {
                 String why = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
-                h.post(safe(() -> onConnectFailed(g, why, -1)));
+                long ms = SystemClock.elapsedRealtime() - t0;
+                log.w("talk.connect_failed http=-1 ms=" + ms + " gen=" + g + " err=" + why);
+                h.post(safe(() -> onConnectFailed(g, why, -1, ms)));
             }
         }, "ws-connect").start();
     }
 
     private void onConnected(int g, WsClient c, long ms) {
         if (g != wsGen || sessionAt == 0 || ending) {
-            c.close();
+            c.close(); // too late for its press (talk.ws_open said when)
             return;
         }
         connecting = false;
@@ -519,10 +526,9 @@ public final class TalkService extends Service {
         if (tonePending) playListenTone();
     }
 
-    private void onConnectFailed(int g, String why, int code) {
+    private void onConnectFailed(int g, String why, int code, long ms) {
         if (g != wsGen) return;
         connecting = false;
-        log.w("talk.connect_failed http=" + code + " err=" + why);
         if (sessionAt == 0) return;
         // Refused by the server itself (a token, a busy slot): the HTTP
         // check can't see that, so Gemini keeps the button for a while.
