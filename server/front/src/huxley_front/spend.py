@@ -28,6 +28,7 @@ from huxley_front.db import local_day, now_utc, parse_iso
 from huxley_front.people import log_path
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from pathlib import Path
 
     from huxley_front.config import FrontConfig
@@ -47,6 +48,7 @@ class _Tally:
     usd: dict[str, float] = field(default_factory=dict)
     replies: dict[str, int] = field(default_factory=dict)
     errors: dict[str, int] = field(default_factory=dict)
+    last_reply: datetime | None = None
 
     def days(self) -> set[str]:
         return set(self.usd) | set(self.replies) | set(self.errors)
@@ -75,6 +77,8 @@ def _tally_lines(text: str, person: Person, tally: _Tally) -> None:
             if isinstance(cost, int | float) and cost > 0:
                 tally.usd[day] = tally.usd.get(day, 0.0) + float(cost)
                 tally.replies[day] = tally.replies.get(day, 0) + 1
+                if tally.last_reply is None or moment > tally.last_reply:
+                    tally.last_reply = moment
         else:
             tally.errors[day] = tally.errors.get(day, 0) + 1
 
@@ -203,6 +207,10 @@ def _save(
                 errors=tally.errors.get(day, 0),
             )
         db.set_log_position(conn, person.id, inode, new_pos)
+        if tally.last_reply is not None:
+            # A reply is a sign of life, also for a Huxley the front
+            # doesn't carry calls for.
+            db.saw(conn, person.id, tally.last_reply)
     replies = sum(tally.replies.values())
     if replies or tally.errors or walked:
         logger.info(

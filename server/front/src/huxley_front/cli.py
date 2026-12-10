@@ -12,6 +12,9 @@
     huxley-users spend                  today, this month, per person
     huxley-users feedback               the latest "Report a problem" notes
     huxley-users render [ID] [--restart]  rewrite people's persona files (after a deploy)
+    huxley-users adopt grandpa --name N --logs DIR --port 8765 --timezone TZ
+                                        list someone whose Huxley already runs on its own server:
+                                        their spend and replies read from its log, nothing started
 
 A person is named by id, name or email (two with one name: use the id).
 The People page (docs/multi-user.md) does add, set and revoke from the owner's phone.
@@ -28,7 +31,7 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
-from huxley_front.db import Database, Person, clean_name, local_day, now_utc
+from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
 from huxley_front.people import Units, invite, invite_message, person_dir, render_person
 
 if TYPE_CHECKING:
@@ -139,8 +142,55 @@ def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
     print(f"\nall testers this month: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g}")
 
 
+def _not_elsewhere(person: Person, what: str) -> None:
+    if person.status == ELSEWHERE:
+        msg = (
+            f"{person.id}'s Huxley runs on its own server: {what} doesn't reach it "
+            "until it moves under the front (T1.66)"
+        )
+        raise CliError(msg)
+
+
+def cmd_adopt(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    """List someone whose Huxley already runs on its own server (T1.66 S1):
+    their row, and their directory with `logs` linked to that server's
+    logs, so their spend, replies and last reply are read like anyone's.
+    Nothing is started, rendered or signed in."""
+    logs = Path(args.logs).expanduser().resolve()
+    if not (logs / "huxley.log").is_file():
+        msg = f"no huxley.log in {logs}"
+        raise CliError(msg)
+    if db.id_taken(args.id):
+        msg = f"{args.id} is taken"
+        raise CliError(msg)
+    name = clean_name(args.name)
+    if name is None:
+        msg = f"not a usable name: {args.name!r}"
+        raise CliError(msg)
+    root = person_dir(cfg, args.id)
+    root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (root / "logs").symlink_to(logs, target_is_directory=True)
+    person = db.add_person(
+        person_id=args.id,
+        name=name,
+        email=None,
+        daily_usd=0.0,
+        total_usd=0.0,
+        expires_on=None,
+        timezone=_tz(args.timezone),
+        port=args.port,
+        status=ELSEWHERE,
+    )
+    print(
+        f"{person.id} listed: their Huxley on port {person.port}, its log read from {logs}"
+        " (history first, over a few passes)"
+    )
+
+
 def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
+    if args.daily is not None or args.total is not None or args.until or args.no_end:
+        _not_elsewhere(person, "an allowance or end date")
     fields: dict[str, object] = {}
     if args.daily is not None:
         fields["daily_usd"] = args.daily
@@ -180,6 +230,7 @@ def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
 
 def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
+    _not_elsewhere(person, "revoking")
     db.revoke(person.id)
     units.stop_disable(person.id)
     print(
@@ -189,6 +240,7 @@ def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
 
 def cmd_restore(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
+    _not_elsewhere(person, "restoring")
     if person.last_seen_at is None:
         # Revoked before they joined: an invite again, so their next link
         # still asks what Huxley should call them. Nothing starts.
@@ -203,6 +255,7 @@ def cmd_restore(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
 
 def cmd_wipe(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
+    _not_elsewhere(person, "wiping")
     if not args.yes:
         msg = f"this deletes {person_dir(cfg, person.id)} and {person.id}'s record: add --yes"
         raise CliError(msg)
@@ -273,6 +326,16 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=text)
         p.add_argument("who")
         p.set_defaults(func=func)
+
+    adopt = sub.add_parser(
+        "adopt", help="list someone whose Huxley already runs on its own server (read-only)"
+    )
+    adopt.add_argument("id")
+    adopt.add_argument("--name", required=True)
+    adopt.add_argument("--logs", required=True, help="that server's logs directory")
+    adopt.add_argument("--port", type=int, required=True, help="that server's port (/health)")
+    adopt.add_argument("--timezone", required=True, help="IANA name: where their day starts")
+    adopt.set_defaults(func=cmd_adopt)
 
     wipe = sub.add_parser("wipe", help="delete someone's data and record")
     wipe.add_argument("who")

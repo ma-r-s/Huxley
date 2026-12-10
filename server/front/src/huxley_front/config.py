@@ -101,7 +101,9 @@ class FrontConfig:
     admin_peers: tuple[str, ...] = ()
     admin_hosts: tuple[str, ...] = ()
     # A link on the People page to the caregiver page (huxley-watch).
-    caregiver_url: str | None = None
+    # A day page per person, by id, linked from their name on the People
+    # page (today grandpa's caregiver page, huxley-watch's /app/).
+    person_pages: dict[str, str] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -149,6 +151,8 @@ def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
             known[key] = tuple(str(v).rstrip("/") for v in value)
         elif key in ("admin_peers", "admin_hosts"):
             known[key] = tuple(str(v) for v in value)
+        elif key == "person_pages":
+            known[key] = {str(k): str(v) for k, v in value.items()}
         elif key == "public_origin":
             known[key] = str(value).rstrip("/")
         elif key == "personas":

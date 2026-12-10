@@ -32,4 +32,8 @@ owner_name = "Mario"
 # admin_port = 8791
 # admin_peers = ["100.a.b.c", "100.d.e.f"]
 # admin_hosts = []            # extra Host names, e.g. a MagicDNS name with :8791
-# caregiver_url = "http://100.x.y.z:8780/app/"
+
+# A day page per person, linked from their name on the People page
+# (huxley-watch's phone app for someone it watches).
+# [person_pages]
+# grandpa = "http://100.x.y.z:8780/app/"

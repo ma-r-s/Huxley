@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS feedback (
 """
 
 
+# A person whose Huxley runs on its own server (grandpa's, from before the
+# front): listed, their spend and replies read from that server's log
+# (linked into their directory), but the front doesn't start, render,
+# sign in, cap or revoke it. T1.66 S1; moving their Huxley under the
+# front (S4) turns them `active`.
+ELSEWHERE = "elsewhere"
+
+
 def now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -195,11 +203,15 @@ class SpendRow:
 
 
 class Database:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, any_thread: bool = False) -> None:
+        """`any_thread`: one connection used by one worker at a time from
+        a thread pool (the spend reader); the rest stay on the loop."""
         self.path = path
         # Its folder only for us: the WAL beside it holds connect secrets too.
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, timeout=10, isolation_level=None)
+        self._conn = sqlite3.connect(
+            path, timeout=10, isolation_level=None, check_same_thread=not any_thread
+        )
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
@@ -326,6 +338,16 @@ class Database:
     def touch_person(self, person_id: str) -> None:
         self._conn.execute(
             "UPDATE people SET last_seen_at = ? WHERE id = ?", (iso(now_utc()), person_id)
+        )
+
+    @staticmethod
+    def saw(conn: sqlite3.Connection, person_id: str, moment: datetime) -> None:
+        """Seen at `moment` (a reply in their log), unless seen later already."""
+        stamp = iso(moment)
+        conn.execute(
+            "UPDATE people SET last_seen_at = ? WHERE id = ?"
+            " AND (last_seen_at IS NULL OR last_seen_at < ?)",
+            (stamp, person_id, stamp),
         )
 
     def revoke(self, person_id: str) -> None:

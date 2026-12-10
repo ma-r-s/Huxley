@@ -13,7 +13,7 @@ huxley-users --help                                          # people: add, link
 | `db.py`     | SQLite: people, invite and sign-in digests, spend per person per day, log positions, notes                  |
 | `people.py` | Invites; a person's directory (personas rendered with their timezone, place and name, `huxley.env`) and their systemd unit |
 | `proxy.py`  | One call: the app's socket to the person's Huxley; whitelist, allowances, revocation, "waking"              |
-| `spend.py`  | Reads each person's `cost.response_done` lines, once each, across log rotations                             |
+| `spend.py`  | Reads each person's `cost.response_done` lines, once each, across log rotations, history first; in a worker thread |
 | `web.py`    | Invite links (and joining, with a name), `/api/me`, timezone, name, feedback, the app, the privacy page      |
 | `admin.py`  | The owner's People page: its own listener on the tailnet, only the owner's devices, no script             |
 | `design.py` | The house style every page shares (the app's and the site's): coral, Instrument Serif, pill buttons      |

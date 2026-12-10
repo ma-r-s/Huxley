@@ -38,10 +38,11 @@ from importlib import resources
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+import aiohttp
 import structlog
 from aiohttp import web
 
-from huxley_front.db import clean_name, local_day, now_utc, parse_iso
+from huxley_front.db import ELSEWHERE, clean_name, local_day, now_utc, parse_iso
 from huxley_front.design import FONT_CSP, THEME_COLOR, page
 from huxley_front.people import invite, invite_message, render_person
 from huxley_front.state import STATE
@@ -156,6 +157,8 @@ details.edit form { display: flex; flex-direction: column; gap: 10px; }
   overflow-wrap: anywhere; }
 .ready textarea { min-height: 200px; }
 .stack, .stack form { display: flex; flex-direction: column; gap: 10px; }
+a.page { color: inherit; text-decoration: none; border-bottom: 1px solid var(--hux-fg-line); }
+a.page:hover { border-bottom-color: var(--hux-fg); }
 .layout, .primary, .side, .people { display: flex; flex-direction: column; gap: 18px; }
 .people-head { display: none; }
 .hint-fine { display: none; }
@@ -227,15 +230,8 @@ def _page(title: str, body: str, *, wide: bool = False) -> web.Response:
 
 
 def _top(front: FrontState, *, back: bool = False) -> str:
-    """The wordmark, and on the right either Back or grandpa's page."""
-    right = ""
-    if back:
-        right = '<a class=chip href="/">Back</a>'
-    elif front.cfg.caregiver_url:
-        right = (
-            f'<a class=chip href="{escape(front.cfg.caregiver_url)}">'
-            "<span class=dot></span>Grandpa&#x27;s walkie</a>"
-        )
+    """The wordmark, and Back on the pages under the list."""
+    right = '<a class=chip href="/">Back</a>' if back else ""
     return f"<div class=top><span class=wordmark>huxley</span>{right}</div>"
 
 
@@ -276,7 +272,26 @@ def _tile(label: str, used: float, cap: float) -> str:
     )
 
 
-def _person_card(front: FrontState, person: Person) -> str:
+def _spent(label: str, used: float) -> str:
+    """A tile with no allowance to measure against."""
+    return (
+        f"<div class=tile><span class=eyebrow>{label}</span>"
+        f"<span><b class=num>{_money(used)}</b></span></div>"
+    )
+
+
+async def _answers(front: FrontState, port: int) -> bool:
+    """A Huxley the front doesn't run: does its /health answer?"""
+    try:
+        async with front.http().get(
+            f"http://127.0.0.1:{port}/health", timeout=aiohttp.ClientTimeout(total=1.5)
+        ) as response:
+            return bool(response.status == 200)
+    except (aiohttp.ClientError, TimeoutError):
+        return False
+
+
+def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -> str:
     db = front.db
     rows = [r for r in db.spend_rows() if r.person_id == person.id]
     today = local_day(person.timezone, now_utc())
@@ -285,10 +300,19 @@ def _person_card(front: FrontState, person: Person) -> str:
     replies = sum(r.replies for r in rows)
     pid = escape(person.id)
     name = escape(person.name) if person.name else "<span class=dim>No name yet</span>"
+    page_url = front.cfg.person_pages.get(person.id)
+    if page_url:
+        name = f'<a class=page href="{escape(page_url)}">{name}</a>'
+    seen = _when(person.last_seen_at)
     dot, state = {
-        "active": ("dot", f"Active &middot; seen {_when(person.last_seen_at)}"),
+        "active": ("dot", f"Active &middot; seen {seen}"),
         "invited": ("dot hollow", "invited, not joined yet"),
         "revoked": ("dot off", "revoked"),
+        ELSEWHERE: (
+            ("dot", f"Active &middot; seen {seen}")
+            if up
+            else ("dot off", f"Server not answering &middot; seen {seen}")
+        ),
     }.get(person.status, ("dot off", escape(person.status)))
     head = (
         f"<div class=who><span class='{dot}'></span><div>"
@@ -296,6 +320,24 @@ def _person_card(front: FrontState, person: Person) -> str:
     )
     if person.status == "revoked":
         return f"<section class='card person revoked' role=listitem>{head}</section>"
+    if person.status == ELSEWHERE:
+        # Their Huxley runs on its own server: what it spent, no allowance
+        # (the front doesn't carry its calls, so it can't hold it to one).
+        tiles = (
+            "<div class=tiles>"
+            f"{_spent('Today', today_usd)}{_spent('In all', total_usd)}"
+            f"<div class=tile><span class=eyebrow>Replies</span><span><b class=num>{replies}</b></span></div>"
+            "</div>"
+        )
+        own = (
+            "<p class='dim small'>Their Huxley runs on its own server, so allowances and revoking "
+            "don't reach it yet; the name here is the one this page shows (T1.66).</p>"
+        )
+        edit = (
+            "<details class=edit><summary class='btn ghost'>Edit</summary><div class=edit-body>"
+            f"{_rename_form(person)}{own}</div></details>"
+        )
+        return f"<section class='card person' role=listitem>{head}{tiles}{edit}</section>"
     if person.status == "invited":
         # Nothing spent yet: just what they'll get.
         tiles = (
@@ -314,11 +356,7 @@ def _person_card(front: FrontState, person: Person) -> str:
         )
     edit = (
         "<details class=edit><summary class='btn ghost'>Edit</summary><div class=edit-body>"
-        f'<form method=post action="/p/{pid}/name"><div class=row>'
-        f"<div class=field><label class=eyebrow for='n-{pid}'>Name</label>"
-        f"<input id='n-{pid}' name=name value=\"{escape(person.name)}\" maxlength=40 required "
-        "autocapitalize=words></div>"
-        "<button class='btn ghost'>Rename</button></div></form>"
+        f"{_rename_form(person)}"
         f'<form method=post action="/p/{pid}/limits"><div class=row>'
         f"<div class=field><label class=eyebrow for='d-{pid}'>A day</label><div class=money>"
         f"<input id='d-{pid}' name=daily inputmode=decimal value=\"{person.daily_usd:g}\"></div></div>"
@@ -332,10 +370,21 @@ def _person_card(front: FrontState, person: Person) -> str:
     return f"<section class='{klass}' role=listitem>{head}{tiles}{edit}</section>"
 
 
+def _rename_form(person: Person) -> str:
+    pid = escape(person.id)
+    return (
+        f'<form method=post action="/p/{pid}/name"><div class=row>'
+        f"<div class=field><label class=eyebrow for='n-{pid}'>Name</label>"
+        f"<input id='n-{pid}' name=name value=\"{escape(person.name)}\" maxlength=40 required "
+        "autocapitalize=words></div>"
+        "<button class='btn ghost'>Rename</button></div></form>"
+    )
+
+
 def _month(front: FrontState, people: list[Person]) -> str:
     used = front.db.month_usd()
     cap = front.cfg.monthly_all_usd
-    active = sum(1 for p in people if p.status == "active")
+    active = sum(1 for p in people if p.status in ("active", ELSEWHERE))
     invited = sum(1 for p in people if p.status == "invited")
     return (
         "<section class='card month'><span class=eyebrow>This month, everyone</span>"
@@ -351,7 +400,11 @@ async def people_page(request: web.Request) -> web.StreamResponse:
     cfg = front.cfg
     people = front.db.people()
     names = {p.id: p.name or p.id for p in people}
-    rows = "".join(_person_card(front, p) for p in people)
+    up = {p.id: await _answers(front, p.port) for p in people if p.status == ELSEWHERE}
+    # Using it first, then invited, then revoked; each by when they came.
+    rank = {"active": 0, ELSEWHERE: 0, "invited": 1}
+    listed = sorted(people, key=lambda p: (rank.get(p.status, 2), p.created_at))
+    rows = "".join(_person_card(front, p, up=up.get(p.id)) for p in listed)
     head_row = (
         "<div class=people-head aria-hidden=true>"
         "<span class=eyebrow>Person</span><span class=eyebrow>Today</span>"
@@ -493,6 +546,8 @@ async def limits(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     cfg = front.cfg
     person = _found(front, request)
+    if person.status == ELSEWHERE:
+        return _refused(person, "limits")
     form = await request.post()
     daily = _allowance(form.get("daily"), cfg)
     total = _allowance(form.get("total"), cfg)
@@ -511,9 +566,19 @@ async def limits(request: web.Request) -> web.StreamResponse:
     raise web.HTTPSeeOther(f"/#p-{person.id}")
 
 
+def _refused(person: Person, what: str) -> web.Response:
+    logger.info("front.admin.out_of_reach", person=person.id, action=what, status=person.status)
+    return _error(
+        f"{person.name or person.id}'s Huxley runs on its own server: "
+        "allowances and revoking don't reach it until it moves under the front (T1.66)."
+    )
+
+
 async def revoke_confirm(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     person = _found(front, request)
+    if person.status == ELSEWHERE:
+        return _refused(person, "revoke")
     pid = escape(person.id)
     who = escape(person.name or person.id)
     body = (
@@ -531,6 +596,8 @@ async def revoke_confirm(request: web.Request) -> web.StreamResponse:
 async def revoke(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     person = _found(front, request)
+    if person.status == ELSEWHERE:
+        return _refused(person, "revoke")
     front.db.revoke(person.id)
     front.restart_after_call.discard(person.id)
     await front.units.astop_disable(person.id)

@@ -415,12 +415,18 @@ async def static(request: web.Request) -> web.StreamResponse:
 
 
 async def _spend_loop(front: FrontState) -> None:
-    while True:
-        try:
-            read_all(front.db, front.cfg)
-        except Exception as exc:  # the loop must outlive one bad pass
-            logger.exception("front.spend.loop_failed", error=str(exc)[:200])
-        await asyncio.sleep(front.cfg.spend_seconds)
+    # Its own connection, read in a worker thread: a pass that reads a
+    # lot (someone's history, 8 MB at a time) never holds up a call.
+    reader = Database(front.db.path, any_thread=True)
+    try:
+        while True:
+            try:
+                await asyncio.to_thread(read_all, reader, front.cfg)
+            except Exception as exc:  # the loop must outlive one bad pass
+                logger.exception("front.spend.loop_failed", error=str(exc)[:200])
+            await asyncio.sleep(front.cfg.spend_seconds)
+    finally:
+        reader.close()
 
 
 def build_app(

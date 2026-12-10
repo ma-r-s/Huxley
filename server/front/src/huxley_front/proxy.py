@@ -112,7 +112,7 @@ def call_buckets() -> dict[str, Bucket]:
 QUOTA_MESSAGES = {
     "daily": "That's today's time with Huxley. It resets at midnight.",
     "total": "You've used all the time on this invite. Ask {owner} if you'd like more.",
-    "all": "Huxley's time for testers is used up this month. Ask {owner}.",
+    "all": "Huxley's time is used up this month. Ask {owner}.",
 }
 ACCESS_MESSAGES = {
     "no_cookie": "Huxley is invite-only. Open the personal link you were sent.",

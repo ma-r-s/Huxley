@@ -643,6 +643,7 @@ The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to
 | `front.task.failed` | A background loop (spend reader, People page) had died when the front stopped. | `error` |
 | `front.admin.listening` / `front.admin.bind_failed` | The People page's listener is up; or couldn't bind (tailscaled not up yet after a power cut), retried every 30 s while the public side runs. | `bind`, `peers`; `bind`, `error` |
 | `front.admin.refused` | A request to the People page refused: not one of the owner's devices, another Host, or a form from another origin. | `reason` (`peer`, `host`, `origin`), `peer`, `host`, `origin`, `method`, `path` |
+| `front.admin.out_of_reach` | An allowance or revoke for someone whose Huxley runs on its own server (status `elsewhere`, T1.66): refused, the page says why. | `person`, `action` (`limits`, `revoke`), `status` |
 | `front.admin.invited` / `front.admin.limits` / `front.admin.revoked` | The owner made an invite, changed an allowance, revoked someone, from the People page. | `person`, `peer`; `hint`, `daily_usd`, `total_usd`; the old and new allowances; `was` |
 | `front.feedback` | "Report a problem". The note is also in the database (`huxley-users feedback`). | `persona`, `turn_id`, `note` (first 500 characters) |
 | `front.unit.failed` / `front.unit.skipped` | A `systemctl --user` call failed; or wasn't made (`systemctl = false`). | `args`, `code`, `stderr` |
