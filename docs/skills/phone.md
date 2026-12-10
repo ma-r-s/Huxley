@@ -26,6 +26,7 @@ minute), and after each attempt to switch the hotspot on.
 | `hotspot` | `on`, `off`, `unknown` |
 | `failures` | failed attempts to switch the hotspot on since the last success |
 | `version`, `uptime_s`, `reason` | the app's version, the phone's uptime, why this report |
+| `assistant` | who answers the power-button hold: `huxley`, `gemini` (assistant mode with no server), `off` (assistant mode not on); logged only |
 
 ## What it does
 
@@ -65,6 +66,19 @@ that can't keep up (weak charger, loose cable), and counts as not charging.
   `minutes_since_report` when the last report is older than 20 min. The
   walkie's own battery is the system skill's `get_battery`; the persona
   prompt tells the model which is which.
+- **Calls by name** (`calls: true` only; T1.67): the tool
+  `call_phone_contact(name)` sends `server_event phone.call {id, name}` to
+  the connected client. The phone's app, when it is that client (its
+  assistant mode, [hotspot-keeper](../../clients/hotspot-keeper/README.md)),
+  matches the name against the phone's own contacts and answers at once
+  with `client_event phone.call_result {id, status, name?, candidates?}`,
+  `status` one of `dialing`, `ambiguous`, `not_found`, `no_permission`. The
+  tool returns `{calling, note}` (the call starts once the answer has been
+  said), `{ambiguous, candidates}` (at most 5; ask which), `{found: false}`,
+  or `{ok: false, why}`. No answer in 5 s means the client isn't the phone
+  (a walkie): `{ok: false}`, no call from here. Only the name asked travels;
+  the contact list never leaves the phone. Off by default, since on a walkie
+  persona the tool could only ever say no.
 - **Nothing spoken about the hotspot**: if it is off the walkie is offline
   and can't hear anyway. `phone.hotspot_off` is logged for the caregiver's
   alerts.
@@ -79,6 +93,7 @@ phone:
   evening_below: 50
   quiet_hours: "22:00-07:00"
   timezone: America/Bogota
+  calls: false        # true: offer call_phone_contact (the phone is the device)
 ```
 
 ## Server setup
@@ -94,5 +109,7 @@ off and the skill never hears from the phone.
 `reason`, `warned`, `quiet`, `say` = `remind`, `draining`, `evening`,
 `charging` or null), `phone.said` (`key`, `outcome` = `delivered`, `expired`,
 `dropped`, `withdrawn`), `phone.status_bad`, `phone.hotspot_off`,
-`phone.battery_query`. The server also logs every report as
-`client.phone.status` with `via=http`.
+`phone.battery_query`, `phone.call` (`id`, `status` = the app's, or
+`no_phone` on the timeout; `candidates` count; `ms`). The server also logs
+every report as `client.phone.status` with `via=http`, and each call answer
+as `client.phone.call_result`.

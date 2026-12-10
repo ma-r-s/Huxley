@@ -152,6 +152,8 @@ A device that can't hold the voice socket (an app on the user's phone) sends an 
 
 Events in use: `phone.status` ([skills/phone.md](./skills/phone.md)).
 
+The phone's app in its assistant mode (T1.67, [skills/phone.md](./skills/phone.md)) is also an ordinary voice client: JSON PCM audio, `wake_word` when the `state` it is sent is `IDLE`, a press only once `CONVERSING`. It receives `server_event phone.call {id, name}` and answers `client_event phone.call_result {id, status, name?, candidates?}`.
+
 ## Message format
 
 Every text message is a JSON object with a `type` field. Binary messages carry audio only, and only for a client that asked for Opus ([Opus audio](#opus-audio-audioopus)); a PCM client never receives one, so its audio stays readable in devtools.

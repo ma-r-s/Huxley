@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from huxley_skill_phone import skill as skill_mod
 from huxley_skill_phone.skill import PhoneSkill
 
 from huxley_sdk import InjectOutcome
@@ -42,6 +43,9 @@ class Harness:
         self.outcome = InjectOutcome.DELIVERED
         self.hold: asyncio.Event | None = None  # set: turns wait until it fires
         self.subs: list[str] = []
+        # server_events sent; `reply` (if set) answers each phone.call like the app.
+        self.emitted: list[tuple[str, dict[str, Any]]] = []
+        self.reply: dict[str, Any] | None = None
         self.storage = _Storage(stored)
         self.config = config or {}
         self.now = datetime(2026, 12, 9, 10, 0, tzinfo=TZ)
@@ -62,10 +66,19 @@ class Harness:
         def subscribe(key: str, handler: object, /) -> None:
             self.subs.append(key)
 
+        async def emit(event: str, data: dict[str, Any] | None = None, /) -> None:
+            self.emitted.append((event, dict(data or {})))
+            if self.reply is not None and data is not None:
+                reply = {"id": data["id"], **self.reply}
+                asyncio.get_running_loop().call_soon(
+                    lambda: asyncio.ensure_future(self.skill._on_call_result(reply))
+                )
+
         ctx = dataclasses.replace(
             make_test_context(config=self.config, language="es"),
             inject_turn_and_wait=wait,
             subscribe_client_event=subscribe,
+            emit_server_event=emit,
             storage=self.storage,
         )
         await self.skill.setup(ctx)
@@ -95,7 +108,7 @@ async def _h(**kw: Any) -> Harness:
 
 async def test_subscribes_to_the_phone_event() -> None:
     h = await _h()
-    assert h.subs == ["phone.status"]
+    assert h.subs == ["phone.status", "phone.call_result"]
 
 
 async def test_tool_before_any_report() -> None:
@@ -340,3 +353,71 @@ async def test_bad_config_falls_back_to_defaults() -> None:
 async def test_handle_before_setup_raises() -> None:
     with pytest.raises(RuntimeError, match="setup"):
         await PhoneSkill().handle("get_phone_battery", {})
+
+
+# --- calls by name (T1.67) ---
+
+
+async def _h_calls() -> Harness:
+    return await Harness(config={"calls": True}).setup()
+
+
+async def _call(h: Harness, name: str = "maria") -> dict[str, Any]:
+    out: dict[str, Any] = json.loads(
+        (await h.skill.handle("call_phone_contact", {"name": name})).output
+    )
+    return out
+
+
+async def test_call_tool_is_offered_only_when_enabled() -> None:
+    assert [t.name for t in (await Harness().setup()).skill.tools] == ["get_phone_battery"]
+    h = await _h_calls()
+    assert [t.name for t in h.skill.tools] == ["get_phone_battery", "call_phone_contact"]
+    assert "phone.call_result" in h.subs
+
+
+async def test_call_dialing_sends_only_the_asked_name() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "dialing", "name": "María Pérez"}
+    out = await _call(h, "maría")
+    assert h.emitted == [("phone.call", {"id": "1", "name": "maría"})]
+    assert out["calling"] == "María Pérez"
+    assert "finish speaking" in out["note"]
+
+
+async def test_call_ambiguous_returns_candidates() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "ambiguous", "candidates": [f"Ana {i}" for i in range(8)]}
+    out = await _call(h, "ana")
+    assert out["ambiguous"] is True
+    assert out["candidates"] == [f"Ana {i}" for i in range(5)]
+
+
+async def test_call_not_found() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "not_found"}
+    assert (await _call(h))["found"] is False
+
+
+async def test_call_other_status_is_a_failure() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "no_permission"}
+    out = await _call(h)
+    assert out["ok"] is False and "no_permission" in out["why"]
+
+
+async def test_call_without_the_phone_connected_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(skill_mod, "CALL_TIMEOUT_S", 0.05)
+    h = await _h_calls()
+    out = await _call(h)
+    assert out["ok"] is False and "isn't the device connected" in out["why"]
+    assert h.skill._calls == {}
+
+
+async def test_call_needs_a_name_and_ignores_unknown_ids() -> None:
+    h = await _h_calls()
+    assert "error" in await _call(h, "  ")
+    assert h.emitted == []
+    await h.skill._on_call_result({"id": "99", "status": "dialing"})  # nobody waits: no error

@@ -18,6 +18,14 @@ user to charge the phone (docs/skills/phone.md):
 "Charging" means plugged in and charging (or full) and not falling: a weak
 charger or a loose cable that still drains gets reminders too, worded for it.
 
+Calls by name (T1.67): `call_phone_contact(name)` sends `server_event
+phone.call {id, name}` to the connected client. The phone's app, when it is
+the client, matches the name against its own contacts (the contact list
+never leaves the phone) and answers `client_event phone.call_result {id,
+status, name?, candidates?}`, `status` one of `dialing`, `ambiguous`,
+`not_found`, `no_permission`; it dials once the answer has been spoken. Any
+other client never answers, and the tool says no call can be made from here.
+
 `phone.status` data (schema 1): `pct` (0-100, -1 unknown), `plugged`
 (`none`, `ac`, `usb`, `wireless`, `dock`, `unknown`), `battery` (`charging`,
 `discharging`, `full`, `not_charging`, `unknown`), `hotspot` (`on`, `off`,
@@ -44,6 +52,12 @@ from huxley_sdk import (
 )
 
 EVENT = "phone.status"
+CALL_EVENT = "phone.call"
+CALL_RESULT_EVENT = "phone.call_result"
+# The phone's app answers a call request at once (a contacts lookup); no
+# answer by then means the connected client isn't the phone.
+CALL_TIMEOUT_S = 5.0
+MAX_CANDIDATES = 5
 REMIND_AT_DEFAULT: tuple[int, ...] = (20, 10, 5)
 # Charged back to this, the reminders apply again even if the unplug was
 # never seen (a server restart while it charged).
@@ -86,6 +100,24 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
         "Combien de batterie a le téléphone portable de l'utilisateur (pas cet "
         "appareil) et s'il est en charge. À utiliser quand on demande la "
         "batterie ou la charge du téléphone."
+    ),
+}
+
+_CALL_DESCRIPTIONS: dict[str, str] = {
+    "es": (
+        "Hace una llamada telefónica normal desde el celular del usuario a uno "
+        "de sus contactos, por el nombre. Úsala cuando el usuario pida llamar "
+        "a alguien. Pasa el nombre tal como lo dijo."
+    ),
+    "en": (
+        "Places an ordinary phone call from the user's mobile phone to one of "
+        "their contacts, by name. Use it when the user asks to call someone. "
+        "Pass the name as they said it."
+    ),
+    "fr": (
+        "Passe un appel téléphonique normal depuis le portable de l'utilisateur "
+        "à l'un de ses contacts, par son nom. À utiliser quand l'utilisateur "
+        "demande d'appeler quelqu'un. Passe le nom tel qu'il l'a dit."
     ),
 }
 
@@ -256,6 +288,16 @@ class PhoneSkill:
                     "one if still due). 'off' for none."
                 ),
             },
+            "calls": {
+                "type": "boolean",
+                "title": "Phone calls by name",
+                "default": False,
+                "x-huxley:help": (
+                    "Offer `call_phone_contact`: only when the phone itself is "
+                    "the device talking to Huxley (its assistant mode, T1.67). "
+                    "Off for a walkie: the tool would only ever say no."
+                ),
+            },
             "timezone": {
                 "type": "string",
                 "title": "Time zone",
@@ -293,6 +335,10 @@ class PhoneSkill:
         # The reminder being said or waiting to be (withdrawn on a charger).
         self._pending: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        # Call requests waiting for the phone's answer, by request id.
+        self._calls: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._calls_enabled = False
+        self._call_seq = 0
 
     @property
     def name(self) -> str:
@@ -300,12 +346,26 @@ class PhoneSkill:
 
     @property
     def tools(self) -> list[ToolDefinition]:
+        battery = ToolDefinition(
+            name="get_phone_battery",
+            description=_TOOL_DESCRIPTIONS[_bucket(self._language)],
+            parameters={"type": "object", "properties": {}},
+        )
+        if not self._calls_enabled:
+            return [battery]
         return [
+            battery,
             ToolDefinition(
-                name="get_phone_battery",
-                description=_TOOL_DESCRIPTIONS[_bucket(self._language)],
-                parameters={"type": "object", "properties": {}},
-            )
+                name="call_phone_contact",
+                description=_CALL_DESCRIPTIONS[_bucket(self._language)],
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "The contact's name."}
+                    },
+                    "required": ["name"],
+                },
+            ),
         ]
 
     def _now(self) -> datetime:
@@ -314,6 +374,8 @@ class PhoneSkill:
     async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
         if self._logger is None:
             raise RuntimeError("PhoneSkill: handle() called before setup()")
+        if tool_name == "call_phone_contact":
+            return await self._call(args)
         if tool_name != "get_phone_battery":
             await self._logger.awarning("phone.unknown_tool", tool=tool_name)
             return ToolResult(output=json.dumps({"error": f"unknown tool {tool_name}"}))
@@ -333,6 +395,71 @@ class PhoneSkill:
         if age_s > STALE_S:
             out["minutes_since_report"] = age_s // 60
         return ToolResult(output=json.dumps(out))
+
+    async def _call(self, args: dict[str, Any]) -> ToolResult:
+        """Ask the phone's app to call a contact by name; see the module docstring."""
+        assert self._ctx is not None and self._logger is not None
+        name = str(args.get("name") or "").strip()[:80]
+        if not name:
+            return ToolResult(output=json.dumps({"error": "no name given"}))
+        self._call_seq += 1
+        cid = str(self._call_seq)
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._calls[cid] = fut
+        start = time.monotonic()
+        try:
+            await self._ctx.emit_server_event(CALL_EVENT, {"id": cid, "name": name})
+            result = await asyncio.wait_for(fut, CALL_TIMEOUT_S)
+        except TimeoutError:
+            await self._logger.ainfo("phone.call", id=cid, status="no_phone")
+            return ToolResult(
+                output=json.dumps(
+                    {
+                        "ok": False,
+                        "why": "the phone isn't the device connected right now, so "
+                        "no phone call can be made from here",
+                    }
+                )
+            )
+        finally:
+            self._calls.pop(cid, None)
+        status = result.get("status")
+        raw = result.get("candidates")
+        candidates = [str(c)[:80] for c in raw][:MAX_CANDIDATES] if isinstance(raw, list) else []
+        await self._logger.ainfo(
+            "phone.call",
+            id=cid,
+            status=status,
+            candidates=len(candidates),
+            ms=int((time.monotonic() - start) * 1000),
+        )
+        if status == "dialing":
+            out: dict[str, Any] = {
+                "calling": str(result.get("name") or name)[:80],
+                "note": "Tell the user in one short sentence that you are calling "
+                "them now. The call starts as soon as you finish speaking.",
+            }
+        elif status == "ambiguous" and candidates:
+            out = {
+                "ambiguous": True,
+                "candidates": candidates,
+                "note": "Several contacts match. Ask the user which one, by name.",
+            }
+        elif status == "not_found":
+            out = {
+                "found": False,
+                "note": "No contact on the phone has that name. Tell the user and "
+                "ask them to say the name again.",
+            }
+        else:
+            out = {"ok": False, "why": f"the phone could not place the call ({status})"}
+        return ToolResult(output=json.dumps(out))
+
+    async def _on_call_result(self, data: dict[str, Any]) -> None:
+        """`phone.call_result` from the phone's app: wakes the waiting tool call."""
+        fut = self._calls.get(str(data.get("id")))
+        if fut is not None and not fut.done():
+            fut.set_result(data)
 
     async def _on_status(self, data: dict[str, Any]) -> None:
         """`phone.status` from the phone's app (see the module docstring).
@@ -406,6 +533,7 @@ class PhoneSkill:
             hotspot=data.get("hotspot"),
             failures=data.get("failures"),
             version=data.get("version"),
+            assistant=data.get("assistant"),
             reason=data.get("reason"),
             warned=self._warned,
             quiet=quiet,
@@ -488,6 +616,7 @@ class PhoneSkill:
         if isinstance(below, int) and 0 <= below <= 100:
             self._evening_below = below
         self._quiet = _span(cfg.get("quiet_hours", QUIET_HOURS_DEFAULT), QUIET_HOURS_DEFAULT)
+        self._calls_enabled = cfg.get("calls") is True
         tz = cfg.get("timezone")
         try:
             self._tz = ZoneInfo(tz if isinstance(tz, str) and tz else TIMEZONE_DEFAULT)
@@ -497,6 +626,7 @@ class PhoneSkill:
         self._warned = int(stored) if stored and stored.isdigit() else None
         self._evening_done = await ctx.storage.get_setting(EVENING_KEY) or None
         ctx.subscribe_client_event(EVENT, self._on_status)
+        ctx.subscribe_client_event(CALL_RESULT_EVENT, self._on_call_result)
         await ctx.logger.ainfo(
             "phone.setup",
             remind_at=list(self._remind_at),
@@ -507,6 +637,7 @@ class PhoneSkill:
             if self._quiet is None
             else [t.isoformat("minutes") for t in self._quiet],
             warned=self._warned,
+            calls=self._calls_enabled,
         )
 
     async def reconfigure(self, ctx: SkillContext) -> None:
@@ -515,3 +646,5 @@ class PhoneSkill:
     async def teardown(self) -> None:
         for task in list(self._tasks):
             task.cancel()
+        for fut in self._calls.values():
+            fut.cancel()
