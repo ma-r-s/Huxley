@@ -14,6 +14,7 @@ huxley-users --help                                          # people: add, link
 | `people.py` | Invites; a person's directory (personas rendered for their class, `huxley.env`, their unit's drop-in) and their systemd unit |
 | `person_file.py` | `person.yaml`: a person's class (`tester`, `household`), personas, settings and persona overlay (T1.66) |
 | `parity.py` | `huxley-users parity`: a render (persona, env, unit) compared with what someone runs now; env by name only |
+| `view.py` | `huxley-users show`: one person, all of it (database, settings, unit, `/health`, busy, commit against its ring, Spotify, money, problems); `--json` for the page and the watch |
 | `ops.py` | `huxley-users where`, `admin`, `health`: where anyone's Huxley is for the scripts in `scripts/pi/` (theirs, or one running elsewhere), its admin routes and `/health` asked with its secrets |
 | `idle.py` | `huxley-users busy`: is someone using their Huxley (pressed or spoke in 3 min, a stream, something waiting to be heard); deploys wait |
 | `proxy.py`  | One call: the app's socket to the person's Huxley; whitelist, allowances, revocation, "waking"              |

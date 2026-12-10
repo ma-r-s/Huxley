@@ -5,6 +5,9 @@
                                         the hint); their Huxley starts when they do
     huxley-users link alex              a fresh personal link (the old ones keep working)
     huxley-users list                   who, last seen, replies and spend
+    huxley-users show alex-kim [--json] everything about one person: running, settings, money, problems
+    huxley-users restart alex-kim [--now] [--wait MIN]   once they aren't using it (--now: at once)
+    huxley-users logs alex-kim [-n 40] [-f] [--raw]       their Huxley's log, one readable line per event
     huxley-users set alex-kim --daily 2 [--total 10] [--until DATE | --no-end] [--name N] [--timezone TZ]
     huxley-users revoke alex-kim        signed out everywhere now, links dead, their Huxley stopped
     huxley-users restore alex-kim       active again (send a new link)
@@ -39,6 +42,7 @@ import re
 import shutil
 import sys
 import time
+from collections import deque
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -58,9 +62,10 @@ from huxley_front.people import (
     settings_path,
 )
 from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
+from huxley_front.view import describe, render_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 class CliError(Exception):
@@ -457,15 +462,84 @@ def cmd_busy(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
 
 
 def _where(cfg: FrontConfig, person: Person) -> Where:
+    try:
+        return where(cfg, person, _settings(cfg, person), find_unit=_find_unit(cfg))
+    except (OpsError, PersonFileError) as exc:
+        raise CliError(str(exc)) from exc
+
+
+def _find_unit(cfg: FrontConfig) -> Callable[[Path], str | None]:
     def no_systemd(_directory: Path) -> str | None:
         return None
 
+    return unit_in if cfg.systemctl else no_systemd
+
+
+def cmd_show(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Everything about one person; exit 1 when something is wrong."""
+    view = describe(cfg, db, _person(db, args.who), find_unit=_find_unit(cfg))
+    print(json.dumps(view, indent=2) if args.json else render_text(view))
+    return 1 if view["problems"] else 0
+
+
+def cmd_restart(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    person = _person(db, args.who)
+    _not_elsewhere(person, "restart")
+    if person.status != "active":
+        msg = f"{person.id} is {person.status}: nothing runs to restart"
+        raise CliError(msg)
+    left = _restart(
+        cfg, units, [(person, _settings(cfg, person))], when_idle=not args.now, wait_min=args.wait
+    )
+    return EXIT_BUSY if left else 0
+
+
+def _log_line(raw: str) -> str:
+    """One event as `HH:MM:SS level event key=value ...`, cut to a line."""
     try:
-        return where(
-            cfg, person, _settings(cfg, person), find_unit=unit_in if cfg.systemctl else no_systemd
-        )
-    except OpsError as exc:
-        raise CliError(str(exc)) from exc
+        entry = json.loads(raw)
+    except ValueError:
+        return raw.rstrip("\n")
+    if not isinstance(entry, dict):
+        return raw.rstrip("\n")
+    when = str(entry.pop("timestamp", ""))[11:19]
+    level = str(entry.pop("level", ""))
+    event = str(entry.pop("event", ""))
+    rest = " ".join(f"{k}={v}" for k, v in entry.items() if v not in (None, ""))
+    line = f"{when} {level:<7} {event} {rest}".rstrip()
+    return line if len(line) <= 200 else line[:199] + "\u2026"
+
+
+def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their Huxley's current log, readable; -f follows it across restarts."""
+    person = _person(db, args.who)
+    log = _where(cfg, person).logs / "huxley.log"
+    show = (lambda raw: raw.rstrip("\n")) if args.raw else _log_line
+    try:
+        with log.open(encoding="utf-8", errors="replace") as f:
+            for raw in deque(f, maxlen=args.n):
+                print(show(raw))
+            if not args.follow:
+                return 0
+            inode = log.stat().st_ino
+            while True:
+                raw = f.readline()
+                if raw:
+                    print(show(raw), flush=True)
+                    continue
+                time.sleep(0.5)
+                try:
+                    if log.stat().st_ino != inode:  # a new run: its log starts afresh
+                        return cmd_logs(
+                            cfg, db, units, argparse.Namespace(**{**vars(args), "n": 0})
+                        )
+                except FileNotFoundError:
+                    continue
+    except FileNotFoundError:
+        msg = f"no log yet: {log}"
+        raise CliError(msg) from None
+    except KeyboardInterrupt:
+        return 0
 
 
 def cmd_where(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -649,6 +723,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--wait", type=float, default=10, metavar="MIN", help="with --when-idle (default 10)"
     )
     rd.set_defaults(func=cmd_render)
+
+    sh = sub.add_parser("show", help="everything about one person (exit 1: something's wrong)")
+    sh.add_argument("who")
+    sh.add_argument("--json", action="store_true", help="the same, for the page and the watch")
+    sh.set_defaults(func=cmd_show)
+
+    rs = sub.add_parser("restart", help="restart their Huxley once they aren't using it")
+    rs.add_argument("who")
+    rs.add_argument("--now", action="store_true", help="don't wait for them")
+    rs.add_argument("--wait", type=float, default=30, metavar="MIN", help="at most (default 30)")
+    rs.set_defaults(func=cmd_restart)
+
+    lg = sub.add_parser("logs", help="their Huxley's log, one readable line per event")
+    lg.add_argument("who")
+    lg.add_argument("-n", type=int, default=40, help="the last N lines (default 40)")
+    lg.add_argument("-f", "--follow", action="store_true", help="keep following, across restarts")
+    lg.add_argument("--raw", action="store_true", help="the JSON lines as written")
+    lg.set_defaults(func=cmd_logs)
 
     wh = sub.add_parser("where", help="where their Huxley is, for scripts (KEY=VALUE, no secrets)")
     wh.add_argument("who")

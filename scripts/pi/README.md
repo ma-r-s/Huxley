@@ -239,6 +239,31 @@ its unauthenticated probes filled `server.auth.refused` (about 290 a day),
 a warning meant for real intruders. Deleted with its KV namespace at
 Mario's OK, 2026-10-14. The source is in git history (41b7fb96).
 
+## Everyone, from the Mac: `scripts/pi/people` (T1.66 plan v3)
+
+One vocabulary for every person, grandpa included, each verb with the
+person first. From the Mac, `scripts/pi/people VERB PERSON ...` runs
+`huxley-users` on the Pi (arguments quoted for its shell, stdin passed
+on, a terminal when there is one); on the Pi, `huxley-users` itself.
+
+```bash
+scripts/pi/people list                 # everyone: last seen, replies, spend
+scripts/pi/people show grandpa         # one person, all of it; exit 1 when something's wrong
+scripts/pi/people show grandpa --json  # the same, for the page and the watch
+scripts/pi/people logs grandpa -f      # their log, one readable line per event, across restarts
+scripts/pi/people restart alex-kim     # once they aren't using it (--now: at once)
+```
+
+`show` puts together what used to take five commands: the unit and its
+state, `/health` (asked with their connect secret), whether they're using
+it now, the commit it runs against the one its ring has (a restart picks
+that up), their settings (for someone whose Huxley still runs elsewhere,
+the draft it moves with), their Spotify container, their money and
+folders, and a `problems` line. `restart` refuses someone whose Huxley
+runs elsewhere: grandpa restarts with his own deploy until the cutover.
+More verbs (firmware, Wi-Fi, console, Telegram, Spotify, `set` with a
+plan) replace the scripts below as plan v3's step 4 goes on.
+
 ## Testers: huxley-front on try.ma-r-s.com (T1.60)
 
 Other people use Huxley from their phones through the front

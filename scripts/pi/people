@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# `huxley-users` on the Pi, from the Mac (T1.66 plan v3): one vocabulary,
+# every verb with the person first. Arguments are quoted for the Pi's
+# shell, stdin goes through (a `key@-` value), and a terminal comes along
+# when there is one (a typed password, a login code, `logs -f`).
+#   scripts/pi/people list
+#   scripts/pi/people show grandpa
+#   scripts/pi/people logs grandpa -f
+set -euo pipefail
+pi="${HUXLEY_PI:-mario@100.75.152.70}"
+users="${HUXLEY_USERS_ON_PI:-~/huxley-front/.venv/bin/huxley-users}"
+[ $# -ge 1 ] || set -- --help
+quoted=$(printf '%q ' "$@")
+if [ -t 0 ] && [ -t 1 ]; then
+  exec ssh -t "$pi" "$users $quoted"
+fi
+exec ssh "$pi" "$users $quoted"
