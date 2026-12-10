@@ -93,6 +93,40 @@ and finding it on counts as success. A `uiautomator dump` (test tooling)
 unbinds every accessibility service for a moment: expect `service.unbound`
 then `service.connected` around one.
 
+## The phone itself
+
+Set up on 2026-12-09 for someone who is blind and has never used a
+smartphone's screen. He answers calls with the usual swipe and holds the
+power button for Google's assistant. Everything else was cleared away
+without changing either of those habits.
+
+- **Apps removed for user 0** (`pm uninstall --user 0`): the ones never
+  opened, plus Xiaomi, Facebook and shopping preloads.
+  - 26 are still on the system image. Bring one back with
+    `adb shell cmd package install-existing <package>`.
+  - 18 were installed as ordinary apps (Temu, Spotify, MacroDroid, Shizuku,
+    Files, Find My Device, ...) and only come back from the Play Store.
+  - Xiaomi refuses to remove five, so they are disabled instead: screen
+    recorder, scanner, compass, notes and weather. `pm enable <package>`
+    undoes it.
+- **No icons anywhere.** Every launcher icon is on the launcher's hidden
+  list, a JSON list in `settings get secure miui_home_hide_app_list`. Each
+  entry's `mHashCode` is `Arrays.hashCode(new Object[]{package, activity, "0"})`.
+  - Hidden apps still open by voice and from notifications.
+  - Show them all again with
+    `adb shell settings put secure miui_home_hide_app_list '[]'`.
+  - The home layout is locked (launcher settings, "Fijar el diseño de la
+    pantalla de inicio").
+  - Dragging an icon to the trash target on this launcher uninstalls the
+    app; it does not just remove the icon.
+- **Settings changed:**
+  - The screen turns off after 15 s instead of 60 s. He can't see it, and
+    the battery also runs the hotspot.
+  - Charging sound and vibration are on.
+- **Already right and left alone:** the caller's name is announced on every
+  call, the power button ends a call, and ring and call volume are at
+  maximum.
+
 ## Why not MacroDroid
 
 Tried in October: its hotspot action needs Shizuku on Android 16 (dies on
