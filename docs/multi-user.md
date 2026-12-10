@@ -167,16 +167,43 @@ Later: deleting a person's data 30 days after their last use (today: `wipe`, by 
 
 ## One kind of person (T1.66)
 
-Mario, 2026-12-09: "I know it was built around him but the abstraction of the system (and the main seller of it which is unchangable) is the fact that I can do all the fixes and stuff for any users and the abstraction is great to handle people with different needs without making anyone special." So grandpa stops being a second kind of person. What makes him him becomes settings anyone could have: his persona and its skills with their secrets, his devices (a walkie with its token, the hotspot keeper's events), an allowance that tells Mario instead of cutting him off, a resource class that keeps his Huxley first, the code he runs.
+Mario, 2026-12-09: "the abstraction of the system (and the main seller of it which is unchangable) is the fact that I can do all the fixes and stuff for any users and the abstraction is great to handle people with different needs without making anyone special." And: "I really want to get to the point where my grandpa is just an implementation of Huxley, like one of the clients using the server, but nothing special in code."
 
-A critic read the first draft against the code (2026-12-09) and changed it: putting the front in his audio path would break the walkie (the proxy drops binary frames, filters its events, and signs in as `local`, not the device), and the person template's defaults are tester policy (Chief, a connect secret, no recording, 30 days of logs, only the offered personas rendered, the testers' slice), each a silent mismatch for him. So:
+**Done looks like the second walkie**: a second person with a walkie, the phone keeper, Telegram and Spotify, set up only with `huxley-users` and the People page (plus a device build from what `huxley-users device add` prints), with no edit to code, scripts, units or tunnels; and grandpa's setup is exactly what the same commands produce.
 
-- **S1, one list** (done, 2026-12-09): `huxley-users adopt grandpa --name ... --logs ~/huxley/server/runtime/logs --port 8765 --timezone America/Bogota`. A row with the status `elsewhere` (no new column, so an older front still reads the database), his directory's `logs` linked to his server's, his history read the first time (8 MB a pass, in a worker thread so no call waits). Revoke, restore, wipe and allowances refuse him; renders and restarts pass him by.
-- **S2, per-person settings in the template** (bench only): persona and the offered ones, connect secret or device token, recording, log keeping, library, resource class, key, start limits. A test that the env and rendered persona for a `grandpa` row equal today's `.env` and `abuelos/persona.yaml`, keys only, apart from a written list of allowed differences.
-- **S3, a code pin per person and restart-when-idle** for everyone (from the deploy rings): his Huxley never gets a tester's deploy until Mario moves the pin.
-- **S4, his Huxley under the front**: `huxley-person@grandpa` from his person directory, data and secrets copied (moved after a week), `huxley.service` disabled, not just stopped (two would fight over Telegram and fire reminders twice). A bench twin for a week first (spare port, Telegram and Spotify off, `bench.py` replays). Devices keep connecting straight to his Huxley; the front manages, it doesn't carry his audio. Needs Mario's OK and a quiet window.
-- **S5, the day page for everyone**: huxley-watch watches each person, not one (its monitoring belongs with T1.42's session).
-- Then the paths still pinned to him (`admin.sh`, `telegram-login.sh`, `tunnel.sh`, backups, the firmware directory, huxley-watch's lock port) and the `tell me` allowance (an alert from the spend reader, nothing in the audio path).
+- [x] **S1, one list** (2026-12-09, e925e73): grandpa is a row with the status `elsewhere`, his spend and replies read from his own log; one OpenAI project and one $30 cap.
+
+### The shape
+
+- **The engine stays one process per person.** The runtime holds one client and one app; its firmware folder, lock and logs are relative to where it runs. A runtime serving several people would be a rewrite for nothing.
+- **A person is a row plus a person file.** The row keeps what the front needs every second (name, status, timezone, port, allowance). `~/huxley-people/<id>/person.toml` holds the rest: class, ring, personas, a narrow overlay per persona (lists replace, `null` deletes), the name line on or off, recording, log keeping, devices (their token digests), sidecars (Spotify's Soloist and its ports). Env secrets go in `secrets.env` (mode 600, a second `EnvironmentFile=`); skill secrets stay where they already are, `personas/<p>/data/secrets/`. A file, not columns: no migration, and an older front still reads the database.
+- **Two classes.** `tester`: today's rules become its defaults (Chief, no recording, 30 days of logs, the name line, the testers' slice and priorities, a start limit that only a call resets). `household`: no start limit, first for memory, CPU and disk, recording and log keeping as the persona says. The renderer copies the whole persona directory (`sounds/`, `books/`), not only `persona.yaml`, and never deletes one the person uses.
+- **Two rings, not release folders.** `~/huxley` (stable) and `~/huxley-front` (edge) already exist; the person file names the ring; renders read that ring's personas; a deploy restarts each Huxley only when idle (its `/health`, with the connect secret).
+- **One device door.** `huxley-door`, a small process of its own, apart from the front, so a front deploy never cuts his book. It reads the request head, finds the person by the SHA-256 of the bearer token, adds that person's connect secret, and copies bytes both ways untouched (audio, firmware updates, `/events`, reconnects). It keeps Cloudflare's client headers, so no device is ever taken for a local caller; it answers only `/`, `/firmware/` and `/events/`; an unknown token gets a 401 at the door, never reaching a Huxley. Its table is generated from the person files (digests only); each Huxley still checks the real token; the admin token never crosses it. It takes over `walkie.ma-r-s.com`, so his walkie keeps its address and token. Rejected: a hostname per person (the tunnel's API replaces the whole route list, so one bug takes him offline, and it needs a zone-wide Cloudflare credential on the Pi); devices straight to each Huxley (fails the second-walkie test).
+- **Not doing**: moving his facts out of `abuelos/persona.yaml` (1,238 lines in three languages, tuned against real failures; a persona fitted to one person is fine, the renderer just stops changing it); stock firmware images (a build per device from what `huxley-users device add` prints is enough at this scale); the `tell me` allowance (later); a Huxley taking two clients at once (with his walkie connected, the web app gets a 409; known, not needed).
+
+### What would break him if he moved today
+
+A critic read the template against his setup (2026-12-09). Each of these goes into the parity test:
+
+- The template unit waits up to 2 minutes for port 8765's `/health`, his own port, on every start; stops for good after 10 failures in 5 minutes (only the front's proxy restarts it, and walkie traffic never passes the front); and gives him tester priorities (killed first, 400 MB, idle disk).
+- The renderer would change his news place (it takes it from the timezone), add an English name line his prompt forbids, drop recording, leave out `sounds/` (the spoken clip for when OpenAI is down, an audio surface) and `books/shelf.json`, delete personas the front doesn't offer, and write an env without his Telegram, device, admin and event settings or `HUXLEY_PERSONA_AT_BOOT`, keeping 30 days of logs.
+- The connect secret also guards `/health`, which huxley-watch, the People page's dot, `admin.sh` and the deploy's idle check call without it: the watch would alarm all night.
+- Spotify's Soloist is one container on fixed ports with its data path defaulting to his persona: a second Spotify person can't exist, and moving his data breaks his.
+- `adopt` linked his logs into the old checkout; his firmware images live in the old checkout's `firmware/`.
+- Backups are one startup snapshot on the same disk: an off-box copy comes before any data move.
+
+### Order
+
+1. **Person file, classes, render fixes**, with a parity test against his persona directory and his env's key names (never values). Bench only; the 8765 wait goes.
+2. **Rings and restart-when-idle**; renders read the ring's checkout.
+3. **Probes learn the connect secret; ops scripts take a person** (`admin.sh`, `telegram-login.sh`, `wifi.sh`, firmware offers); one Soloist per person, its ports in the person file.
+4. **A bench twin for a week** on the twin board (spare port, Telegram and Spotify off).
+5. **Cutover**, with Mario's OK in a quiet window: an off-box backup first; `huxley-person@grandpa` on port 8765, the tunnel untouched; his logs and firmware folder moved; `huxley.service` disabled, not just stopped (two Huxleys would fight over Telegram and fire reminders twice).
+6. **The door**: proven on the twin board, then on his walkie with the firmware's self-reverting `server <uri> <min>`, then the tunnel's route moved to it (rollback: move it back).
+7. **The second walkie**: the twin board set up only through `huxley-users`. Then the grandpa-only units and scripts are deleted.
+
+huxley-watch learns several people alongside, in the monitoring session (T1.42).
 
 ## Not in this plan
 
