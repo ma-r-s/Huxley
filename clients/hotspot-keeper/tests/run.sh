@@ -7,5 +7,5 @@ export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk}
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 "$JAVA_HOME/bin/javac" --release 17 -Xlint:-options -d "$OUT" \
-  src/org/huxley/keeper/ContactMatch.java src/org/huxley/keeper/WsClient.java tests/*.java
+  src/org/huxley/keeper/ContactMatch.java src/org/huxley/keeper/Volume.java src/org/huxley/keeper/Answer.java src/org/huxley/keeper/WsClient.java tests/*.java
 "$JAVA_HOME/bin/java" -cp "$OUT" org.huxley.keeper.TestMain

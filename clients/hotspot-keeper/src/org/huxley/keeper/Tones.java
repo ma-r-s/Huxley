@@ -9,9 +9,11 @@ package org.huxley.keeper;
 final class Tones {
     private Tones() {}
 
-    static final byte[] LISTEN = notes(new double[] {784, 1175}, 110, 0.55);
-    static final byte[] BYE = notes(new double[] {784, 523}, 140, 0.4);
-    static final byte[] ERROR = notes(new double[] {330, 0, 330}, 160, 0.55);
+    // About -18 LUFS (BYE -19.5), just above Huxley's speech (-20): a
+    // signal he notices, not a jolt 11 dB over the voice.
+    static final byte[] LISTEN = notes(new double[] {784, 1175}, 110, 0.18);
+    static final byte[] BYE = notes(new double[] {784, 523}, 140, 0.15);
+    static final byte[] ERROR = notes(new double[] {330, 0, 330}, 160, 0.18);
 
     /**
      * The error sound with no session to play it (the service couldn't

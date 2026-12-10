@@ -6,6 +6,8 @@ final class TestMain {
 
     public static void main(String[] args) throws Exception {
         ContactMatchTest.run();
+        VolumeTest.run();
+        AnswerTest.run();
         WsClientTest.run();
         System.out.println((T.failures == 0 ? "OK " : "FAILED ") + T.checks + " checks, "
                 + T.failures + " failures");

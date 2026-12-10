@@ -23,10 +23,11 @@ import java.util.concurrent.Executors;
  * Gemini over the lock screen exactly as before Huxley. Nothing else can:
  * an app starting Gemini on a locked phone gets no window.
  *
- * The server check is a plain HTTP request to the talk URL: any answer
- * under 500 means the server is there (it refuses a non-WebSocket request,
- * and nobody is evicted); 5xx (the tunnel with nothing behind it) or no
- * answer means it isn't. Some failures only a press can see (the provider
+ * The server check is a plain HTTP request to the talk URL: a 4xx means
+ * the server is there (it answers a non-WebSocket request with 426, or 401
+ * behind a connect secret, and nobody is evicted); a 5xx (the tunnel with
+ * nothing behind it), a 2xx or 3xx (a captive portal) or no answer means
+ * it isn't. Some failures only a press can see (the provider
  * refuses the account, the server refuses the phone): TalkService then
  * holds the button on Gemini for a while, and the check leaves it there.
  */
@@ -115,7 +116,10 @@ final class AssistMode {
             } finally {
                 if (c != null) c.disconnect();
             }
-            boolean up = code > 0 && code < 500 && (code < 300 || code >= 400);
+            // Our server answers a plain GET with 426 (401 behind a connect
+            // secret): any 4xx is a server that is there. A 2xx or 3xx is
+            // something else answering (a captive portal), a 5xx a server in trouble.
+            boolean up = code >= 400 && code < 500;
             long now = System.currentTimeMillis();
             long heldMs = prefs(app).getLong(HOLD_UNTIL, 0) - now;
             if (heldMs > MAX_HOLD_MS) {

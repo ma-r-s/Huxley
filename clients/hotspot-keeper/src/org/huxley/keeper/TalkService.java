@@ -49,8 +49,8 @@ import org.json.JSONObject;
  * energy detector: the power button's release never reaches an app, so
  * silence ends the turn, as with Gemini). It talks over the Huxley voice
  * socket (docs/protocol.md): `ptt_start`, the audio, `ptt_stop`, then plays
- * the answer on the loudspeaker. An answer that ends in a question opens the
- * mic again. A `phone.call` request is matched against the phone's own
+ * the answer on the loudspeaker. An answer that asks him something opens
+ * the mic again (Answer.asks). A `phone.call` request is matched against the phone's own
  * contacts and dialled once the answer has been said.
  *
  * When Huxley can't take the press (no server, no voice session, an account
@@ -80,7 +80,7 @@ public final class TalkService extends Service {
     private static final double SPEECH_OVER_FLOOR_DB = 12;
     private static final double SILENCE_OVER_FLOOR_DB = 8;
     private static final double MIN_SPEECH_DB = -55;
-    // After an answer that ends in a question: the mic opens again (with
+    // After an answer that asks him something: the mic opens again (with
     // the same tone) for this long, so he can just answer it.
     private static final long FOLLOW_NO_SPEECH_MS = 6_000;
     private static final int MAX_FOLLOW_UPS = 3;
@@ -116,6 +116,15 @@ public final class TalkService extends Service {
     private static final int REFUSED_HOLD_MIN = 30;
     private static final int NO_SESSION_HOLD_MIN = 10;
     private static final int NO_ANSWER_HOLD_MIN = 5;
+    // The link dropped mid-conversation twice within LOST_WINDOW_MS: his
+    // signal can't carry Huxley right now (the server check, a few bytes,
+    // still passes), so the button goes to Gemini for a while.
+    private static final long LOST_WINDOW_MS = 30 * 60_000L;
+    private static final int LOST_HOLD_MIN = 10;
+    // A call is dialled once he has heard who it is for: after the answer
+    // spoken since the phone said yes, or this long after the last sound
+    // if the model says nothing more.
+    private static final long CALL_SAY_WAIT_MS = 8_000;
 
     private static final String CHANNEL = "talk";
 
@@ -128,6 +137,8 @@ public final class TalkService extends Service {
     private Player player;
     // Main thread writes; the talk thread reads (finishing).
     private volatile int lastStartId;
+    // The start id of the last press the talk thread took (talk thread only).
+    private int handledStartId;
     // Token of the session's own timers (tick, tone, hand-over), removed
     // together when it ends; presses and socket messages are never removed.
     private final Object timers = new Object();
@@ -194,6 +205,7 @@ public final class TalkService extends Service {
     private String callId;
     private String callNumber;
     private String callName;
+    private long callArmedAt;
 
     @Override
     public void onCreate() {
@@ -240,7 +252,10 @@ public final class TalkService extends Service {
             return START_NOT_STICKY;
         }
         AssistSession.hideCurrent();
-        if (intent != null && ACTION_PRESS.equals(intent.getAction())) h.post(safe(this::onPress));
+        if (intent != null && ACTION_PRESS.equals(intent.getAction())) {
+            final int sid = startId;
+            h.post(safe(() -> onPress(sid)));
+        }
         return START_NOT_STICKY;
     }
 
@@ -258,7 +273,8 @@ public final class TalkService extends Service {
 
     // ---- press ----
 
-    private void onPress() {
+    private void onPress(int startId) {
+        handledStartId = startId;
         press++;
         log.i("talk.press n=" + press + " live=" + (ws != null && ready) + " stream=" + streamActive
                 + " speaking=" + modelSpeaking);
@@ -292,6 +308,7 @@ public final class TalkService extends Service {
 
     private void startSession() {
         sessionAt = SystemClock.elapsedRealtime();
+        lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
         PowerManager pm = getSystemService(PowerManager.class);
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "huxley:talk");
@@ -413,7 +430,8 @@ public final class TalkService extends Service {
             // ptt_stop: the tone is in the recording, and the server's
             // silent-press check would commit it).
             preHello.clear();
-            if (!followUp) player.write(Tones.BYE);
+            // A follow-up too: he heard "I'm listening", so he must hear it end.
+            player.write(Tones.BYE);
             closeSocket();
             return;
         }
@@ -543,8 +561,14 @@ public final class TalkService extends Service {
                 player.clear();
                 if (awaitingAnswer && statusSinceStart >= 2) clearedAt = SystemClock.elapsedRealtime();
                 break;
+            case "set_volume":
+                setVolume(m.optInt("level", -1));
+                break;
             case "model_speaking":
                 modelSpeaking = m.optBoolean("value");
+                // An answer delivered whole over this link (its end comes
+                // after all its audio): the link carries Huxley again.
+                if (!modelSpeaking && lostAt != 0) clearLost();
                 if (modelSpeaking) {
                     awaitingAnswer = false;
                     idleSince = 0;
@@ -599,6 +623,7 @@ public final class TalkService extends Service {
         } catch (JSONException ignored) {
             // constant keys
         }
+        reportVolume();
     }
 
     /** `state`: start an IDLE session; once CONVERSING, the press goes through. */
@@ -639,7 +664,13 @@ public final class TalkService extends Service {
             stopMic();
             player.clear();
             player.write(Tones.ERROR);
-            AssistMode.check(this, "talk_lost", log);
+            if (lostAgain()) {
+                boolean held = AssistMode.hold(this, LOST_HOLD_MIN, "lost_twice", log);
+                AssistMode.armRecheck(this);
+                log.w("talk.lost_twice gemini=" + held + " hold_min=" + LOST_HOLD_MIN);
+            } else {
+                AssistMode.check(this, "talk_lost", log);
+            }
         }
         // Otherwise nothing was going on; the tick ends the session.
     }
@@ -669,25 +700,33 @@ public final class TalkService extends Service {
         String status;
         String name = null;
         String number = null;
+        int score = 0;
         List<String> candidates = new ArrayList<>();
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(android.Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
             status = "no_permission";
         } else {
-            Map<String, String> best = ContactMatch.best(readNumbers(), asked);
-            if (best.isEmpty()) {
+            ContactMatch.Result best = ContactMatch.match(readNumbers(), asked);
+            score = best.score;
+            if (best.names.isEmpty()) {
                 status = "not_found";
-            } else if (best.size() == 1) {
-                status = "dialing";
-                Map.Entry<String, String> e = best.entrySet().iterator().next();
+            } else if (best.names.size() == 1) {
+                Map.Entry<String, String> e = best.names.entrySet().iterator().next();
                 name = e.getKey();
-                number = e.getValue();
+                if (best.sure()) {
+                    status = "dialing";
+                    number = e.getValue();
+                } else {
+                    // Part of the name, or a name that only sounds like it:
+                    // the model asks him "¿Llamo a ...?" before anything rings.
+                    status = "confirm";
+                }
             } else {
                 status = "ambiguous";
-                candidates.addAll(best.keySet());
+                candidates.addAll(best.names.keySet());
             }
         }
-        log.i("talk.call status=" + status + " candidates=" + candidates.size());
+        log.i("talk.call status=" + status + " candidates=" + candidates.size() + " score=" + score);
         try {
             JSONObject r = new JSONObject().put("id", id).put("status", status);
             if (name != null) r.put("name", name);
@@ -699,6 +738,7 @@ public final class TalkService extends Service {
                 callId = id;
                 callName = name;
                 callNumber = number;
+                callArmedAt = SystemClock.elapsedRealtime();
             }
         } catch (JSONException ignored) {
             // constant keys
@@ -840,6 +880,11 @@ public final class TalkService extends Service {
             return;
         }
         if (callNumber != null) {
+            // Not before "Llamando a ..." has been said: a short "Un momento"
+            // can end before the phone's yes, and the call would cut in.
+            if (speakingAt <= callArmedAt && now - Math.max(callArmedAt, lastAudioAt) < CALL_SAY_WAIT_MS) {
+                return;
+            }
             closeSocket();
             if (dial()) {
                 finishSession("call");
@@ -848,11 +893,20 @@ public final class TalkService extends Service {
             }
             return;
         }
-        if (ws != null && ready && isQuestion(lastAssistant) && followUps < MAX_FOLLOW_UPS) {
-            followUps++;
-            log.i("talk.follow_up n=" + followUps);
-            startListening(true);
-            playListenTone();
+        if (Answer.asks(lastAssistant)) {
+            if (ws != null && ready && followUps < MAX_FOLLOW_UPS) {
+                followUps++;
+                log.i("talk.follow_up n=" + followUps);
+                startListening(true);
+                playListenTone();
+                return;
+            }
+            // Asked, but nothing will listen (the link is gone, or he was
+            // asked too many times): the closing sound, so he doesn't answer
+            // into nothing.
+            log.i("talk.follow_up_skipped connected=" + (ws != null && ready) + " n=" + followUps);
+            lastAssistant = null;
+            player.write(Tones.BYE);
             return;
         }
         if (idleSince == 0) idleSince = now;
@@ -860,8 +914,51 @@ public final class TalkService extends Service {
         finishSession("idle");
     }
 
-    private static boolean isQuestion(String text) {
-        return text != null && text.trim().endsWith("?");
+    /** The server's set_volume: the media volume Huxley plays at, never below the floor. */
+    private void setVolume(int level) {
+        if (level < 0) return;
+        int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int index = Volume.index(level, max);
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
+            log.i("talk.volume level=" + level + " index=" + index + " max=" + max);
+            reportVolume(); // the floor may have changed it: "louder" steps from what it is
+        } catch (RuntimeException e) {
+            log.w("talk.volume_failed level=" + level + " err=" + e.getClass().getSimpleName());
+        }
+    }
+
+    /** The media volume as the server's 0-100, so its "louder" steps from what it really is. */
+    private void reportVolume() {
+        int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (max <= 0) return;
+        try {
+            send(new JSONObject().put("type", "client_event").put("event", "system.volume")
+                    .put("data", new JSONObject().put("level", (cur * 100 + max / 2) / max)).toString());
+        } catch (JSONException ignored) {
+            // constant keys
+        }
+    }
+
+    // The last time the link dropped mid-conversation (wall clock), 0 if
+    // not since a good answer. Kept in prefs: the process may not live
+    // between his presses.
+    private long lostAt;
+
+    private boolean lostAgain() {
+        android.content.SharedPreferences p = getSharedPreferences("talk", MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        long was = p.getLong("lost_at", 0);
+        boolean again = was != 0 && now - was < LOST_WINDOW_MS && now >= was;
+        lostAt = again ? 0 : now;
+        p.edit().putLong("lost_at", lostAt).apply();
+        return again;
+    }
+
+    private void clearLost() {
+        lostAt = 0;
+        getSharedPreferences("talk", MODE_PRIVATE).edit().putLong("lost_at", 0).apply();
     }
 
     /**
@@ -913,10 +1010,12 @@ public final class TalkService extends Service {
         if (wake != null && wake.isHeld()) wake.release();
         wake = null;
         h.removeCallbacksAndMessages(timers);
-        final int id = lastStartId;
-        // On the main thread, after any start already running there: a hold
-        // that came meanwhile has a newer id (its press is queued here, and
-        // starts the next session), so the service stays.
+        final int id = handledStartId;
+        // On the main thread: a hold that came after the last press this
+        // thread took has a newer id (its press is queued here, and starts
+        // the next session), so the service stays. Not lastStartId: a hold
+        // whose start ran before this point would be stopped with its press
+        // still in the queue.
         main.post(() -> {
             if (id != lastStartId) return;
             stopForeground(STOP_FOREGROUND_REMOVE);

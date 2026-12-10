@@ -148,30 +148,49 @@ he stops talking.
   noise floor it remembers between presses, 2 s of quiet after speech ends
   the turn, 30 s at most, nothing heard in 7 s drops the press (falling
   tone). An all-zero mic (the system silencing us: a call, another app) is
-  an error tone, never a silent wait.
-- **The answer** plays on the loudspeaker (media volume). An answer that
-  ends in a question opens the mic again with the same tone for 6 s, up to 3
-  times a press, so he can just answer it. A radio or a book keeps playing
+  an error tone, never a silent wait. The 2 s was checked against his own
+  speech: run over his 716 walkie presses (Oct 1 to Dec 9), it would have
+  cut 9 (1.3 %) while he was still talking, after pauses of 2.2 to 4.9 s
+  anywhere in a sentence; 3 s would still cut 5 and slow every turn. The
+  tones sit at about -18 LUFS, just over Huxley's voice (-20).
+- **The answer** plays on the loudspeaker at the media volume (the volume
+  keys change it while Huxley talks; "súbele el volumen" sets it through the
+  server's `set_volume`, never below 20 %, so he can't turn Huxley into
+  silence). The app reports its real level (`system.volume`) at each
+  connect and after each change, so "louder" steps from what the phone is
+  at, keys included, not from the last level the server sent. An answer that asks him something (a question, or "repíteme",
+  "dime", "dígame"... in either of its last two sentences) opens the mic
+  again with the same tone for 6 s, up to 3 times a press, so he can just
+  answer it. When nobody will listen to the answer (the third time, or the
+  link is gone), and when a follow-up hears nothing, the falling tone says
+  it is over. A radio or a book keeps playing
   until it ends or the next hold. The session ends 3 s after the last sound
   (a reminder that fires at the turn's end gets heard), or at once when a
   call starts ringing.
 - **Calls by name.** The server's phone skill (`call_phone_contact`, on when
   the persona sets `phone: {calls: true}`) asks the app; the app matches the
-  name against the phone's own contacts (accents and case ignored, whole
-  words or word starts; the contact's default number, else a mobile) and
-  answers `dialing`, `ambiguous` with the names, `not_found` or
+  name against the phone's own contacts (accents and case ignored; the
+  contact's default number, else a mobile). It dials without asking only
+  for the whole name, or when every word said is a word of one name. Part
+  of a name, a name that only sounds like it (b/v, s/z, ll/y, g/j, silent h,
+  one letter off: transcriptions spell names every way) or one word of two
+  is `confirm`: the model asks "¿Llamo a ...?" and calls again with that
+  exact name. Then `ambiguous` with the names, `not_found` or
   `no_permission`. The contact list never leaves the phone. It dials
-  (`TelecomManager.placeCall`) once the answer has been said, unless the
-  server cancelled it (`phone.call_cancel`: the app answered after the
-  server had given up waiting) or a new hold came first.
+  (`TelecomManager.placeCall`) once he has heard who: after the answer the
+  model speaks since the phone said yes (or 8 s after the last sound if it
+  says nothing), unless the server cancelled it (`phone.call_cancel`: the
+  app answered after the server had given up waiting) or a new hold came
+  first.
 - **No server: Gemini.** Only the system's own hold can open Gemini over the
   lock screen (an app starting it gets no window, or Google's "choose an
   assistant" page while it isn't the assistant: both measured). So the app
   keeps the button pointed at whichever works, by writing the active
   voice-interaction setting (the role stays ours; `WRITE_SECURE_SETTINGS`):
   every keeper check (15 min, every 2 min while on Gemini) sends a plain
-  HTTP request to the talk URL, under 500 means up (the server answers 426;
-  the tunnel with nothing behind it answers 5xx). A press that finds no
+  HTTP request to the talk URL, a 4xx means up (the server answers 426, or
+  401 behind a connect secret; the tunnel with nothing behind it answers
+  5xx; a 2xx or 3xx is something else answering, a captive portal). A press that finds no
   server anyway (an outage that just started) switches the button to Gemini
   and opens Gemini on the unlocked phone through `WakeActivity`, about 1 s
   after the press, with no Huxley sound first if he heard none. Measured end
@@ -191,10 +210,12 @@ he stops talking.
   (`coord.press_abandoned`). Any failure inside the app's own code ends in
   Gemini (or the error sound), never in a dead app. A press the server dropped
   (too short, silent) is the falling tone. A connection that dies mid-answer
-  is the error tone.
+  is the error tone; twice within 30 min, with no answer heard whole in
+  between, means his signal can't carry Huxley right now (the check, a few bytes, still passes), so the button
+  goes to Gemini for 10 min (`talk.lost_twice`).
 - **A bad uplink never freezes it.** Everything runs on one thread that never
   blocks: the socket has its own writer thread, a write stuck for 3 s (or
-  512 KB queued) closes the socket, and the reader gives up after 60 s of
+  2 MB queued) closes the socket, and the reader gives up after 60 s of
   silence (the server pings every 20 s). A mic that stops delivering is the
   error tone, not a silent wait.
 
@@ -219,15 +240,24 @@ Unplugged, the server is unreachable and the hold goes to Gemini.
 `say -o` and ffmpeg, so a test plays nothing on the Mac. Press with
 `adb shell input keyevent --longpress KEYCODE_POWER`.
 
-`tests/run.sh` tests the Android-free parts on the Mac (contact matching;
-the WebSocket client against a local server, including an uplink that stops
-taking data), no phone needed.
+`tests/run.sh` tests the Android-free parts on the Mac (contact matching,
+the volume floor, when an answer asks him something; the WebSocket client
+against a local server, including an uplink that stops taking data), no
+phone needed.
+
+**Giving the phone back to him** after work over USB: `./handback.sh`
+(the button back on Gemini, the injected-speech file removed, ringer
+NORMAL, every stream unmuted at its old level, then all of it read back),
+or `./handback.sh --huxley <apk>` to keep Huxley, which refuses a build that
+isn't `wss://` without injected speech. `./handback.sh --check` only reads
+and reports. It exits non-zero until every line is right.
 
 Logs (`adb logcat -s HotspotKeeper`, and the app's log file): `assist.show`,
 `talk.press`, `talk.listen` (floor), `talk.connected`, `talk.state`,
 `talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
 mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
-`talk.call` (status and count only, never names), `talk.call_cancelled`,
+`talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`,
+`talk.call` (status, count and match score only, never names), `talk.call_cancelled`,
 `talk.dial`, `talk.press_dropped`, `talk.refused`, `talk.no_answer`,
 `talk.closed` (why), `talk.connect_failed` (HTTP code), `talk.speaking_stuck`,
 `talk.crash` (exception and where), `talk.fallback` (why, heard_tone,
