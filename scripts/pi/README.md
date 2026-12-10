@@ -209,8 +209,10 @@ needs `clients/firmware/tools/wifi.py` over USB, on site.
 Each person whose personas have the Spotify skill has their own Soloist
 container, on the ports their persona gives the skill (`soloist_ws`,
 `pcm`). For a person the front runs, those come from their person file
-(`spotify: {ws: 9091, pcm: 4713}`, rendered into their personas; the
-container is then `huxley-soloist-<id>`); without that block, the
+(`spotify: {ws: 9091, pcm: 4713}`, rendered into their personas by
+`huxley-users render <id> --restart --when-idle`, since their Huxley
+reads the ports when it starts; the container is then
+`huxley-soloist-<id>`); without that block, the
 skill's defaults (9090, 4712) and the container `huxley-soloist`, which
 only one person can have. On the Pi:
 

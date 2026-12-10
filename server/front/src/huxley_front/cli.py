@@ -360,7 +360,10 @@ def _restart(
     while pending:
         still: list[tuple[Person, PersonSettings]] = []
         for person, settings in pending:
-            why = check(cfg, person).busy if when_idle else None
+            try:
+                why = check(cfg, person).busy if when_idle else None
+            except OpsError as exc:  # their env files don't read: not a restart blind
+                why = f"can't tell ({exc})"
             if why is not None:
                 if person.id not in told:
                     print(f"{person.id}: waiting, {why}")
@@ -412,7 +415,12 @@ def _busy_round(cfg: FrontConfig, db: Database, args: argparse.Namespace) -> tup
     lines = [f"person file doesn't read: {why}" for why in unreadable]
     busy = 0
     for person, _settings in watched:
-        result = check(cfg, person)
+        try:
+            result = check(cfg, person)
+        except OpsError as exc:  # their env files don't read: a deploy stops
+            unreadable.append(str(exc))
+            lines.append(f"env files don't read: {exc}")
+            continue
         if result.busy is not None:
             busy += 1
             lines.append(f"{person.id}: busy, {result.busy}")
@@ -478,7 +486,10 @@ def cmd_where(cfg: FrontConfig, db: Database, units: Units, args: argparse.Names
         clash = soloist_clash(here, others)
         if clash is not None:
             raise CliError(clash)
-    print(here.shell(), end="")
+    try:
+        print(here.shell(), end="")
+    except OpsError as exc:
+        raise CliError(str(exc)) from exc
 
 
 def cmd_health(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:

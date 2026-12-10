@@ -9,6 +9,7 @@ import io
 import json
 import subprocess
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,7 +20,7 @@ import yaml
 
 from huxley_front import ops
 from huxley_front.cli import main
-from huxley_front.db import Database
+from huxley_front.db import ELSEWHERE, Database
 from huxley_front.people import person_dir, render_into, settings_path
 from huxley_front.person_file import PersonFileError, PersonSettings, load_settings
 from tests.conftest import add
@@ -156,7 +157,8 @@ def test_where_for_someone_whose_huxley_runs_elsewhere(cfg: FrontConfig, db: Dat
     assert here.unit == "huxley.service" and seen == [runtime.resolve()]
     assert here.port == 8765 and here.timezone == "America/Bogota"
     # His Soloist as his persona has it: the skill's defaults, its first name.
-    assert here.soloist == ops.Soloist("huxley-soloist", 9090, 4712)
+    assert here.soloist == ops.Soloist("huxley-soloist", 9090, 4712, "abuelos")
+    assert _eval(here.shell(), "SOLOIST_DATA") == str(here.data / "soloist")
     assert ops.their_env(cfg, person)["HUXLEY_ADMIN_TOKEN"] == "x"
 
 
@@ -225,7 +227,7 @@ def test_their_ports_reach_the_spotify_skill(
     assert spotify["pcm"] == "127.0.0.1:4713"
     assert spotify["market"] == raw["skills"]["spotify"]["market"]  # the rest as written
     soloist = ops.soloist_of(person.id, [root / "personas" / "abuelos" / "persona.yaml"])
-    assert soloist == ops.Soloist(f"huxley-soloist-{person.id}", 9091, 4713)
+    assert soloist == ops.Soloist(f"huxley-soloist-{person.id}", 9091, 4713, "abuelos")
     # A tester persona without the skill gets nothing from the block.
     tester = add(db, name="Owen")
     _file(cfg, tester, "spotify: {ws: 9093, pcm: 4715}\n")
@@ -257,13 +259,59 @@ def test_two_soloists_on_the_same_ports_are_refused(
     assert "no persona of theirs has the Spotify skill" in capsys.readouterr().err
     _spotify_persona(cfg, one, 9090, 4712)
     assert main(["--config", config, "where", one.id, "--soloist"]) == 0
-    assert "SOLOIST_CONTAINER=huxley-soloist\n" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SOLOIST_CONTAINER=huxley-soloist\n" in out
+    # Its data is its own persona's, whichever persona they start with.
+    abuelos = person_dir(cfg, one.id) / "personas" / "abuelos" / "data"
+    assert f"SOLOIST_DATA={abuelos / 'soloist'}\n" in out
+    assert f"SOLOIST_SECRETS={abuelos / 'secrets' / 'spotify' / 'values.json'}\n" in out
+    assert f"DATA={person_dir(cfg, one.id) / 'personas' / cfg.default_persona / 'data'}\n" in out
     _spotify_persona(cfg, two, 9091, 4712)  # pcm clashes
     assert main(["--config", config, "where", one.id, "--soloist"]) == 2
     assert "clashes with" in capsys.readouterr().err
     _spotify_persona(cfg, two, 9091, 4713)
     assert main(["--config", config, "where", two.id, "--soloist"]) == 0
     assert f"SOLOIST_CONTAINER=huxley-soloist-{two.id}\n" in capsys.readouterr().out
+
+
+def test_where_never_guesses_their_persona(cfg: FrontConfig, db: Database) -> None:
+    """Elsewhere without HUXLEY_PERSONA, their runtime picks one itself:
+    `where` refuses rather than name a data folder (or a Soloist) that
+    might not be theirs."""
+    runtime = cfg.people_root.parent / "elsewhere" / "server" / "runtime"
+    (runtime / "logs").mkdir(parents=True)
+    (runtime.parent / "personas" / "abuelos").mkdir(parents=True)
+    (runtime / ".env").write_text("HUXLEY_ADMIN_TOKEN=x\n")
+    person = add(db)
+    root = person_dir(cfg, person.id)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "logs").symlink_to(runtime / "logs")
+    gone = replace(person, status=ELSEWHERE)
+    with pytest.raises(ops.OpsError, match="no HUXLEY_PERSONA"):
+        ops.where(cfg, gone, PersonSettings(), find_unit=lambda _d: None)
+
+
+def test_a_persona_file_that_doesnt_read_is_never_no_soloist(tmp_path: Path) -> None:
+    bad = tmp_path / "abuelos" / "persona.yaml"
+    bad.parent.mkdir()
+    bad.write_bytes(b"skills: {spotify: \xff\xfe")
+    with pytest.raises(ops.OpsError, match="doesn't read"):
+        ops.soloist_of("ana", [bad])
+    with pytest.raises(ops.OpsError, match="doesn't read"):
+        ops.soloist_of("ana", [tmp_path / "missing" / "persona.yaml"])
+
+
+def test_busy_stops_a_deploy_when_env_files_dont_read(
+    cfg: FrontConfig, db: Database, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    person = add(db)
+    root = person_dir(cfg, person.id)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "secrets.env").write_bytes(b"HUXLEY_CONNECT_SECRET=\xff\n")
+    config = _config(cfg, tmp_path)
+    db.close()
+    assert main(["--config", config, "busy", person.id]) == 4  # EXIT_UNREADABLE
+    assert "env files don't read" in capsys.readouterr().out
 
 
 # -- admin and health -----------------------------------------------------------
@@ -436,7 +484,7 @@ def _soloist_script(
 ) -> subprocess.CompletedProcess[str]:
     """scripts/pi/soloist.sh with a stand-in huxley-users (and no docker:
     the real run's last step needs a checkout this one lacks)."""
-    data = tmp_path / "data"
+    data = tmp_path / "personas" / "abuelos" / "data"
     (data / "secrets" / "spotify").mkdir(parents=True, exist_ok=True)
     (data / "secrets" / "spotify" / "values.json").write_text('{"soloist_api_key": "k-123"}')
     here = ops.Where(
@@ -452,7 +500,7 @@ def _soloist_script(
         logs=tmp_path,
         firmware=tmp_path,
         unit=None,
-        soloist=ops.Soloist("huxley-soloist-ana", 9091, 4713),
+        soloist=ops.Soloist("huxley-soloist-ana", 9091, 4713, "abuelos"),
     )
     shim = tmp_path / "huxley-users"
     shim.write_text(

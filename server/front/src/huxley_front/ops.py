@@ -74,6 +74,13 @@ class Where:
     unit: str | None
     soloist: Soloist | None  # None: no persona of theirs has the Spotify skill
 
+    @property
+    def soloist_data(self) -> Path | None:
+        """The data folder of the persona their Soloist serves."""
+        if self.soloist is None:
+            return None
+        return self.data.parent.parent / self.soloist.persona / "data"
+
     def shell(self) -> str:
         """KEY=VALUE lines a script can `eval` (values quoted)."""
         fields = {
@@ -93,6 +100,13 @@ class Where:
             "SOLOIST_CONTAINER": self.soloist.container if self.soloist else "",
             "SOLOIST_WS_PORT": str(self.soloist.ws) if self.soloist else "",
             "SOLOIST_PCM_PORT": str(self.soloist.pcm) if self.soloist else "",
+            # What dev/run.sh takes: the container's /data, and its key.
+            "SOLOIST_DATA": str(self.soloist_data / "soloist") if self.soloist_data else "",
+            "SOLOIST_SECRETS": (
+                str(self.soloist_data / "secrets" / "spotify" / "values.json")
+                if self.soloist_data
+                else ""
+            ),
         }
         for key, value in fields.items():
             if "\n" in value or "\r" in value:  # scripts read these one line each
@@ -106,6 +120,7 @@ class Soloist:
     container: str
     ws: int
     pcm: int
+    persona: str  # the persona whose Spotify skill it serves (its data folder holds it)
 
 
 def unit_in(directory: Path) -> str | None:
@@ -130,7 +145,7 @@ def unit_in(directory: Path) -> str | None:
             block[key] = value
             continue
         unit, workdir = block.get("Id"), block.get("WorkingDirectory", "").lstrip("!-")
-        if unit and workdir and Path(workdir) == directory:
+        if unit and workdir and Path(workdir).resolve() == directory.resolve():
             found.append(unit)
         block = {}
     return found[0] if len(found) == 1 else None
@@ -138,7 +153,7 @@ def unit_in(directory: Path) -> str | None:
 
 def _up_to(start: Path, name: str) -> Path | None:
     for directory in (start, *start.parents):
-        if (directory / name).exists():
+        if (directory / name).is_dir():
             return directory
     return None
 
@@ -165,10 +180,14 @@ def their_env(cfg: FrontConfig, person: Person) -> dict[str, str]:
     for path in env_files(cfg, person):
         if not path.is_file():
             continue
-        if person.status == ELSEWHERE:
-            out.update({k: v for k, v in dotenv_values(path).items() if v is not None})
-        else:
-            out.update(read_env(path))
+        try:
+            if person.status == ELSEWHERE:
+                out.update({k: v for k, v in dotenv_values(path).items() if v is not None})
+            else:
+                out.update(read_env(path))
+        except (OSError, UnicodeDecodeError) as exc:
+            msg = f"{person.id}: {path} doesn't read: {exc}"
+            raise OpsError(msg) from exc
     return out
 
 
@@ -195,12 +214,15 @@ def _port(value: object, default: int) -> int:
 
 def soloist_of(person_id: str, persona_files: Iterable[Path]) -> Soloist | None:
     """Their Soloist, as the first of their personas with the Spotify
-    skill configures it (the front renders the same ports into all)."""
+    skill configures it (the front renders the same ports into all). A
+    persona file that doesn't read is an error, never "no Soloist": that
+    would hand their container's name to someone else."""
     for path in persona_files:
         try:
             raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, yaml.YAMLError):
-            continue
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            msg = f"{person_id}: persona file {path} doesn't read: {exc}"
+            raise OpsError(msg) from exc
         skills = raw.get("skills") if isinstance(raw, dict) else None
         if not isinstance(skills, dict) or "spotify" not in skills:
             continue
@@ -209,7 +231,7 @@ def soloist_of(person_id: str, persona_files: Iterable[Path]) -> Soloist | None:
         pcm = _port(block.get("pcm"), SOLOIST_PORTS[1])
         default = (ws, pcm) == SOLOIST_PORTS
         name = SOLOIST_CONTAINER if default else f"{SOLOIST_CONTAINER}-{person_id}"
-        return Soloist(container=name, ws=ws, pcm=pcm)
+        return Soloist(container=name, ws=ws, pcm=pcm, persona=path.parent.name)
     return None
 
 
@@ -222,8 +244,15 @@ def where(
 ) -> Where:
     if person.status == ELSEWHERE:
         run_dir = _run_dir(cfg, person)
-        env = their_env(cfg, person)
-        persona = env.get("HUXLEY_PERSONA") or settings.persona or cfg.default_persona
+        persona = their_env(cfg, person).get("HUXLEY_PERSONA")
+        if not persona:
+            # Unset, their runtime picks one itself (the only one, else
+            # the alphabetical first): never guessed here.
+            msg = (
+                f"{person.id}: no HUXLEY_PERSONA in {run_dir / '.env'}, "
+                "so which persona runs can't be told"
+            )
+            raise OpsError(msg)
         server = _up_to(run_dir, "personas")  # as the runtime finds them: walking up
         if server is None:
             msg = f"{person.id}: no personas folder around {run_dir}"
