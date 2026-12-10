@@ -214,6 +214,67 @@ class TestWaitsForAListener:
         assert len(coordinator._injected_queue) == 1
 
 
+class TestAbandonedPress:
+    """A client that leaves mid-press (no ptt_stop) ends that press (T1.67).
+
+    Before, the turn stayed LISTENING until the next press: every
+    proactive turn waited behind it, and its audio stayed in the model's
+    input buffer to go out with the next press."""
+
+    async def test_a_press_the_client_left_is_dropped(
+        self, coordinator: TurnCoordinator, provider: StubVoiceProvider, server: _Server
+    ) -> None:
+        await server.connect(coordinator)
+        await coordinator.on_ptt_start()
+        assert coordinator.current_turn is not None
+        provider.sent.clear()
+
+        with capture_logs() as logs:
+            await server.leave(coordinator)
+
+        assert coordinator.current_turn is None
+        assert ("cancel_current_response",) in provider.sent  # input buffer cleared
+        assert any(e["event"] == "coord.press_abandoned" for e in logs)
+
+    async def test_a_proactive_turn_no_longer_waits_for_the_next_press(
+        self, coordinator: TurnCoordinator, provider: StubVoiceProvider, server: _Server
+    ) -> None:
+        await server.connect(coordinator)
+        await coordinator.on_ptt_start()
+        await server.leave(coordinator)
+
+        await coordinator.inject_turn("Es hora de la pastilla.")
+        await server.connect(coordinator)
+
+        assert _said(provider) == ["Es hora de la pastilla."]
+
+    async def test_a_committed_press_is_left_to_its_answer(
+        self, coordinator: TurnCoordinator, provider: StubVoiceProvider, server: _Server
+    ) -> None:
+        """Only a press never committed is dropped: one already sent gets
+        its answer (said again to the client that comes back, as before)."""
+        await server.connect(coordinator)
+        await _press(coordinator)
+        provider.sent.clear()
+
+        await server.leave(coordinator)
+
+        assert coordinator.current_turn is not None
+        assert ("cancel_current_response",) not in provider.sent
+
+    async def test_a_new_press_clears_the_audio_of_one_never_committed(
+        self, coordinator: TurnCoordinator, provider: StubVoiceProvider, server: _Server
+    ) -> None:
+        await server.connect(coordinator)
+        await coordinator.on_ptt_start()
+        provider.sent.clear()
+
+        await coordinator.on_ptt_start()  # no ptt_stop in between
+
+        assert ("cancel_current_response",) in provider.sent
+        assert coordinator.current_turn is not None
+
+
 class TestExpiry:
     async def test_expires_while_waiting_and_is_never_said(
         self, coordinator: TurnCoordinator, provider: StubVoiceProvider, server: _Server

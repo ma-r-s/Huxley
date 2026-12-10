@@ -1141,6 +1141,13 @@ class TurnCoordinator:
             TurnState.AWAITING_NEXT_RESPONSE,
         )
         will_cancel = has_response and self._provider.is_connected
+        # A press never committed left its audio in the model's input
+        # buffer; the next commit would carry it ahead of the new words.
+        will_clear_input = (
+            self.current_turn is not None
+            and self.current_turn.state is TurnState.LISTENING
+            and self._provider.is_connected
+        )
         pending = len(self.current_turn.pending_audio_streams) if self.current_turn else 0
 
         await self._log.ainfo(
@@ -1148,6 +1155,7 @@ class TurnCoordinator:
             prev_state=prev_state,
             has_media=has_media,
             will_cancel=will_cancel,
+            will_clear_input=will_clear_input,
             pending_audio_streams=pending,
         )
 
@@ -1184,8 +1192,10 @@ class TurnCoordinator:
         await self._send_audio_clear()
         self._client_playhead = 0.0
         await self._force_release_unless_content()
-        # 5. Cancel the in-flight response (only if one could exist)
-        if will_cancel:
+        # 5. Cancel the in-flight response (only if one could exist), or
+        #    clear the audio of a press that was never committed (the same
+        #    call: response.cancel + input_audio_buffer.clear).
+        if will_cancel or will_clear_input:
             await self._provider.cancel_current_response()
         # 6. Mark current turn as interrupted, emit summary, clear ref
         if self.current_turn is not None:
@@ -1946,6 +1956,7 @@ class TurnCoordinator:
         )
         self._client_present = present
         if not present:
+            await self._drop_abandoned_press()
             self._presence_epoch += 1
             # Audio sent to a client that left was never played: it must
             # not stretch the next confirmation's wait.
@@ -1976,6 +1987,33 @@ class TurnCoordinator:
         self._absence_task = asyncio.create_task(
             self._pause_while_absent(), name="coord.client_absent"
         )
+
+    async def _drop_abandoned_press(self) -> None:
+        """The last client left in the middle of a press (no `ptt_stop`:
+        Wi-Fi lost, a tab closed, the phone's app ending a press nobody
+        spoke in). Dropped like a silent press: the model's input buffer
+        is cleared and the turn ends, which arms the resume of what the
+        press held. Left LISTENING, it made every proactive turn wait for
+        the next press, kept held content paused, and sent its audio ahead
+        of the next press's words (T1.67, 2026-12-09)."""
+        turn = self.current_turn
+        if turn is None or turn.source is not TurnSource.USER:
+            return
+        if turn.state is not TurnState.LISTENING:
+            return
+        audio_ms = turn.user_audio_bytes * 1000 // self._CLIENT_AUDIO_BYTES_PER_SECOND
+        await self._log.ainfo(
+            "coord.press_abandoned",
+            frames=turn.user_audio_frames,
+            audio_ms=audio_ms,
+            provider_connected=self._provider.is_connected,
+        )
+        if self._provider.is_connected:
+            await self._provider.cancel_current_response()
+        turn.state = TurnState.INTERRUPTED
+        await self._emit_turn_summary(reason="abandoned", spawned_audio_stream=False)
+        self.current_turn = None
+        self._bind_turn()
 
     async def _pause_while_absent(self) -> None:
         """No client: after the grace, hold the content until a client is

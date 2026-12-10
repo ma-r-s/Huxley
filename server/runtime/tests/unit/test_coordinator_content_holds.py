@@ -643,12 +643,28 @@ class TestNoClient:
         """The client drops during a turn: the turn ending is not enough."""
         media = await _start(coordinator, mocks)
         await coordinator.on_ptt_start()
-        await coordinator.on_client_presence(False)
-        await asyncio.sleep(0.1)  # past the grace
         assert coordinator.current_turn is not None
         coordinator.current_turn.user_audio_bytes = 300 * 48
         await coordinator.on_ptt_stop()
+        await coordinator.on_client_presence(False)
+        await asyncio.sleep(0.1)  # past the grace
         await _answer(coordinator)
+        await _stays(lambda: media.runs == 1)
+
+        await coordinator.on_client_presence(True)
+
+        await _until(lambda: media.runs == 2)
+
+    async def test_a_press_abandoned_by_a_leaving_client_resumes_on_return(
+        self, coordinator: TurnCoordinator, mocks: dict[str, Any]
+    ) -> None:
+        """The client leaves mid-press (no ptt_stop, T1.67): the press is
+        dropped, and the content it held waits only for the client."""
+        media = await _start(coordinator, mocks)
+        await coordinator.on_ptt_start()
+        await coordinator.on_client_presence(False)
+        assert coordinator.current_turn is None
+        await asyncio.sleep(0.1)  # past the grace
         await _stays(lambda: media.runs == 1)
 
         await coordinator.on_client_presence(True)
