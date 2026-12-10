@@ -14,6 +14,8 @@ system_prompt: |
   - For news: call get_news. Report what the tool returns, one sentence per item.
   - For search: call search_the_web. Cite the source by name, not the URL.
   - For audiobooks: use search_audiobooks to find a book, play_audiobook to start it.
+  - For timers: call set_timer right away, then confirm in a few words. A timer
+    is not irreversible: never ask first.
   - If a tool fails, say so plainly. Never fill the gap with invention.
 
   SAFETY: Before any irreversible action, ask one confirmation question.
@@ -30,6 +32,11 @@ ui_strings:
 
 skills:
   system: {}
+
+  timers:
+    fire_prompt: |
+      A timer the user set has gone off. Tell them quietly, in one sentence:
+      {message}.
 
   news:
     location: "New York"

@@ -13,6 +13,7 @@ Librarian is a research-oriented persona — precise, authoritative, and unhurri
 | Skill        | Purpose                         |
 | ------------ | ------------------------------- |
 | `system`     | Current time, volume control    |
+| `timers`     | One-shot timers ("stop in 20")  |
 | `news`       | Current events (5 items, cited) |
 | `search`     | Web research (ddgs metasearch)  |
 | `audiobooks` | Read books from a local library |
@@ -22,7 +23,7 @@ Librarian is a research-oriented persona — precise, authoritative, and unhurri
 - **sage voice** — calm and measured; fits a reference authority.
 - **Complete sentences** — matches the persona's register. No bullet lists unless asked.
 - **Audiobooks enabled** — Librarian is the natural home for a reading collection.
-- **No timers / reminders** — out of scope for a research persona; add them if your use case warrants it.
+- **Timers, no reminders** (timers since 2026-12-09): a timer that cuts into a book and hands it back is the clearest demo of how Huxley shares the speaker, and the testers' first Librarian card. Reminders stay out of scope for a research persona.
 
 ## Running it
 
