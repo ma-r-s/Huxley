@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Events from the Settings app only: the service reads nothing else on the phone. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="true"
+    android:isAccessibilityTool="true"
+    android:description="@string/service_description"
+    android:notificationTimeout="300"
+    android:packageNames="com.android.settings" />

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zona wifi siempre</string>
+    <string name="service_description">Mantiene encendida la zona wifi del teléfono para el walkie. Si la encuentra apagada (por ejemplo después de reiniciar el teléfono), la vuelve a encender sola.</string>
+</resources>

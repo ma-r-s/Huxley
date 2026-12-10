@@ -1,0 +1,359 @@
+package org.huxley.keeper;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Keeps the Wi-Fi hotspot on. Android forgets the hotspot on every restart
+ * and has no setting to remember it, so the walkie (which only knows this
+ * hotspot) goes offline until someone switches it on by hand.
+ *
+ * A check runs 45 s after the service connects (after a restart), whenever
+ * the hotspot reports itself off, and every 15 minutes. If the hotspot is
+ * off it is switched on through the screen: wake it, dismiss the lock screen
+ * (the phone has no PIN), open the hotspot settings page and click the
+ * switch by its title, then go home and switch the screen off again if it
+ * was off. No app can start the hotspot directly on Android 16: the
+ * tethering service answers TETHER_ERROR_NO_CHANGE_TETHERING_PERMISSION (14)
+ * to anything without TETHER_PRIVILEGED, even with "modify system settings"
+ * (measured on the Redmi 14C, HyperOS 3, 2026-12-09).
+ *
+ * The state: each check reads the sticky TETHER_STATE_CHANGED broadcast (the
+ * interfaces being shared); WIFI_AP_STATE_CHANGED (not sticky) reports
+ * changes as they happen. When neither says, the settings page does: finding
+ * the switch on counts as success.
+ *
+ * Every step logs a line to files/keeper.log (adb-pullable) and logcat.
+ */
+public class KeeperService extends AccessibilityService {
+    static KeeperService instance;
+
+    static final int AP_DISABLING = 10;
+    static final int AP_DISABLED = 11;
+    static final int AP_ENABLING = 12;
+    static final int AP_ENABLED = 13;
+    static final int AP_FAILED = 14;
+
+    private static final String ACTION_AP_STATE = "android.net.wifi.WIFI_AP_STATE_CHANGED";
+    private static final String ACTION_TETHER_STATE = "android.net.conn.TETHER_STATE_CHANGED";
+    private static final String WIFI_TETHER_IFACE = "(softap|ap|ap_br_ap|swlan)\\d+";
+    private static final long FIRST_CHECK_MS = 45_000;
+    private static final long TICK_OK_MS = 15 * 60_000;
+    /** After a failure: 2, 5, 10, 30 min, 1 h, then every 2 h. */
+    private static final long[] RETRY_MS = {
+        2 * 60_000, 5 * 60_000, 10 * 60_000, 30 * 60_000, 60 * 60_000, 120 * 60_000,
+    };
+    private static final long UI_WINDOW_MS = 25_000;
+    /** The switch must read the same for this long before we act on it. */
+    private static final long STEADY_MS = 900;
+
+    /** The hotspot row's title on the settings page, per language. */
+    private static final String[] TITLES = {
+        "Punto de acceso portátil", "Zona Wi-Fi portátil", "Zona wifi portátil",
+        "Portable hotspot", "Wi-Fi hotspot",
+    };
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private KeeperLog log;
+    private int apState = -1;
+    private int failures = 0;
+    private boolean busy = false;
+    private long uiUntil = 0;
+    private boolean uiClicked = false;
+    private boolean screenWasOff = false;
+    private long enableStarted = 0;
+    private Boolean seenChecked = null;
+    private long seenSince = 0;
+
+    private final BroadcastReceiver apReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            int state = intent.getIntExtra("wifi_state", -1);
+            int prev = apState;
+            apState = state;
+            log.i("ap.state state=" + name(state) + " prev=" + name(prev) + " busy=" + busy);
+            if (state == AP_ENABLED && busy) {
+                finish(true, "ui");
+            } else if ((state == AP_DISABLED || state == AP_FAILED) && !busy && prev != -1) {
+                // Switched off while the phone runs (a tap, low battery): back on soon.
+                schedule("ap_off", 30_000);
+            }
+        }
+    };
+
+    private final Runnable uiPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (uiUntil == 0) return;
+            if (SystemClock.elapsedRealtime() > uiUntil) {
+                uiTimeout();
+                return;
+            }
+            if (!uiClicked) tryClick("poll");
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    @Override
+    protected void onServiceConnected() {
+        instance = this;
+        log = new KeeperLog(this);
+        registerReceiver(apReceiver, new IntentFilter(ACTION_AP_STATE), Context.RECEIVER_NOT_EXPORTED);
+        apState = -1; // nothing heard yet on this connection: don't trust an old value
+        String src = refreshFromTether();
+        log.i("service.connected ap=" + name(apState) + " src=" + src
+                + " uptime_s=" + SystemClock.elapsedRealtime() / 1000);
+        schedule("connected", FIRST_CHECK_MS);
+        // Backup for the first check: a Handler delay only counts awake time.
+        setTick(FIRST_CHECK_MS + 15_000);
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        log.i("service.unbound busy=" + busy);
+        instance = null;
+        try {
+            unregisterReceiver(apReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // not registered
+        }
+        handler.removeCallbacksAndMessages(null);
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onInterrupt() {}
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (uiUntil != 0 && !uiClicked) tryClick("event");
+    }
+
+    // ---- the check ----
+
+    void schedule(String reason, long delayMs) {
+        handler.postDelayed(() -> check(reason), delayMs);
+    }
+
+    void check(String reason) {
+        String src = busy ? "skip" : refreshFromTether();
+        boolean on = isOn();
+        log.i("check reason=" + reason + " on=" + on + " ap=" + name(apState) + " src=" + src
+                + " busy=" + busy + " failures=" + failures);
+        if (busy) return;
+        if (on) {
+            failures = 0;
+            setTick(TICK_OK_MS);
+            return;
+        }
+        if (inCall()) {
+            log.i("check.skip why=in_call");
+            setTick(RETRY_MS[0]);
+            return;
+        }
+        enable();
+    }
+
+    private boolean isOn() {
+        return apState == AP_ENABLED || apState == AP_ENABLING;
+    }
+
+    /**
+     * Read the sticky tethering broadcast (sent by the network stack, so it
+     * needs RECEIVER_EXPORTED). Wi-Fi among the shared interfaces means on.
+     * None means off only when nothing was heard yet: an "enabled" heard on
+     * this connection wins (the AP can be up with tethering not yet listed).
+     * Says where the state came from: "tether[...]", "broadcast" or "unknown".
+     */
+    private String refreshFromTether() {
+        try {
+            Intent sticky = registerReceiver(null, new IntentFilter(ACTION_TETHER_STATE),
+                    Context.RECEIVER_EXPORTED);
+            ArrayList<String> active = sticky == null ? null : sticky.getStringArrayListExtra("tetherArray");
+            if (active != null) {
+                boolean wifi = false;
+                for (String iface : active) wifi |= iface.matches(WIFI_TETHER_IFACE);
+                if (wifi) {
+                    apState = AP_ENABLED;
+                } else if (apState == -1) {
+                    apState = AP_DISABLED;
+                }
+                return "tether" + active;
+            }
+        } catch (RuntimeException e) {
+            log.w("tether.read_failed err=" + e);
+        }
+        return apState == -1 ? "unknown" : "broadcast";
+    }
+
+    private void enable() {
+        busy = true;
+        enableStarted = SystemClock.elapsedRealtime();
+        startUi();
+    }
+
+    private void finish(boolean ok, String path) {
+        long ms = SystemClock.elapsedRealtime() - enableStarted;
+        boolean viaUi = uiUntil != 0;
+        busy = false;
+        uiUntil = 0;
+        handler.removeCallbacks(uiPoll);
+        if (ok) {
+            failures = 0;
+            log.i("enable.ok path=" + path + " ms=" + ms);
+            setTick(TICK_OK_MS);
+        } else {
+            failures++;
+            long retry = RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)];
+            log.w("enable.failed path=" + path + " ms=" + ms + " failures=" + failures
+                    + " retry_s=" + retry / 1000);
+            setTick(retry);
+        }
+        if (!viaUi) return;
+        if (inCall()) {
+            // A call rang meanwhile: leave its screen alone.
+            log.i("ui.leave_skipped why=in_call");
+            return;
+        }
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        if (screenWasOff) {
+            handler.postDelayed(() -> {
+                if (!inCall()) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+            }, 800);
+        }
+    }
+
+    // ---- screen path ----
+
+    private void startUi() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        screenWasOff = !pm.isInteractive();
+        uiUntil = SystemClock.elapsedRealtime() + UI_WINDOW_MS;
+        uiClicked = false;
+        seenChecked = null;
+        seenSince = 0;
+        log.i("ui.start screen_was_off=" + screenWasOff);
+        Intent wake = new Intent(this, WakeActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        try {
+            startActivity(wake);
+        } catch (RuntimeException e) {
+            log.w("ui.wake_failed err=" + e);
+            finish(false, "ui");
+            return;
+        }
+        handler.postDelayed(uiPoll, 1_000);
+    }
+
+    private void uiTimeout() {
+        log.w("ui.timeout clicked=" + uiClicked + " ap=" + name(apState) + " seen=" + seenChecked);
+        finish(isOn(), "ui");
+    }
+
+    /**
+     * Find the hotspot row on the settings page. Act only once it has read
+     * the same for STEADY_MS (a row drawn before its real state loads must not
+     * be clicked): checked means it is already on, unchecked gets one click.
+     */
+    private void tryClick(String why) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        CharSequence pkg = root.getPackageName();
+        if (pkg == null || !"com.android.settings".contentEquals(pkg)) return;
+        AccessibilityNodeInfo row = findHotspotRow(root);
+        if (row == null) return;
+        boolean checked = row.isChecked();
+        long now = SystemClock.elapsedRealtime();
+        if (seenChecked == null || seenChecked != checked) {
+            seenChecked = checked;
+            seenSince = now;
+            return;
+        }
+        if (now - seenSince < STEADY_MS) return;
+        uiClicked = true;
+        if (checked) {
+            // The state we had was stale or unknown: it is on.
+            log.i("ui.already_on why=" + why);
+            apState = AP_ENABLED;
+            finish(true, "ui_already_on");
+            return;
+        }
+        boolean clicked = row.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        log.i("ui.click why=" + why + " ok=" + clicked + " desc=" + shorten(row.getContentDescription()));
+        if (!clicked) uiClicked = false;
+    }
+
+    private static AccessibilityNodeInfo findHotspotRow(AccessibilityNodeInfo root) {
+        for (String title : TITLES) {
+            List<AccessibilityNodeInfo> hits = root.findAccessibilityNodeInfosByText(title);
+            if (hits == null) continue;
+            for (AccessibilityNodeInfo n : hits) {
+                // The row itself: a checkable node whose description starts with the title.
+                CharSequence desc = n.getContentDescription();
+                if (n.isCheckable() && desc != null && startsWith(desc, title)) return n;
+                // Or the title text (exactly, not "Establecer punto de acceso portátil"):
+                // climb to the checkable row that holds it.
+                CharSequence text = n.getText();
+                if (text != null && text.toString().trim().equalsIgnoreCase(title)) {
+                    for (AccessibilityNodeInfo p = n.getParent(); p != null; p = p.getParent()) {
+                        if (p.isCheckable()) return p;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // ---- helpers ----
+
+    private boolean inCall() {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        int mode = am.getMode();
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+                || mode == AudioManager.MODE_RINGTONE;
+    }
+
+    private void setTick(long delayMs) {
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        PendingIntent pi = PendingIntent.getBroadcast(this, 0,
+                new Intent(this, TickReceiver.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + delayMs, pi);
+    }
+
+    static String name(int state) {
+        switch (state) {
+            case AP_DISABLING: return "disabling";
+            case AP_DISABLED: return "disabled";
+            case AP_ENABLING: return "enabling";
+            case AP_ENABLED: return "enabled";
+            case AP_FAILED: return "failed";
+            default: return "unknown(" + state + ")";
+        }
+    }
+
+    private static boolean startsWith(CharSequence s, String prefix) {
+        return s.toString().toLowerCase().startsWith(prefix.toLowerCase());
+    }
+
+    private static String shorten(CharSequence s) {
+        if (s == null) return "-";
+        String t = s.toString();
+        return t.length() > 40 ? t.substring(0, 40) : t;
+    }
+}
