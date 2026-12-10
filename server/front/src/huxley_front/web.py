@@ -20,6 +20,7 @@ aiohttp's access log is off: it would write invite tokens from URLs.
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -297,6 +298,7 @@ async def api_timezone(request: web.Request) -> web.StreamResponse:
         return _no_store(web.json_response({"timezone": person.timezone, "restarting": False}))
     render_person(front.cfg, replace(person, timezone=name))
     person = front.db.update_person(person.id, timezone=name)
+    front.db.record_change(person.id, "timezone", None, json.dumps(name), by="them")
     # In the background: the app connects meanwhile, and its call waits
     # for this restart (proxy.py) instead of reaching the old process.
     front.restart_now(person.id)
@@ -331,7 +333,11 @@ async def api_name(request: web.Request) -> web.StreamResponse:
             )
         )
     render_person(front.cfg, replace(person, name=name))
+    old_name = person.name
     person = front.db.update_person(person.id, name=name)
+    front.db.record_change(
+        person.id, "name", json.dumps(old_name) if old_name else None, json.dumps(name), by="them"
+    )
     front.renamed(person.id)
     front.restart_now(person.id)
     logger.info("front.name.set", person=person.id, by="self", length=len(name))

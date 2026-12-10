@@ -12,7 +12,10 @@
     huxley-users firmware grandpa [status|offer V [--force]|withdraw|receive [--offer]]
     huxley-users wifi grandpa list | forget NAME | add NAME [--password-stdin] [--yes]
     huxley-users spotify grandpa status | restart [--dry-run]
-    huxley-users set alex-kim --daily 2 [--total 10] [--until DATE | --no-end] [--name N] [--timezone TZ]
+    huxley-users set alex-kim daily=2 persona_at_boot=true env.HUXLEY_X=1 [--yes] [--dry-run] [--now]
+                                        prints the plan and the undo; recorded (history); null unsets
+    huxley-users edit alex-kim          their person file in $EDITOR, then like set
+    huxley-users history alex-kim       what changed, when, by whom
     huxley-users revoke alex-kim        signed out everywhere now, links dead, their Huxley stopped
     huxley-users restore alex-kim       active again (send a new link)
     huxley-users wipe alex-kim --yes    their directory and record deleted (spend kept)
@@ -45,18 +48,24 @@ import getpass
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
-from collections import deque
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import yaml
+
+from huxley_front.changes import ChangeError, Plan, apply, parse, plan, read_raw, shown
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
 from huxley_front.idle import NOT_RUNNING, check
+from huxley_front.logtail import follow, last_lines
 from huxley_front.ops import OpsError, Where, admin, health, soloist_clash, unit_in, where
 from huxley_front.parity import NOTE, compare
 from huxley_front.people import (
@@ -237,45 +246,105 @@ def cmd_adopt(cfg: FrontConfig, db: Database, units: Units, args: argparse.Names
     )
 
 
-def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+def cmd_set(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Change any of someone's settings: the plan first, then (with a yes
+    for someone protected) applied, recorded, rendered and restarted."""
     person = _person(db, args.who)
-    if args.daily is not None or args.total is not None or args.until or args.no_end:
-        _not_elsewhere(person, "an allowance or end date")
-    fields: dict[str, object] = {}
-    if args.daily is not None:
-        fields["daily_usd"] = args.daily
-    if args.total is not None:
-        fields["total_usd"] = args.total
-    if args.until is not None:
-        fields["expires_on"] = _date(args.until)
+    words = list(args.settings)
+    for key in ("daily", "total", "until"):
+        if getattr(args, key) is not None:
+            words.append(f"{key}={getattr(args, key)}")
     if args.no_end:
-        fields["expires_on"] = None
-    if args.name is not None:
-        name = clean_name(args.name)
-        if name is None:
-            msg = f"not a usable name: {args.name!r} (one line, up to 40 characters)"
-            raise CliError(msg)
-        fields["name"] = name
-    if args.email is not None:
-        fields["email"] = args.email
-    tz_changed = args.timezone is not None and args.timezone != person.timezone
-    if args.timezone is not None:
-        fields["timezone"] = _tz(args.timezone)
-    if not fields:
-        msg = "nothing to set"
-        raise CliError(msg)
-    name_changed = "name" in fields and fields["name"] != person.name
-    person = db.update_person(person.id, **fields)
-    if (tz_changed or name_changed) and person.status == "active":
-        render_person(cfg, person)
-    if tz_changed and person.status == "active":
-        units.restart(person.id)
-    print(f"{person.id}: " + ", ".join(f"{k}={v}" for k, v in fields.items()))
-    if name_changed and not tz_changed and person.status == "active":
-        # A restart would cut an open call; the People page waits for it to end.
-        print(
-            f"their Huxley uses the name after a restart: huxley-users render {person.id} --restart"
+        words.append("until=null")
+    for key in ("name", "email", "timezone"):
+        if getattr(args, key) is not None:
+            words.append(f"{key}={getattr(args, key)}")
+    try:
+        change = plan(cfg, db, person, parse(words))
+    except (ChangeError, PersonFileError) as exc:
+        raise CliError(str(exc)) from exc
+    return _carry_out(cfg, db, units, change, args)
+
+
+def _carry_out(
+    cfg: FrontConfig, db: Database, units: Units, change: Plan, args: argparse.Namespace
+) -> int:
+    person = change.person
+    allowance = {"daily_usd", "total_usd", "expires_on"} & set(change.db_fields)
+    if person.status == ELSEWHERE and allowance:
+        msg = (
+            f"{person.id}'s Huxley runs on its own server: an allowance holds only app calls "
+            "through the front, and theirs never pass it"
         )
+        raise CliError(msg)
+    print(change.text())
+    if args.dry_run:
+        print("dry run: nothing changed")
+        return 0
+    if change.protected and not change.draft and not args.yes:
+        print(f"held: {person.id} is protected, nothing changed (add --yes)", file=sys.stderr)
+        return 1
+    person = apply(db, cfg, change, by="cli")
+    if not change.restart:
+        return 0
+    render_person(cfg, person)
+    if args.no_restart:
+        print(
+            f"rendered; their Huxley picks it up at its next restart (huxley-users restart {person.id})"
+        )
+        return 0
+    settings = _settings(cfg, person)
+    left = _restart(cfg, units, [(person, settings)], when_idle=not args.now, wait_min=args.wait)
+    return EXIT_BUSY if left else 0
+
+
+def cmd_edit(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Their person file in $EDITOR, then planned and applied like `set`."""
+    person = _person(db, args.who)
+    path = settings_path(cfg, person.id)
+    try:
+        header, raw = read_raw(path)
+    except (ChangeError, yaml.YAMLError) as exc:
+        raise CliError(str(exc)) from exc
+    before = header + (yaml.safe_dump(raw, sort_keys=False, allow_unicode=True) if raw else "")
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".yaml", prefix=f"{person.id}-", delete=False, encoding="utf-8"
+    ) as f:
+        f.write(before)
+        draft = Path(f.name)
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    if subprocess.run([*shlex.split(editor), str(draft)], check=False).returncode != 0:
+        msg = f"the editor failed: nothing changed (your edit: {draft})"
+        raise CliError(msg)
+    try:
+        new_header, new_raw = read_raw(draft)
+        change = plan(cfg, db, person, new_file=new_raw)
+    except (ChangeError, PersonFileError, yaml.YAMLError) as exc:
+        msg = f"{exc}: nothing changed (your edit: {draft})"
+        raise CliError(msg) from exc
+    change.header = new_header
+    code = _carry_out(cfg, db, units, change, args)
+    if code != 1:
+        draft.unlink(missing_ok=True)
+    else:
+        print(f"your edit: {draft}", file=sys.stderr)
+    return code
+
+
+def cmd_history(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
+    person = _person(db, args.who)
+    rows = db.changes(person.id, args.n)
+    if not rows:
+        print(f"{person.id}: no changes recorded yet")
+        return
+    zone = _zone(person)
+    for row in reversed(rows):
+        when = row.at[:16].replace("T", " ")
+        if zone is not None:
+            when = datetime.fromisoformat(row.at).astimezone(zone).strftime("%Y-%m-%d %H:%M")
+        old = shown(row.key, json.loads(row.old) if row.old is not None else None)
+        new = shown(row.key, json.loads(row.new) if row.new is not None else None)
+        print(f"{when}  {row.by:<5} {row.key}: {old} -> {new}")
 
 
 def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -508,6 +577,7 @@ def cmd_restart(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
     if person.status != "active":
         msg = f"{person.id} is {person.status}: nothing runs to restart"
         raise CliError(msg)
+    render_person(cfg, person)  # what runs is what their file says
     left = _restart(
         cfg, units, [(person, _settings(cfg, person))], when_idle=not args.now, wait_min=args.wait
     )
@@ -559,30 +629,23 @@ def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         return raw.rstrip("\n") if args.raw else _log_line(raw, zone)
 
     try:
-        with log.open(encoding="utf-8", errors="replace") as f:
-            for raw in deque(f, maxlen=args.n):
-                print(show(raw))
-            if not args.follow:
-                return 0
-            inode = log.stat().st_ino
-            while True:
-                raw = f.readline()
-                if raw:
-                    print(show(raw), flush=True)
-                    continue
-                time.sleep(0.5)
-                try:
-                    if log.stat().st_ino != inode:  # a new run: its log starts afresh
-                        return cmd_logs(
-                            cfg, db, units, argparse.Namespace(**{**vars(args), "n": 0})
-                        )
-                except FileNotFoundError:
-                    continue
+        f = log.open("rb")
     except FileNotFoundError:
         msg = f"no log yet: {log}"
         raise CliError(msg) from None
+    try:
+        for raw in last_lines(f, args.n):
+            print(show(raw))
+        if not args.follow:
+            f.close()
+            return 0
+        for raw in follow(log, f):
+            print(show(raw), flush=True)
     except KeyboardInterrupt:
-        return 0
+        pass
+    finally:
+        f.close()
+    return 0
 
 
 def _walkie(fn: Callable[[], Any]) -> Any:
@@ -597,7 +660,14 @@ def _print_answer(answer: Any) -> None:
 
 
 def _stdin_line(what: str) -> str:
-    """One line from stdin, bytes first so a lone CR doesn't end it."""
+    """One line from stdin, bytes first so a lone CR doesn't end it; typed
+    at a terminal (`people` over `ssh -t`), with no echo."""
+    if sys.stdin.isatty():
+        line = getpass.getpass(f"{what[0].upper()}{what[1:]}: ")
+        if not line:
+            msg = f"nothing typed for {what}"
+            raise CliError(msg)
+        return line
     try:
         line = sys.stdin.buffer.readline().decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -635,12 +705,18 @@ def cmd_firmware(cfg: FrontConfig, db: Database, units: Units, args: argparse.Na
         print(f"withdrew {old['version']}" if old else "nothing was offered")
         return 0
     version = args.version
+    if args.replace and args.action != "receive":
+        msg = "--replace goes with receive"
+        raise CliError(msg)
     if args.action == "receive":
         if version:
             msg = "receive reads the version from the image itself"
             raise CliError(msg)
+        if args.force and not args.offer:
+            msg = "--force goes with an offer: receive --offer --force"
+            raise CliError(msg)
         folder = _where(cfg, person).firmware
-        version = _walkie(lambda: receive(sys.stdin.buffer, folder))
+        version = _walkie(lambda: receive(sys.stdin.buffer, folder, replace=args.replace))
         print(f"{version}.bin and {version}.elf are in {folder}")
         if not args.offer:
             print(f"offer it: huxley-users firmware {person.id} offer {version}")
@@ -659,22 +735,13 @@ def cmd_firmware(cfg: FrontConfig, db: Database, units: Units, args: argparse.Na
     return 0
 
 
-def _follow_wifi(log: Path, start: int, seconds: float) -> None:
-    """The walkie's `wifi.*` lines after `start` (a byte offset), for a while."""
-    deadline = time.monotonic() + seconds
+def _follow_wifi(log: Path, f: IO[bytes], seconds: float) -> None:
+    """The walkie's `wifi.*` lines from `f`'s position on, for a while."""
     try:
-        with log.open("rb") as f:
-            f.seek(start)
-            while time.monotonic() < deadline:
-                raw = f.readline()
-                if not raw:
-                    time.sleep(0.5)
-                    continue
-                line = walkie_wifi_line(raw.decode("utf-8", "replace"))
-                if line:
-                    print(f"  walkie: {line}", flush=True)
-    except FileNotFoundError:
-        return
+        for raw in follow(log, f, time.monotonic() + seconds):
+            line = walkie_wifi_line(raw)
+            if line:
+                print(f"  walkie: {line}", flush=True)
     except KeyboardInterrupt:
         print()
 
@@ -713,33 +780,51 @@ def cmd_wifi(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
             "It's daytime there: if the walkie hears this network now it tries it, "
             "off the air for up to 2 minutes. Send anyway? [y/N] "
         )
-        if not sys.stdin.isatty() or input(question).strip().lower() not in ("y", "yes"):
+        if not sys.stdin.isatty():
             msg = "daytime there and not confirmed (--yes): nothing sent"
             raise CliError(msg)
+        if input(question).strip().lower() not in ("y", "yes"):
+            print("nothing sent", file=sys.stderr)
+            return 1
     logs = _where(cfg, person).logs
     bench_mark(logs, f"huxley-users wifi {person.id} add (a new network, from afar)", now)
     log = logs / "huxley.log"
+    # Opened, at its end, before sending: the walkie's answer comes after.
+    f: IO[bytes] | None
     try:
-        start = log.stat().st_size
+        f = log.open("rb")
+        f.seek(0, os.SEEK_END)
     except OSError:
-        start = 0
-    _print_answer(_walkie(lambda: console(cfg, person, wifi_add_line(args.name, password), 20)))
-    if args.follow > 0:
-        print(
-            "Saved on the walkie if it said queued. Following its log "
-            f"for {args.follow:g} s (Ctrl-C to stop); nothing more means it doesn't hear "
-            "that network now: it tries it when it does."
-        )
-        _follow_wifi(log, start, args.follow)
+        f = None
+    try:
+        answer = _walkie(lambda: console(cfg, person, wifi_add_line(args.name, password), 20))
+    except BaseException:
+        if f is not None:
+            f.close()
+        raise
+    _print_answer(answer)
+    if f is None or args.follow <= 0:
+        if f is not None:
+            f.close()
+        return 0
+    print(
+        "Saved on the walkie if it said queued. Following its log "
+        f"for {args.follow:g} s (Ctrl-C to stop); nothing more means it doesn't hear "
+        "that network now: it tries it when it does."
+    )
+    _follow_wifi(log, f, args.follow)
     return 0
 
 
-def _soloist(cfg: FrontConfig, db: Database, person: Person) -> Where:
-    """Their Huxley's place, with a Soloist nobody else's clashes with."""
+def _soloist(cfg: FrontConfig, db: Database, person: Person, *, clash: bool = True) -> Where:
+    """Their Huxley's place, with a Soloist nobody else's clashes with
+    (`clash=False`: theirs, whatever the others' files say)."""
     here = _where(cfg, person)
     if here.soloist is None:
         msg = f"{person.id}: no persona of theirs has the Spotify skill"
         raise CliError(msg)
+    if not clash:
+        return here
     # Everyone else who runs, or nothing: someone we can't read might
     # hold the same container name, and run.sh replaces it by name.
     others = [
@@ -747,9 +832,9 @@ def _soloist(cfg: FrontConfig, db: Database, person: Person) -> Where:
         for p in db.people()
         if p.status in ("active", ELSEWHERE) and p.id != person.id
     ]
-    clash = soloist_clash(here, others)
-    if clash is not None:
-        raise CliError(clash)
+    why = soloist_clash(here, others)
+    if why is not None:
+        raise CliError(why)
     return here
 
 
@@ -757,7 +842,7 @@ def cmd_spotify(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
     """Their Spotify Soloist: its state, or (re)start it once they aren't
     using their Huxley (it cuts what plays)."""
     person = _person(db, args.who)
-    here = _soloist(cfg, db, person)
+    here = _soloist(cfg, db, person, clash=args.action == "restart")
     solo, persona_data = here.soloist, here.soloist_data
     assert solo is not None and persona_data is not None  # _soloist refused otherwise
     secrets = persona_data / "secrets" / "spotify" / "values.json"
@@ -767,14 +852,19 @@ def cmd_spotify(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
         f"{person.id}: {solo.container} on 127.0.0.1:{solo.ws} (control) and :{solo.pcm} "
         f"(audio), data {data}" + (f" · {state or 'not there'}" if cfg.systemctl else "")
     )
-    if not secrets.is_file():
+    paired = secrets.is_file()
+    if args.action == "status":
+        if not paired:
+            print(f"not paired: no {secrets}")
+        return 0 if paired and state in (None, "running") else 1
+    if not paired:
         msg = f"no Spotify secrets for {person.id} ({secrets}): pair first"
         raise CliError(msg)
-    if args.action == "status":
-        return 0 if state in (None, "running") else 1
     if args.dry_run:
         print("dry run: nothing started")
         return 0
+    # 2: his container is part of a server the front doesn't run yet.
+    _not_elsewhere(person, "restarting their Soloist")
     try:
         now = check(cfg, person)
     except OpsError as exc:
@@ -938,16 +1028,35 @@ def build_parser() -> argparse.ArgumentParser:
     wipe.add_argument("--yes", action="store_true")
     wipe.set_defaults(func=cmd_wipe)
 
-    st = sub.add_parser("set", help="change someone's allowance, end date, name, timezone")
+    def changing(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--yes", action="store_true", help="someone protected: yes, change it")
+        p.add_argument("--dry-run", action="store_true", help="only print the plan")
+        p.add_argument("--now", action="store_true", help="restart at once, not when idle")
+        p.add_argument("--no-restart", action="store_true", help="render only; restart later")
+        p.add_argument("--wait", type=float, default=30, metavar="MIN", help="idle wait (30)")
+
+    st = sub.add_parser("set", help="change any setting: key=value (the plan first)")
     st.add_argument("who")
-    st.add_argument("--daily", type=float)
-    st.add_argument("--total", type=float)
-    st.add_argument("--until")
-    st.add_argument("--no-end", action="store_true")
-    st.add_argument("--name")
-    st.add_argument("--email")
-    st.add_argument("--timezone")
+    st.add_argument("settings", nargs="*", metavar="key=value", help="env.HUXLEY_X=v; null unsets")
+    st.add_argument("--daily", help="as daily=")
+    st.add_argument("--total", help="as total=")
+    st.add_argument("--until", help="as until=")
+    st.add_argument("--no-end", action="store_true", help="as until=null")
+    st.add_argument("--name", help="as name=")
+    st.add_argument("--email", help="as email=")
+    st.add_argument("--timezone", help="as timezone=")
+    changing(st)
     st.set_defaults(func=cmd_set)
+
+    ed = sub.add_parser("edit", help="their person file in $EDITOR, then like set")
+    ed.add_argument("who")
+    changing(ed)
+    ed.set_defaults(func=cmd_edit)
+
+    hi = sub.add_parser("history", help="their recorded changes, oldest first")
+    hi.add_argument("who")
+    hi.add_argument("-n", type=int, default=20, help="the last N (default 20)")
+    hi.set_defaults(func=cmd_history)
 
     sub.add_parser("list", help="everyone").set_defaults(func=cmd_list)
     sub.add_parser("spend", help="this month's spend").set_defaults(func=cmd_spend)
@@ -1001,6 +1110,9 @@ def build_parser() -> argparse.ArgumentParser:
     fw.add_argument("version", nargs="?")
     fw.add_argument("--force", action="store_true", help="offer even the version it runs")
     fw.add_argument("--offer", action="store_true", help="with receive: offer it right away")
+    fw.add_argument(
+        "--replace", action="store_true", help="with receive: over a different build of that name"
+    )
     fw.add_argument("--json", action="store_true", help="status as their Huxley answers it")
     fw.set_defaults(func=cmd_firmware)
 

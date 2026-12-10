@@ -410,3 +410,14 @@ def test_parity_reads_template_dropins_and_keeps_unit_assumptions_out_of_env(
         line.startswith("unit: differs: RestartSec (theirs 3s; rendered 7s)") for line in lines
     )
     assert not any("StartLimitBurst" in line for line in lines if line.startswith("env:"))
+
+
+def test_a_secret_never_goes_in_the_person_file(tmp_path: Path) -> None:
+    """The file is shown (`show`, the page) and its changes recorded."""
+    path = tmp_path / "person.yaml"
+    for name in ("HUXLEY_ADMIN_TOKEN", "HUXLEY_OPENAI_API_KEY", "HUXLEY_SOME_PASSWORD"):
+        path.write_text(f"env:\n  {name}: x\n")
+        with pytest.raises(PersonFileError, match="looks like a secret"):
+            load_settings(path)
+    path.write_text("env:\n  HUXLEY_EVENT_NAMES: phone.status\n  HUXLEY_KEYWORDS: a\n")
+    assert load_settings(path).env["HUXLEY_EVENT_NAMES"] == "phone.status"

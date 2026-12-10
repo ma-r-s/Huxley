@@ -350,8 +350,11 @@ def test_wifi_follows_only_the_walkies_wifi_lines(
         + json.dumps({"event": "device.log", "line": "audio.underrun"})
         + "\nnot json\n"
     )
-    _follow_wifi(log, len(before.encode()), 0.6)
+    f = log.open("rb")
+    f.seek(len(before.encode()))
+    _follow_wifi(log, f, 0.6)
     assert capsys.readouterr().out == "  walkie: wifi.joined ssid=Casa\n"
+    assert f.closed
 
 
 # -- Spotify -------------------------------------------------------------------
@@ -408,3 +411,109 @@ def test_spotify_refuses_someone_without_it(
     db.close()
     assert main(["--config", config, "spotify", person.id, "status"]) == 2
     assert "no persona of theirs has the Spotify skill" in capsys.readouterr().err
+
+
+# -- after the critic (2026-12-09) ---------------------------------------------
+
+
+def test_a_secret_line_typed_at_a_terminal_is_not_echoed(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    huxley: tuple[Person, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person, seen = huxley
+    config = _config(cfg, tmp_path)
+    db.close()
+    typed: list[str] = []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: typed.append(prompt) or PASSWORD)
+    assert main(["--config", config, "console", person.id, "-"]) == 0
+    assert typed == ["The console line: "]
+    assert seen[-1]["query"] == {"line": [PASSWORD]}
+
+
+def test_receive_keeps_a_different_build_of_the_same_name(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    huxley: tuple[Person, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    person, seen = huxley
+    config = _config(cfg, tmp_path)
+    db.close()
+    folder = person_dir(cfg, person.id) / "firmware"
+    first = {walkie.IMAGE: _image(), walkie.ELF: b"\x7fELF one"}
+    other = {walkie.IMAGE: _image() + b"x", walkie.ELF: b"\x7fELF two"}
+    for build, args, code in (
+        (first, [], 0),
+        (first, [], 0),  # the same bytes again: fine
+        (other, [], 2),  # maybe the one offered, or the rollback: kept
+        (other, ["--force"], 2),  # --force is for an offer
+        (other, ["--replace"], 0),
+    ):
+        monkeypatch.setattr("sys.stdin", _stdin(_tar(build)))
+        assert main(["--config", config, "firmware", person.id, "receive", *args]) == code
+    assert (folder / "1.2.4.elf").read_bytes() == other[walkie.ELF]
+    assert "already called 1.2.4" in capsys.readouterr().err
+    assert seen == []
+    with pytest.raises(walkie.WalkieError):
+        walkie.image_version(_image(b"1..2"))  # the runtime refuses it too
+
+
+def _adopted(cfg: FrontConfig, tmp_path: Path) -> str:
+    """Grandpa as today: his Huxley runs from its own checkout, Spotify
+    on the skill's defaults, paired."""
+    checkout = cfg.people_root.parent / "their-checkout"
+    (checkout / ".git").mkdir(parents=True)
+    runtime = checkout / "server" / "runtime"
+    (runtime / "logs").mkdir(parents=True)
+    (runtime / "logs" / "huxley.log").write_text("")
+    (runtime / ".env").write_text("HUXLEY_PERSONA=abuelos\n")
+    persona = checkout / "server" / "personas" / "abuelos"
+    (persona / "data" / "secrets" / "spotify").mkdir(parents=True)
+    (persona / "data" / "secrets" / "spotify" / "values.json").write_text("{}")
+    (persona / "persona.yaml").write_text("skills:\n  spotify:\n    market: CO\n")
+    config = _config(cfg, tmp_path)
+    args = ["adopt", "grandpa", "--name", "Grandpa", "--logs", str(runtime / "logs")]
+    assert main(["--config", config, *args, "--port", "8765", "--timezone", "UTC"]) == 0
+    return config
+
+
+def test_spotify_never_restarts_someone_whose_huxley_runs_elsewhere(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db.close()
+    config = _adopted(cfg, tmp_path)
+    monkeypatch.setattr("os.execve", lambda *a: pytest.fail("ran their Soloist"))
+    assert main(["--config", config, "spotify", "grandpa", "status"]) == 0
+    assert main(["--config", config, "spotify", "grandpa", "restart", "--dry-run"]) == 0
+    assert main(["--config", config, "spotify", "grandpa", "restart"]) == 2
+    assert "its own server" in capsys.readouterr().err
+
+
+def test_spotify_status_reports_and_never_waits_on_others(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    person = add(db)
+    persona = person_dir(cfg, person.id) / "personas" / "abuelos"
+    persona.mkdir(parents=True)
+    (persona / "persona.yaml").write_text("skills:\n  spotify: {}\n")
+    other = add(db, "Bo", person_id="bo")
+    (person_dir(cfg, other.id)).mkdir(parents=True)
+    (person_dir(cfg, other.id) / "person.yaml").write_text("ring: sideways\n")
+    config = _config(cfg, tmp_path)
+    db.close()
+    assert main(["--config", config, "spotify", person.id, "status"]) == 1  # not paired: a state
+    assert "not paired" in capsys.readouterr().out
+    assert main(["--config", config, "spotify", person.id, "restart"]) == 2  # Bo's file: unknown

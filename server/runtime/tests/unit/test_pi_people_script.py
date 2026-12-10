@@ -79,12 +79,21 @@ def test_firmware_push_sends_the_build_as_a_tar(tmp_path: Path) -> None:
 def test_firmware_push_refuses_odd_options_and_ids(tmp_path: Path) -> None:
     build = tmp_path / "build"
     build.mkdir()
+    shim = tmp_path / "ssh"  # never the real Pi, even if a guard regressed
+    shim.write_text(f"#!/bin/sh\ntouch {tmp_path / 'ssh-called'}\n")
+    shim.chmod(0o755)
     for args in (
         ["firmware", "grandpa", "push", str(build), "--offer"],  # no build there
         ["firmware", "grandpa", "push", str(build), "--rm"],
         ["firmware", "Grandpa;x", "push"],
     ):
         done = subprocess.run(
-            [str(SCRIPT), *args], capture_output=True, text=True, timeout=30, check=False
+            [str(SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            timeout=30,
+            check=False,
         )
         assert done.returncode == 2, args
+    assert not (tmp_path / "ssh-called").exists()

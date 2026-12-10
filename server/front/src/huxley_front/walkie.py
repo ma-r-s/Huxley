@@ -74,16 +74,18 @@ def image_version(image: bytes) -> str:
         msg = "not an ESP32 app image"
         raise WalkieError(msg)
     version = image[VERSION_SPAN].split(b"\0", 1)[0].decode("ascii", "replace")
-    if not VERSION_RE.fullmatch(version):
+    if not VERSION_RE.fullmatch(version) or ".." in version:
         msg = f"the image's version isn't a usable name: {version!r}"
         raise WalkieError(msg)
     return version
 
 
-def receive(stream: IO[bytes], firmware: Path) -> str:
+def receive(stream: IO[bytes], firmware: Path, *, replace: bool = False) -> str:
     """Put a build (a tar of the image and its ELF, from the Mac) in their
     firmware folder, named after the version the image carries. Returns
-    that version. Nothing else from the tar is ever written."""
+    that version. Nothing else from the tar is ever written; a different
+    build already under that name (maybe the one offered, or the one to
+    roll back to) is kept unless `replace`."""
     got: dict[str, bytes] = {}
     try:
         with tarfile.open(fileobj=stream, mode="r|") as tar:
@@ -107,11 +109,18 @@ def receive(stream: IO[bytes], firmware: Path) -> str:
         msg = f"a build is {IMAGE} and {ELF}; got {', '.join(sorted(got)) or 'nothing'}"
         raise WalkieError(msg)
     version = image_version(got[IMAGE])
+    files = [(firmware / f"{version}.elf", got[ELF]), (firmware / f"{version}.bin", got[IMAGE])]
+    for final, data in files:
+        if not replace and final.is_file() and final.read_bytes() != data:
+            msg = f"a different build is already called {version}: --replace puts this one there"
+            raise WalkieError(msg)
     firmware.mkdir(parents=True, exist_ok=True)
-    for name, suffix in ((ELF, ".elf"), (IMAGE, ".bin")):  # the image last: it's what's offered
-        final = firmware / f"{version}{suffix}"
+    temps = []
+    for final, data in files:
         tmp = final.with_name(f".{final.name}.tmp")
-        tmp.write_bytes(got[name])
+        tmp.write_bytes(data)
+        temps.append((tmp, final))
+    for tmp, final in temps:  # both written first; the image last, it's what's offered
         tmp.replace(final)
     return version
 

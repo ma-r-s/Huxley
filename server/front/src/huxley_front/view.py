@@ -11,9 +11,14 @@ same dict is `show --json`, for the People page and huxley-watch.
 
 from __future__ import annotations
 
+import json
 import subprocess
+import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from huxley_front.changes import shown
 from huxley_front.db import ELSEWHERE, local_day, now_utc
 from huxley_front.idle import check
 from huxley_front.ops import OpsError, health, where
@@ -56,6 +61,18 @@ def container_state(name: str) -> str | None:
     return got[1] or None if got and got[0] == 0 else None
 
 
+def _rendered_at(root: Path) -> float | None:
+    """When their files were last rendered (the newest of them)."""
+    newest: float | None = None
+    for path in (root / "huxley.env", root / "secrets.env", *root.glob("personas/*/persona.yaml")):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue
+        newest = mtime if newest is None else max(newest, mtime)
+    return newest
+
+
 def _same_commit(a: str, b: str) -> bool:
     return a.startswith(b) or b.startswith(a)
 
@@ -92,6 +109,17 @@ def describe(
             "until": person.expires_on,
         },
         "problems": problems,
+        "changes": [
+            {
+                "at": c.at,
+                "by": c.by,
+                "key": c.key,
+                "old": json.loads(c.old) if c.old is not None else None,
+                "new": json.loads(c.new) if c.new is not None else None,
+            }
+            for c in db.changes(person.id, 3)
+        ],
+        "pending": None,
     }
     try:
         settings = load_settings(settings_path(cfg, person.id))
@@ -148,6 +176,12 @@ def describe(
                 "uptime_s": info.get("uptime_s"),
                 "ok": info.get("ok"),
             }
+            uptime = info.get("uptime_s")
+            if person.status == "active" and isinstance(uptime, int | float):
+                rendered = _rendered_at(here.dir)
+                started = time.time() - float(uptime)
+                if rendered is not None and rendered > started + 2:
+                    out["pending"] = "settings rendered since it started: a restart picks them up"
             if code == 401:
                 problems.append("/health refused the connect secret: it changed since it started")
             elif code != 200:
@@ -185,6 +219,17 @@ def _duration(seconds: object) -> str:
         return f"{minutes} min"
     hours, minutes = divmod(minutes, 60)
     return f"{hours} h {minutes} min" if hours < 48 else f"{hours // 24} days"
+
+
+def _local(stamp: str, timezone: object) -> str:
+    """YYYY-MM-DD HH:MM on their clock (UTC when it isn't known)."""
+    try:
+        moment = datetime.fromisoformat(stamp)
+        if isinstance(timezone, str):
+            moment = moment.astimezone(ZoneInfo(timezone))
+    except (ValueError, ZoneInfoNotFoundError):
+        return stamp[:16].replace("T", " ")
+    return moment.strftime("%Y-%m-%d %H:%M")
 
 
 def render_text(view: dict[str, Any]) -> str:
@@ -267,5 +312,13 @@ def render_text(view: dict[str, Any]) -> str:
     here = view.get("where")
     if here:
         row("folders", f"{here['dir']} · data {here['data']} · logs {here['logs']}")
+    if view.get("pending"):
+        row("pending", view["pending"])
+    for change in view.get("changes") or []:
+        when = _local(str(change["at"]), view.get("timezone"))
+        row(
+            "changed",
+            f"{when} by {change['by']}: {change['key']} {shown(change['key'], change['old'])} -> {shown(change['key'], change['new'])}",
+        )
     row("problems", "; ".join(view["problems"]) if view["problems"] else "none")
     return "\n".join(lines)

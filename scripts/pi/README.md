@@ -54,6 +54,7 @@ The production server for grandpa's walkie runs on the shared Orange Pi
 
   ```bash
   scripts/pi/people firmware grandpa push --offer   # clients/firmware/build, or give a folder
+  # A different build under a name already there (maybe the offered one) is kept unless --replace.
   scripts/pi/people firmware grandpa                # what it runs, what's offered, the builds there
   # After a test, offer nothing again (an old offer is re-sent to any walkie on another version):
   scripts/pi/people firmware grandpa withdraw
@@ -271,7 +272,30 @@ scripts/pi/people telegram grandpa login +57...        # in your own terminal, w
 scripts/pi/people deploy edge                          # deploy-front.sh; stable is deploy.sh (his server)
 ```
 
-`set` with a plan and history comes next.
+Changing anyone's settings, wherever each is stored (their person file
+or the database), is one verb:
+
+```bash
+scripts/pi/people set alex-kim daily=2 until=2027-01-31     # an allowance: no restart
+scripts/pi/people set alex-kim persona_at_boot=true         # a file setting: renders, restarts when idle
+scripts/pi/people set alex-kim env.HUXLEY_OPENAI_MODEL=null # null: back to the default
+scripts/pi/people set ana persona_at_boot=true --dry-run    # only the plan
+scripts/pi/people edit alex-kim                             # the whole file in $EDITOR, then the same
+scripts/pi/people history alex-kim                          # what changed, when, by whom
+```
+
+Each prints its plan first (every setting's old and new value, what
+renders differently for their Huxley, whether it restarts) and the
+command that undoes it, then applies it, records it, renders and
+restarts once they're idle (`--now`, `--no-restart`, `--wait MIN`).
+Someone `protected` (a household person, or `protected: true` in their
+file) needs `--yes`. For grandpa, still `elsewhere`, his person file is
+the draft he moves with: `set` writes and records it, and nothing of his
+running server changes; an allowance is refused (his calls never pass
+the front). Changes made on the People page and in the app (a name, a
+timezone, limits) go into the same history. A person file never holds a
+secret: an `env` name that looks like one (`..._TOKEN`, `..._KEY`,
+`..._SECRET`, `..._PASSWORD`) is refused; those go in `secrets.env`.
 
 ## Testers: huxley-front on try.ma-r-s.com (T1.60)
 

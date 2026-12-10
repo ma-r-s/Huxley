@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -145,6 +146,12 @@ async def test_limits(page: TestClient, front: FrontState, db: Database) -> None
     assert reply.status == 303
     after = db.person("sam")
     assert after is not None and (after.daily_usd, after.total_usd) == (2.0, 7.5)
+    # The same history `huxley-users set` writes (T1.66 plan v3).
+    changes = [(c.by, c.key, c.old, c.new) for c in db.changes("sam")]
+    assert changes == [
+        ("page", "total", json.dumps(person.total_usd), "7.5"),
+        ("page", "daily", json.dumps(person.daily_usd), "2.0"),
+    ]
 
 
 async def test_renaming_waits_for_their_call_to_end(
@@ -161,6 +168,7 @@ async def test_renaming_waits_for_their_call_to_end(
     assert reply.status == 303
     after = db.person("owen")
     assert after is not None and after.name == "Owen Lee"
+    assert [(c.by, c.key, c.new) for c in db.changes("owen")] == [("page", "name", '"Owen Lee"')]
     assert person.id not in front.restarts  # not mid-call
     assert person.id in front.restart_after_call
     assert front.call_ended(person.id) is True

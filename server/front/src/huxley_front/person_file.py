@@ -7,6 +7,7 @@ timezone, port, allowance); this file keeps the rest. No file: a tester,
 rendered exactly as before it existed.
 
     class: household            # or tester (the default)
+    protected: true             # a change or restart waits for a yes; default: household yes
     personas: [abuelos]         # rendered for them; default: the front's offered ones
     persona: abuelos            # the one their Huxley starts with
     persona_at_boot: true       # skip the 'pick a persona' step on connect
@@ -70,10 +71,11 @@ FRONT_KEYS = frozenset(
     }
 )
 _ENV_NAME = re.compile(r"HUXLEY_[A-Z0-9_]+")
+_SECRET_NAME = re.compile(r"(^|_)(TOKEN|SECRET|PASSWORD|PASS|KEY|HASH)(_|$)")
 _PERSONA_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
-_KEYS = frozenset(
+FILE_KEYS = frozenset(
     {"class", "personas", "persona", "persona_at_boot", "log_keep_days", "connect_secret", "lan"}
-    | {"ring", "spotify", "env", "overlay"}
+    | {"ring", "spotify", "env", "overlay", "protected"}
 )
 
 
@@ -92,6 +94,7 @@ class PersonSettings:
     lan: bool = False
     ring: str | None = None
     spotify: tuple[int, int] | None = None  # their Soloist's (ws, pcm) ports
+    protect: bool | None = None  # `protected:` as written; None: by class
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
@@ -105,6 +108,13 @@ class PersonSettings:
         if self.log_keep_days is not None:
             return self.log_keep_days
         return 30 if self.tester else None
+
+    @property
+    def protected(self) -> bool:
+        """A change or restart of theirs waits for a yes (`set --yes`)."""
+        if self.protect is not None:
+            return self.protect
+        return not self.tester
 
     @property
     def ring_name(self) -> str:
@@ -135,7 +145,7 @@ def load_settings(path: Path) -> PersonSettings:
         return PersonSettings()
     if not isinstance(raw, dict):
         raise _fail(path, "must be a mapping")
-    unknown = sorted(set(raw) - _KEYS)
+    unknown = sorted(set(raw) - FILE_KEYS)
     if unknown:
         raise _fail(path, f"unknown setting(s): {', '.join(unknown)}")
 
@@ -160,7 +170,7 @@ def load_settings(path: Path) -> PersonSettings:
         if personas is not None and persona not in personas:
             raise _fail(path, f"persona {persona!r} is not in personas")
 
-    for key in ("persona_at_boot", "connect_secret", "lan"):
+    for key in ("persona_at_boot", "connect_secret", "lan", "protected"):
         if key in raw and not isinstance(raw[key], bool):
             raise _fail(path, f"{key} must be true or false")
     spotify: tuple[int, int] | None = None
@@ -191,6 +201,9 @@ def load_settings(path: Path) -> PersonSettings:
             raise _fail(path, f"env: {key!r} is not a HUXLEY_ setting")
         if key in FRONT_KEYS:
             raise _fail(path, f"env: {key} is set by the front (use the matching setting)")
+        if _SECRET_NAME.search(key):
+            # This file is shown (`show`, the page) and its changes recorded.
+            raise _fail(path, f"env: {key} looks like a secret: it goes in {SECRETS_NAME}")
         if isinstance(value, dict | list) or value is None:
             raise _fail(path, f"env: {key} must be a single value")
         text = str(value).lower() if isinstance(value, bool) else str(value)
@@ -217,6 +230,7 @@ def load_settings(path: Path) -> PersonSettings:
         lan=bool(raw.get("lan", False)),
         ring=ring,
         spotify=spotify,
+        protect=raw.get("protected"),
         env=env,
         overlay=overlay,
     )

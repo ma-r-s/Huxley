@@ -461,6 +461,11 @@ async def people_page(request: web.Request) -> web.StreamResponse:
     return _page("People", body, wide=True)
 
 
+def _j(value: object) -> str | None:
+    """A value as the change history keeps it (JSON; None: unset)."""
+    return None if value is None else json.dumps(value)
+
+
 def _error(message: str) -> web.Response:
     response = _page(
         "People",
@@ -540,7 +545,9 @@ async def rename(request: web.Request) -> web.StreamResponse:
         if person.status == "active":
             # Their files first: a failed render changes nothing.
             render_person(front.cfg, replace(person, name=name))
+        old_name = person.name
         person = front.db.update_person(person.id, name=name)
+        front.db.record_change(person.id, "name", _j(old_name), _j(name), by="page")
         if person.status == "active":
             now = front.restart_soon(person.id)
         logger.info(
@@ -566,6 +573,9 @@ async def limits(request: web.Request) -> web.StreamResponse:
     if daily is None or total is None:
         return _error(f"Allowances are dollar amounts from 0 to {cfg.monthly_all_usd:g}.")
     front.db.update_person(person.id, daily_usd=daily, total_usd=total)
+    for key, old, new in (("daily", person.daily_usd, daily), ("total", person.total_usd, total)):
+        if old != new:
+            front.db.record_change(person.id, key, _j(old), _j(new), by="page")
     logger.info(
         "front.admin.limits",
         person=person.id,

@@ -106,8 +106,9 @@ def test_nothing_the_front_cant_do_to_them(
         with pytest.raises(cli.CliError, match="its own server"):
             command(cfg, db, units, who)
     limits = argparse.Namespace(
-        who="grandpa", daily=1.0, total=None, until=None, no_end=False,
+        who="grandpa", settings=[], daily="1", total=None, until=None, no_end=False,
         name=None, email=None, timezone=None,
+        yes=False, dry_run=False, now=False, no_restart=False, wait=0,
     )  # fmt: skip
     with pytest.raises(cli.CliError, match="its own server"):
         cli.cmd_set(cfg, db, units, limits)

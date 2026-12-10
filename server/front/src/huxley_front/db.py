@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS log_positions (
     inode INTEGER NOT NULL,
     pos INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    key TEXT NOT NULL,
+    old TEXT,
+    new TEXT
+);
 CREATE TABLE IF NOT EXISTS feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     person_id TEXT NOT NULL,
@@ -190,6 +199,17 @@ class Allowance:
             "total_usd": round(self.total_usd, 4),
             "total_limit_usd": self.total_limit_usd,
         }
+
+
+@dataclass(frozen=True)
+class Changed:
+    """One recorded change of a setting (old and new as JSON, None: unset)."""
+
+    at: str
+    by: str
+    key: str
+    old: str | None
+    new: str | None
 
 
 @dataclass(frozen=True)
@@ -334,6 +354,25 @@ class Database:
         person = self.person(person_id)
         assert person is not None
         return person
+
+    def record_change(
+        self, person_id: str, key: str, old: str | None, new: str | None, *, by: str
+    ) -> None:
+        """One setting changed (T1.66 plan v3): old and new as JSON, null
+        for unset. `by`: cli, page, them (the person, in the app)."""
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO changes (person_id, at, by, key, old, new) VALUES (?, ?, ?, ?, ?, ?)",
+                (person_id, iso(now_utc()), by, key, old, new),
+            )
+
+    def changes(self, person_id: str, limit: int = 20) -> list[Changed]:
+        """Their latest changes, newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM changes WHERE person_id = ? ORDER BY id DESC LIMIT ?",
+            (person_id, limit),
+        ).fetchall()
+        return [Changed(r["at"], r["by"], r["key"], r["old"], r["new"]) for r in rows]
 
     def touch_person(self, person_id: str) -> None:
         self._conn.execute(
