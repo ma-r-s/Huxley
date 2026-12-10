@@ -6489,41 +6489,42 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 **Lessons**: a front written to "never touch grandpa" kept him safe and also made him a second kind of person; the right line is a setting per person, never a separate system. A local server from before a change can read a new row with old code first (it stored a position past his history): on the Pi, deploy before `adopt`.
 
-## T1.67: Huxley on his phone, with a Bluetooth talk button (2026-12-09)
+## T1.67: Huxley on the button he already uses: his phone's power button (2026-12-09)
 
-**Status**: `proposal` (2026-12-09: evidence and research done; Mario decides whether to test it before T1.64's spin 1) · **Effort**: M (a talk mode in the keeper app, one button, a week in his hands)
+**Status**: `proposal` (2026-12-09: the power-button takeover measured on his phone; Mario decides on replacing Gemini and on ending turns by silence) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
 
-**Validated**: Mario, 2026-12-09, asked whether he is spending a lot of time getting Huxley onto custom hardware when he could hack this Android phone to do the job well. Measured on his phone the same day (call log, usage stats):
+**Validated**: Mario, 2026-12-09, asked whether he should hack the Android phone instead of building custom hardware. He also set the bar for any answer: "My grandpa is 90 years old and never had any education ... He forgets things. He has trouble with motor skills." So the solution can only be built on something he already does, with one hand, one object and nothing new to remember.
 
-- He places 4-5 calls a day and answers about 90 % of calls himself.
-- Holding the power button for Gemini is the thing he does most on the phone: 305 opens in a month.
+Measured on his phone the same day (call log, usage stats):
 
-So he already works one physical button on this phone many times a day. The walkie also lives on this phone's hotspot (T1.63). That means two devices to charge, and a chain that once broke for 18 days.
+- **The power-button hold is the one thing he does on his own, every day.** It opens Gemini, 305 times in a month.
+- **He calls people by name through Gemini.** He makes 4-5 calls a day, nearly all to saved contacts, and the Contacts app has never been opened.
+- **He answers about 90 % of calls himself**, with the swipe.
 
-**Research** (a subagent, sources in its report; the unverified items are marked):
+**Measured: the button can be ours.** On 2026-12-09 a throwaway test app held the assistant role (`cmd role add-role-holder android.app.role.ASSISTANT`). HyperOS's `long_press_power_key=launch_google_search` turned out to go to whatever app holds that role, not only to Google:
 
-- **The phone's own keys are out.**
-  - Apps get no key presses while the screen is off, only wake keys. Zello and Button Mapper both say screen-off use needs an external button or root.
-  - Holding power goes to the default assistant (`ROLE_ASSISTANT`). Taking it would replace Gemini, which places his calls, and the app probably sees the press but not the release. Not chosen.
-- **A Bluetooth LE button works with the screen off.** Candidates are the Flic 2 (about US$35) and the Pryme BT-PTT (about US$33-45). The app reads raw press and release over its own Bluetooth link, so the screen doesn't matter while the app is alive. Flic's SDK recommends a foreground service.
-- **Starting the microphone needs a visible screen.** Since Android 14, a microphone foreground service can't start from the background or from boot. The keeper already wakes and unlocks the screen for the hotspot (no PIN), so it could open its own screen once after a restart to start it. This is an inference to test.
-- **Xiaomi's app killer is rated the worst** (dontkillmyapp). The keeper's self-repair (T1.63 v5) is already measured surviving it on this phone.
-- **Rugged phones with a talk key don't settle it.** Samsung's XCover7 documents press and release broadcasts, but not whether they arrive with the screen off, and it isn't in stock in Colombia.
+- **It works from anywhere.** Holding the button opened the test app in about 0.1 s, `invocation_type=6` (power button), both from the home screen and from a dark, locked screen (shown over the lock screen, no unlock).
+- **The app never sees the button being released.** No key event reached the session, because Android uses the power key before any app gets it. So this button can't give hold-to-talk. A turn would end on silence, which is exactly how Gemini works for him today.
+- **Gemini was put back afterwards** (the role, `voice_interaction_service` and `assistant` were checked) and the test app was uninstalled.
 
-**Design sketch**: keeper v6 gets a talk mode.
+**Design**: the keeper app, already on his phone, becomes the phone's assistant (a `VoiceInteractionService`).
 
-- A microphone foreground service speaks the walkie's protocol (`docs/protocol.md`) to the same server, under a device id of its own.
-- Pressing the button opens a turn and releasing it commits, so the walkie-talkie rule holds.
-- The answer plays on the phone's speaker.
-- Gemini, calls and the answer swipe are untouched.
+- **The gesture stays the same.** He holds power, it gives a short sound, he talks, Huxley answers out loud. He has nothing new to learn.
+- **Huxley has to cover everything Gemini does for him, calls first.** A call tool dials a contact by name through the phone itself (`ACTION_CALL`). Answering stays the swipe. Gemini's other uses for him are unknown: his Gemini activity page wouldn't load on the phone.
+- **If our server can't be reached, the app hands over to Gemini.** Without that, a Pi power cut (they happen) would leave him unable to call anyone.
+- **The turn ends on silence.** This goes against the walkie-talkie rule (held while talking, commit on release), but on this button it is the gesture he already knows.
+- **The walkie becomes optional:** one device to carry and charge. The charging reminders (T1.65) already cover that device. T1.64's board stops being urgent.
 
-**The test** (a week in his hands, the walkie kept as it is):
+**Not chosen**:
 
-- Does he find and hold the button?
-- Is the phone's speaker loud enough?
-- Does the service survive the killer, restarts and calls?
-- What does it cost in battery on a phone that is also the hotspot?
+- **A Bluetooth button.** It means a second object and both hands. Mario: "I don't see how he will hold his phone in one hand and then a Bluetooth button in the other one."
+- **A custom ROM or root**, which is the only way to see the button's release:
+  - No custom ROM exists for the Redmi 14C (XDA, early 2025).
+  - Unlocking needs Xiaomi's approval and a waiting period, and it wipes the phone. The bypass guides involve opening it.
+  - A system update could break root while the phone is in his house.
+- **The volume keys.** Apps don't get them while the screen is off.
 
-**Against**: still two objects, and a small button can get lost. The speaker is in his hand, not at his ear. Android changes its background rules every year. A call takes the audio mid-turn.
+**Open questions for Mario**:
 
-**If it holds up**: one device to charge, and the walkie's network problem disappears. T1.64's board stops being urgent and the walkie becomes optional. It also fits T1.66, which makes him one more client of the server.
+- Replacing Gemini on his button, with Gemini as the fallback.
+- Silence ending a turn on this button.
