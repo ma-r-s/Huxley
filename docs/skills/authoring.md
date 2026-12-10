@@ -146,6 +146,8 @@ The `description` is **for the LLM, not for human readers** — it's how the mod
 
 Skills that need different descriptions per language (English, Spanish, French) override `reconfigure` to refresh `tools` when `ctx.language` changes — see [`docs/skills/search.md`](search.md) for that pattern.
 
+`tools` is read live: when the session is configured, and again after `setup()` and every `reconfigure()`, when the registry indexes what each skill offers for dispatch. So a skill may offer a tool only when its config turns it on (the phone skill's `call_phone_contact` appears with `calls: true`, read in `setup()`). Tool names stay unique across skills: the first skill to offer a name keeps it.
+
 ## `config_schema` — letting users configure your skill
 
 A skill that hardcodes everything is uninteresting. A skill that asks the user to read your source code is hostile. The middle path is `config_schema`: a JSON Schema 2020-12 declaring what fields you accept from `persona.yaml`. v2 of Huxley's PWA renders a form from this; v1 just expects users to hand-write the YAML.

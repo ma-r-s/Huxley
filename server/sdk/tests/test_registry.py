@@ -461,3 +461,56 @@ class TestPromptContext:
         registry = SkillRegistry()
         registry.register(Silent())
         assert registry.get_prompt_context() == ""
+
+
+class _ConfigToolSkill(FakeSkill):
+    """Offers `extra_tool` only once setup has read `extra: true`."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            name="configured", tools=[ToolDefinition(name="base_tool", description="B")]
+        )
+        self.extra = False
+
+    @property
+    def tools(self) -> list[ToolDefinition]:
+        base = [ToolDefinition(name="base_tool", description="B")]
+        return [*base, ToolDefinition(name="extra_tool", description="E")] if self.extra else base
+
+    async def setup(self, ctx: SkillContext) -> None:
+        self.extra = ctx.config.get("extra") is True
+
+    async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
+        return ToolResult(output=tool_name)
+
+
+class TestToolsOfferedAfterSetup:
+    """A tool a skill adds in setup() is offered AND dispatched (T1.67 bug)."""
+
+    async def test_a_tool_added_in_setup_is_dispatched(self) -> None:
+        registry = SkillRegistry()
+        skill = _ConfigToolSkill()
+        registry.register(skill)
+        assert "extra_tool" not in registry.tool_names
+
+        def ctx(name: str) -> SkillContext:
+            c = _ctx(name)
+            c.config["extra"] = True
+            return c
+
+        await registry.setup_all(ctx)
+        offered = [d["name"] for d in registry.get_all_tool_definitions()]
+        assert "extra_tool" in offered
+        assert "extra_tool" in registry.tool_names
+        assert (await registry.dispatch("extra_tool", {})).output == "extra_tool"
+
+    async def test_a_tool_added_on_reconfigure_is_dispatched(self) -> None:
+        registry = SkillRegistry()
+        skill = _ConfigToolSkill()
+        registry.register(skill)
+        await registry.setup_all(_ctx)
+        with pytest.raises(SkillNotFoundError):
+            await registry.dispatch("extra_tool", {})
+        skill.extra = True
+        await registry.reconfigure_all(_ctx)
+        assert (await registry.dispatch("extra_tool", {})).output == "extra_tool"

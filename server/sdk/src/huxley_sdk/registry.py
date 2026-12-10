@@ -157,6 +157,7 @@ class SkillRegistry:
                     await on_skill_disabled(name, exc)
                 finally:
                     await self._teardown_one(name, skill, on_teardown_error)
+        self._index_current_tools()
 
     async def reconfigure_all(
         self,
@@ -182,6 +183,22 @@ class SkillRegistry:
             reconf = getattr(skill, "reconfigure", None)
             if callable(reconf):
                 await reconf(build_context(name))
+        self._index_current_tools()
+
+    def _index_current_tools(self) -> None:
+        """Index the tools the working skills offer now, for `dispatch`.
+
+        A skill may offer a tool only once `setup()` has read its config
+        (the phone skill's calls, T1.67). `get_all_tool_definitions`
+        reads `tools` live, so without this the model was offered a tool
+        that `dispatch` then refused with SkillNotFoundError. A name
+        another skill already claims keeps its first owner.
+        """
+        for name, skill in self._skills.items():
+            if name in self._disabled:
+                continue
+            for tool in skill.tools:
+                self._tool_to_skill.setdefault(tool.name, name)
 
     async def teardown_all(
         self,
