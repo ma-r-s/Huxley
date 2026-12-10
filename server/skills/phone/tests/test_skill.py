@@ -414,6 +414,8 @@ async def test_call_without_the_phone_connected_times_out(
     out = await _call(h)
     assert out["ok"] is False and "isn't the device connected" in out["why"]
     assert h.skill._calls == {}
+    # A phone that answers after this must not dial.
+    assert h.emitted[-1] == ("phone.call_cancel", {"id": "1"})
 
 
 async def test_call_needs_a_name_and_ignores_unknown_ids() -> None:

@@ -76,7 +76,9 @@ that can't keep up (weak charger, loose cable), and counts as not charging.
   tool returns `{calling, note}` (the call starts once the answer has been
   said), `{ambiguous, candidates}` (at most 5; ask which), `{found: false}`,
   or `{ok: false, why}`. No answer in 5 s means the client isn't the phone
-  (a walkie): `{ok: false}`, no call from here. Only the name asked travels;
+  (a walkie): `{ok: false}`, no call from here, and `server_event
+  phone.call_cancel {id}` tells a phone that answers late not to dial
+  anyway. Only the name asked travels;
   the contact list never leaves the phone. Off by default, since on a walkie
   persona the tool could only ever say no.
 - **Nothing spoken about the hotspot**: if it is off the walkie is offline

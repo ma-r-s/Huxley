@@ -24,7 +24,9 @@ the client, matches the name against its own contacts (the contact list
 never leaves the phone) and answers `client_event phone.call_result {id,
 status, name?, candidates?}`, `status` one of `dialing`, `ambiguous`,
 `not_found`, `no_permission`; it dials once the answer has been spoken. Any
-other client never answers, and the tool says no call can be made from here.
+other client never answers, and the tool says no call can be made from here;
+`server_event phone.call_cancel {id}` then tells a phone that answered too
+late not to dial.
 
 `phone.status` data (schema 1): `pct` (0-100, -1 unknown), `plugged`
 (`none`, `ac`, `usb`, `wireless`, `dock`, `unknown`), `battery` (`charging`,
@@ -54,6 +56,7 @@ from huxley_sdk import (
 EVENT = "phone.status"
 CALL_EVENT = "phone.call"
 CALL_RESULT_EVENT = "phone.call_result"
+CALL_CANCEL_EVENT = "phone.call_cancel"
 # The phone's app answers a call request at once (a contacts lookup); no
 # answer by then means the connected client isn't the phone.
 CALL_TIMEOUT_S = 5.0
@@ -412,6 +415,8 @@ class PhoneSkill:
             result = await asyncio.wait_for(fut, CALL_TIMEOUT_S)
         except TimeoutError:
             await self._logger.ainfo("phone.call", id=cid, status="no_phone")
+            # The model is told no call: a phone that answers late must not dial.
+            await self._ctx.emit_server_event(CALL_CANCEL_EVENT, {"id": cid})
             return ToolResult(
                 output=json.dumps(
                     {
