@@ -357,6 +357,8 @@ def admin(
     person: Person,
     route: str,
     params: list[tuple[str, str]],
+    *,
+    timeout: float = 70,
 ) -> tuple[int, str]:
     """GET /admin/<route> on their Huxley, with the admin token from their
     env files and their connect secret, both only in headers."""
@@ -367,4 +369,4 @@ def admin(
         raise OpsError(msg)
     query = urllib.parse.urlencode(params)
     path = f"/admin/{urllib.parse.quote(route)}" + (f"?{query}" if query else "")
-    return _send(_request(cfg, person, path, {ADMIN_HEADER: token}), timeout=70)
+    return _send(_request(cfg, person, path, {ADMIN_HEADER: token}), timeout=timeout)

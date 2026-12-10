@@ -74,7 +74,7 @@ def _events(path: Path, names: tuple[str, ...]) -> list[tuple[str, datetime]]:
                     continue  # a line cut by the window, or not JSON
                 if event in names:
                     out.append((event, moment if moment.tzinfo else moment.replace(tzinfo=UTC)))
-    except FileNotFoundError:
+    except OSError:  # gone, or not readable: no events
         return []
     return out
 

@@ -41,10 +41,17 @@ class WalkieError(Exception):
     pass
 
 
-def call(cfg: FrontConfig, person: Person, route: str, params: list[tuple[str, str]]) -> Any:
+def call(
+    cfg: FrontConfig,
+    person: Person,
+    route: str,
+    params: list[tuple[str, str]],
+    *,
+    timeout: float = 70,
+) -> Any:
     """An admin route's answer, parsed; a refusal or no answer is an error."""
     try:
-        status, body = admin(cfg, person, route, params)
+        status, body = admin(cfg, person, route, params, timeout=timeout)
     except OpsError as exc:
         raise WalkieError(str(exc)) from exc
     try:

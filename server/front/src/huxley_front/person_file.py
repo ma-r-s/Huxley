@@ -324,12 +324,14 @@ def unit_dropin(settings: PersonSettings, *, stable_root: Path) -> str | None:
     if settings.keep_logs == 0:
         parts.append(KEEP_CONSOLE_UNIT)
     if settings.ring == STABLE:
-        # The stable checkout's code, the way a server there always ran:
-        # `uv run` syncs it first. Their own directory stays the working one.
+        # The stable checkout's code, never synced here: a restart must not
+        # change the venv under another server running from it (its
+        # deploy syncs it). Their own directory stays the working one.
         parts.append(
             "[Service]\n"
             "ExecStart=\n"
-            f"ExecStart=%h/.local/bin/uv run --project {stable_root} --package huxley huxley\n"
+            f"ExecStart=%h/.local/bin/uv run --no-sync --project {stable_root}"
+            " --package huxley huxley\n"
         )
     if not parts:
         return None

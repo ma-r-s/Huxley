@@ -42,6 +42,11 @@ class FrontState:
     restart_after_call: set[str] = field(default_factory=set)
     # When each person last renamed themselves (monotonic seconds).
     renamed_at: dict[str, float] = field(default_factory=dict)
+    # The People page: one change at a time per person (plan, apply,
+    # render), and at most two person pages built at once (each runs
+    # systemctl, docker, /health and a log read in a thread).
+    changing: dict[str, asyncio.Lock] = field(default_factory=dict)
+    gathering: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
 
     def _unit_task(self, person_id: str, what: str, work: Coroutine[Any, Any, int]) -> None:
         task = asyncio.create_task(work)
@@ -63,6 +68,13 @@ class FrontState:
     def start_now(self, person_id: str) -> None:
         """They just joined: enable their Huxley and queue its start."""
         self._unit_task(person_id, "enable_start", self.units.aenable_start(person_id))
+
+    def change_lock(self, person_id: str) -> asyncio.Lock:
+        return self.changing.setdefault(person_id, asyncio.Lock())
+
+    def restarting(self, person_id: str) -> bool:
+        task = self.restarts.get(person_id)
+        return task is not None and not task.done()
 
     def restart_now(self, person_id: str) -> None:
         self._unit_task(person_id, "restart", self.units.arestart(person_id))

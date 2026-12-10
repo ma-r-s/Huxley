@@ -15,12 +15,21 @@ host-network container on the box can reach the address), so:
 
 The monthly cap for everyone is not on the page: it stays in front.toml,
 so a lost phone can't raise the ceiling on the shared OpenAI credit.
-Wipe and restore stay in `huxley-users`.
+Wipe stays in `huxley-users`.
 
     GET  /                    everyone, this month, invite, notes
     POST /invite              a new person who hasn't joined yet, and their message
     POST /p/{id}/name         what Huxley calls them
     POST /p/{id}/limits       daily and total allowance
+    GET  /p/{id}              one person, all of it, as tiles (person_page.py)
+    GET  /p/{id}/set?key=K    a form for one setting
+    POST /p/{id}/plan         what it would change (nothing written)
+    POST /p/{id}/set          apply what was shown, render, restart once idle
+    POST /p/{id}/restart      once idle (now=1: anyway)
+    POST /p/{id}/link         a new link to send them
+    POST /p/{id}/restore      active (or invited) again, and a new link
+    POST /p/{id}/firmware     offer a build the Pi has (after a confirm), or withdraw
+    POST /p/{id}/wifi         the walkie's networks (adding one stays in the terminal)
     GET  /p/{id}/revoke       are you sure?
     POST /p/{id}/revoke       signed out, links dead, their Huxley stopped
     GET  /manifest.json, /icon.png   for Add to Home Screen
@@ -42,12 +51,35 @@ import aiohttp
 import structlog
 from aiohttp import web
 
-from huxley_front.db import ELSEWHERE, clean_name, local_day, now_utc, parse_iso
+from huxley_front.changes import ChangeError, NothingChangesError, apply, parse, plan, read_raw
+from huxley_front.db import ELSEWHERE, Database, clean_name, local_day, now_utc, parse_iso
 from huxley_front.design import FONT_CSP, THEME_COLOR, page
-from huxley_front.ops import SECRET_HEADER, connect_secret
+from huxley_front.idle import check
+from huxley_front.ops import SECRET_HEADER, OpsError, connect_secret
 from huxley_front.people import invite, invite_message, render_person, settings_path
-from huxley_front.person_file import PersonFileError, load_settings
+from huxley_front.person_file import PersonFileError
+from huxley_front.person_page import CSS as PERSON_CSS
+from huxley_front.person_page import (
+    DONE,
+    assignment,
+    cap,
+    confirm_page,
+    current,
+    find_unit,
+    firmware_status,
+    gather,
+    link,
+    meter,
+    money,
+    plan_digest,
+    plan_page,
+    settable,
+    setting_form,
+    wifi_page,
+)
+from huxley_front.person_page import body as person_body
 from huxley_front.state import STATE
+from huxley_front.walkie import WalkieError, call, console
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -94,6 +126,14 @@ async def _guard(
         f"http://{h}" for h in admin_hosts(cfg)
     }:
         reason = "origin"
+    elif (
+        request.method == "GET"
+        and request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
+        and request.headers.get("Sec-Fetch-Mode") != "navigate"
+    ):
+        # Another site's <img> or fetch: a person page costs systemctl,
+        # docker, /health and a log read, so only a click gets one.
+        reason = "fetch"
     if reason is not None:
         logger.warning(
             "front.admin.refused",
@@ -227,7 +267,7 @@ _HEAD = (
 
 
 def _page(title: str, body: str, *, wide: bool = False) -> web.Response:
-    html = page(title, body, head=_HEAD, css=_CSS, main_class="wide" if wide else "")
+    html = page(title, body, head=_HEAD, css=_CSS + PERSON_CSS, main_class="wide" if wide else "")
     return web.Response(text=html, content_type="text/html")
 
 
@@ -235,15 +275,6 @@ def _top(front: FrontState, *, back: bool = False) -> str:
     """The wordmark, and Back on the pages under the list."""
     right = '<a class=chip href="/">Back</a>' if back else ""
     return f"<div class=top><span class=wordmark>huxley</span>{right}</div>"
-
-
-def _money(usd: float) -> str:
-    return f"${usd:.2f}" if usd >= 0.01 or usd == 0 else f"${usd:.3f}"
-
-
-def _cap(usd: float) -> str:
-    """An allowance: `$5`, `$0.50`."""
-    return f"${usd:g}" if usd == int(usd) else f"${usd:.2f}"
 
 
 def _when(text: str | None) -> str:
@@ -255,22 +286,11 @@ def _when(text: str | None) -> str:
     return f"{local:%b %d, %H:%M}"
 
 
-def _meter(used: float, cap: float, *, thick: bool = False) -> str:
-    share = 1.0 if cap <= 0 else min(used / cap, 1.0)
-    klass = "meter" + (" full" if share >= 1.0 else "")
-    label = f"{share:.0%} used"
-    return (
-        f'<div class="{klass}" role=meter aria-valuemin=0 aria-valuemax=100 '
-        f'aria-valuenow="{share * 100:.0f}" aria-label="{label}">'
-        f'<i style="width:{share * 100:.1f}%"></i></div>'
-    )
-
-
-def _tile(label: str, used: float, cap: float) -> str:
+def _tile(label: str, used: float, limit: float) -> str:
     return (
         f"<div class=tile><span class=eyebrow>{label}</span>"
-        f"<span><b class=num>{_money(used)}</b></span>"
-        f"<span class=of>of {_cap(cap)}</span>{_meter(used, cap)}</div>"
+        f"<span><b class=num>{money(used)}</b></span>"
+        f"<span class=of>of {cap(limit)}</span>{meter(used, limit)}</div>"
     )
 
 
@@ -278,7 +298,7 @@ def _spent(label: str, used: float) -> str:
     """A tile with no allowance to measure against."""
     return (
         f"<div class=tile><span class=eyebrow>{label}</span>"
-        f"<span><b class=num>{_money(used)}</b></span></div>"
+        f"<span><b class=num>{money(used)}</b></span></div>"
     )
 
 
@@ -298,17 +318,6 @@ async def _answers(front: FrontState, person: Person) -> bool:
         return False
 
 
-def _person_link(front: FrontState, person_id: str) -> str | None:
-    """The link on their name: `page:` in their person file, else
-    front.toml's `person_pages` (from before step 5). A file that doesn't
-    read costs the link, never the page (`show` names the problem)."""
-    try:
-        link = load_settings(settings_path(front.cfg, person_id)).page
-    except PersonFileError:
-        link = None
-    return link or front.cfg.person_pages.get(person_id)
-
-
 def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -> str:
     db = front.db
     rows = [r for r in db.spend_rows() if r.person_id == person.id]
@@ -318,9 +327,7 @@ def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -
     replies = sum(r.replies for r in rows)
     pid = escape(person.id)
     name = escape(person.name) if person.name else "<span class=dim>No name yet</span>"
-    page_url = _person_link(front, person.id)
-    if page_url:
-        name = f'<a class=page href="{escape(page_url)}">{name}</a>'
+    name = f'<a class=page href="{escape(link(person.id))}">{name}</a>'
     seen = _when(person.last_seen_at)
     dot, state = {
         "active": (
@@ -364,8 +371,8 @@ def _person_card(front: FrontState, person: Person, *, up: bool | None = None) -
         # Nothing spent yet: just what they'll get.
         tiles = (
             "<div class='tiles two'>"
-            f"<div class=tile><span class=eyebrow>A day</span><span><b class=num>{_cap(person.daily_usd)}</b></span></div>"
-            f"<div class=tile><span class=eyebrow>In all</span><span><b class=num>{_cap(person.total_usd)}</b></span></div>"
+            f"<div class=tile><span class=eyebrow>A day</span><span><b class=num>{cap(person.daily_usd)}</b></span></div>"
+            f"<div class=tile><span class=eyebrow>In all</span><span><b class=num>{cap(person.total_usd)}</b></span></div>"
             "</div>"
         )
     else:
@@ -405,13 +412,13 @@ def _rename_form(person: Person) -> str:
 
 def _month(front: FrontState, people: list[Person]) -> str:
     used = front.db.month_usd()
-    cap = front.cfg.monthly_all_usd
+    ceiling = front.cfg.monthly_all_usd
     active = sum(1 for p in people if p.status in ("active", ELSEWHERE))
     invited = sum(1 for p in people if p.status == "invited")
     return (
         "<section class='card month'><span class=eyebrow>This month, everyone</span>"
-        f"<div class=figure><b class=num>{_money(used)}</b><span class=of>of {_cap(cap)}</span></div>"
-        f"{_meter(used, cap)}"
+        f"<div class=figure><b class=num>{money(used)}</b><span class=of>of {cap(ceiling)}</span></div>"
+        f"{meter(used, ceiling)}"
         f"<div class='counts small dim'><span><b>{active}</b>active</span>"
         f"<span><b>{invited}</b>invited</span></div></section>"
     )
@@ -473,16 +480,38 @@ async def people_page(request: web.Request) -> web.StreamResponse:
     return _page("People", body, wide=True)
 
 
+async def person_page(request: web.Request) -> web.StreamResponse:
+    """One person, all of it (`huxley-users show`), as tiles."""
+    front = request.app[STATE]
+    person = _found(front, request)
+    async with front.gathering:
+        view = await _gathered(front, person)
+    message = DONE.get(request.query.get("done", ""), "")  # a fixed text, never the request's
+    return _page(person.name or person.id, person_body(view, message=message), wide=True)
+
+
+async def _gathered(front: FrontState, person: Person) -> dict[str, object]:
+    # Blocking (systemctl, docker, /health, their log, a database
+    # connection of its own): off the loop that carries live calls.
+    cfg = front.cfg
+    view = await asyncio.to_thread(gather, cfg, person, find_unit=find_unit(cfg))
+    settings = view.get("settings")
+    if isinstance(settings, dict) and not settings.get("page"):
+        # front.toml's person_pages, from before `page:` (step 5b drops it).
+        settings["page"] = cfg.person_pages.get(person.id)
+    return view
+
+
 def _j(value: object) -> str | None:
     """A value as the change history keeps it (JSON; None: unset)."""
     return None if value is None else json.dumps(value)
 
 
-def _error(message: str) -> web.Response:
+def _error(message: str, *, back: str = "/") -> web.Response:
     response = _page(
         "People",
         f"<h1 class=title>That didn&#x27;t work</h1><p class=error role=alert>{escape(message)}</p>"
-        '<a class="btn ghost" href="/">Back</a>',
+        f'<a class="btn ghost" href="{escape(back)}">Back</a>',
     )
     response.set_status(400)
     return response
@@ -527,8 +556,13 @@ async def make_invite(request: web.Request) -> web.StreamResponse:
         daily_usd=daily,
         total_usd=total,
     )
+    return _link_ready(front, person, token, escape(hint) if hint else "them")
+
+
+def _link_ready(front: FrontState, person: Person, token: str, who: str) -> web.Response:
+    """A link to send, shown once (a new invite, a new link, a restore)."""
+    cfg = front.cfg
     message = invite_message(cfg, person, token)
-    who = escape(hint) if hint else "them"
     body = (
         f"{_top(front, back=True)}"
         "<h1 class=title>Invite ready</h1>"
@@ -555,8 +589,12 @@ async def rename(request: web.Request) -> web.StreamResponse:
     if name != person.name and person.status != "revoked":
         now = None
         if person.status == "active":
-            # Their files first: a failed render changes nothing.
-            render_person(front.cfg, replace(person, name=name))
+            # Their files first: a failed render changes nothing. Off the
+            # loop: it reads and writes every persona (and may reload systemd).
+            try:
+                await asyncio.to_thread(render_person, front.cfg, replace(person, name=name))
+            except (PersonFileError, OSError) as exc:
+                return _error(f"Not renamed: their files don't render ({exc}).")
         old_name = person.name
         person = front.db.update_person(person.id, name=name)
         front.db.record_change(person.id, "name", _j(old_name), _j(name), by="page")
@@ -639,6 +677,326 @@ async def revoke(request: web.Request) -> web.StreamResponse:
     raise web.HTTPSeeOther(f"/#p-{person.id}")
 
 
+# -- the person page's actions (T1.66 step 6) --------------------------------
+#
+# Each looks the person up on the loop, then does the rest (plans, renders,
+# the idle check, admin calls) in a thread with its own database connection:
+# the loop carries live calls. Changes go one at a time per person.
+
+
+def _oops(person: Person, message: str) -> web.Response:
+    return _error(message, back=link(person.id))
+
+
+def _done(person: Person, code: str) -> web.HTTPSeeOther:
+    return web.HTTPSeeOther(link(person.id) + f"?done={code}")
+
+
+def _not_elsewhere(person: Person, what: str) -> web.Response | None:
+    if person.status != ELSEWHERE:
+        return None
+    logger.info("front.admin.out_of_reach", person=person.id, action=what, status=person.status)
+    return _oops(
+        person,
+        f"{person.name or person.id}'s Huxley runs on its own server: "
+        f"{what} doesn't reach it until it moves under the front (T1.66).",
+    )
+
+
+def _plan_in_thread(cfg: FrontConfig, person: Person, word: str) -> object:
+    db = Database(cfg.db_path, any_thread=True)
+    try:
+        return plan(cfg, db, person, parse([word]))
+    finally:
+        db.close()
+
+
+def _apply_in_thread(
+    cfg: FrontConfig, person: Person, word: str, shown: str
+) -> tuple[str, object, str]:
+    """(outcome, the plan, why) for an Apply: `stale` (not what was shown),
+    `same`, `draft`, `applied`, `unrendered` or `rendered`."""
+    db = Database(cfg.db_path, any_thread=True)
+    try:
+        try:
+            change = plan(cfg, db, person, parse([word]))
+        except NothingChangesError:
+            return "same", None, ""
+        if plan_digest(change) != shown:
+            return "stale", change, ""
+        after = apply(db, cfg, change, by="page")
+        if change.draft:
+            return "draft", change, ""
+        if not change.restart:
+            return "applied", change, ""
+        try:
+            render_person(cfg, after)
+        except (PersonFileError, OSError) as exc:
+            return "unrendered", change, str(exc)
+        return "rendered", change, ""
+    finally:
+        db.close()
+
+
+def _busy(cfg: FrontConfig, person: Person) -> str | None:
+    try:
+        return check(cfg, person).busy
+    except OpsError as exc:
+        return f"can't tell ({exc})"
+
+
+async def _restart_when_idle(
+    front: FrontState, person: Person, *, now: bool = False
+) -> tuple[str, str | None]:
+    """("restart" | "after_call" | "busy", why). A call through the front
+    waits for its end; a walkie or a stream, for Mario's say-so (`now`)."""
+    if front.restarting(person.id):
+        return "restart", None
+    if front.open_calls.get(person.id, 0) > 0:
+        front.restart_soon(person.id)
+        return "after_call", None
+    if not now:
+        why = await asyncio.to_thread(_busy, front.cfg, person)
+        if why is not None:
+            return "busy", why
+    front.restart_now(person.id)
+    return "restart", None
+
+
+def _busy_page(front: FrontState, person: Person, why: str, *, applied: bool) -> web.Response:
+    lines = [
+        ("Applied and rendered. " if applied else "")
+        + f"{person.name or person.id} is busy: {why}.",
+        "Restarting now cuts that off.",
+    ]
+    body = confirm_page(person, "They're busy", lines, "/restart", {"now": "1"}, "Restart anyway")
+    return _page("They're busy", body)
+
+
+async def setting_page(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    key = request.query.get("key", "")
+    if not settable(key):
+        return _oops(person, "There's no such setting.")
+    try:
+        _header, raw = await asyncio.to_thread(read_raw, settings_path(front.cfg, person.id))
+    except (ChangeError, OSError) as exc:
+        return _oops(person, str(exc))
+    return _page(key, setting_form(person, key, current(person, raw, key)))
+
+
+async def plan_change(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    form = await request.post()
+    key = str(form.get("key", ""))
+    if not settable(key):
+        return _oops(person, "There's no such setting.")
+    value = str(form.get("value", ""))
+    word = assignment(key, value, str(form.get("env", "")))
+    try:
+        change = await asyncio.to_thread(_plan_in_thread, front.cfg, person, word)
+    except NothingChangesError:
+        raise _done(person, "same") from None
+    except (ChangeError, PersonFileError, OSError) as exc:
+        return _page(key, setting_form(person, key, value, error=str(exc)))
+    return _page("What changes", plan_page(change, word))  # type: ignore[arg-type]
+
+
+async def apply_change(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    form = await request.post()
+    word = str(form.get("set", ""))
+    if not settable(word.partition("=")[0]):
+        return _oops(person, "There's no such setting.")
+    async with front.change_lock(person.id):
+        person = _found(front, request)  # as it is now, after any change before ours
+        try:
+            outcome, change, why = await asyncio.to_thread(
+                _apply_in_thread, front.cfg, person, word, str(form.get("plan", ""))
+            )
+        except (ChangeError, PersonFileError, OSError) as exc:
+            return _oops(person, str(exc))
+        logger.info(
+            "front.admin.set",
+            person=person.id,
+            peer=request.remote,
+            outcome=outcome,
+            key=word.partition("=")[0],
+        )
+        if outcome == "stale":
+            note = "Something changed since you looked: this is what it would do now."
+            return _page("What changes", plan_page(change, word, note=note))  # type: ignore[arg-type]
+        if outcome == "unrendered":
+            return _oops(
+                person, f"Applied, but their files didn't render ({why}): nothing restarted."
+            )
+        if outcome != "rendered":
+            raise _done(person, outcome)
+        result, busy = await _restart_when_idle(front, person)
+    logger.info(
+        "front.admin.restart", person=person.id, peer=request.remote, outcome=result, after="set"
+    )
+    if result == "busy":
+        return _busy_page(front, person, str(busy), applied=True)
+    raise _done(person, "restarting" if result == "restart" else result)
+
+
+async def restart(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    refused = _not_elsewhere(person, "restarting")
+    if refused is not None:
+        return refused
+    if person.status != "active":
+        return _oops(
+            person, f"{person.name or person.id} is {person.status}: nothing runs to restart."
+        )
+    form = await request.post()
+    async with front.change_lock(person.id):
+        try:  # what runs is what their file says
+            await asyncio.to_thread(render_person, front.cfg, person)
+        except (PersonFileError, OSError) as exc:
+            return _oops(person, f"Not restarted: their files don't render ({exc}).")
+        result, busy = await _restart_when_idle(front, person, now=form.get("now") == "1")
+    logger.info("front.admin.restart", person=person.id, peer=request.remote, outcome=result)
+    if result == "busy":
+        return _busy_page(front, person, str(busy), applied=False)
+    raise _done(person, "restart" if result == "restart" else "restart_after_call")
+
+
+async def new_link(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    if person.status not in ("active", "invited"):
+        return _oops(person, f"{person.name or person.id} is {person.status}: restore them first.")
+    cfg = front.cfg
+    token = front.db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+    logger.info("front.admin.link", person=person.id, peer=request.remote)
+    return _link_ready(front, person, token, escape(person.name or "them"))
+
+
+async def restore(request: web.Request) -> web.StreamResponse:
+    front = request.app[STATE]
+    person = _found(front, request)
+    refused = _not_elsewhere(person, "restoring")
+    if refused is not None:
+        return refused
+    if person.status != "revoked":
+        return _oops(person, f"{person.name or person.id} isn't revoked.")
+    cfg = front.cfg
+    async with front.change_lock(person.id):
+        if person.last_seen_at is None:
+            # Revoked before they joined: an invite again; nothing starts.
+            person = front.db.update_person(person.id, status="invited")
+        else:
+            try:
+                await asyncio.to_thread(render_person, cfg, replace(person, status="active"))
+            except (PersonFileError, OSError) as exc:
+                return _oops(person, f"Not restored: their files don't render ({exc}).")
+            person = front.db.update_person(person.id, status="active")
+            front.start_now(person.id)
+        token = front.db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+    logger.info("front.admin.restored", person=person.id, peer=request.remote, now=person.status)
+    return _link_ready(front, person, token, escape(person.name or "them"))
+
+
+async def firmware(request: web.Request) -> web.StreamResponse:
+    """Their walkie's offer: a build the Pi has, never forced, never one it
+    rolled back from, and only after a page that says what it runs now."""
+    front = request.app[STATE]
+    cfg = front.cfg
+    person = _found(front, request)
+    form = await request.post()
+    try:
+        if form.get("withdraw") == "1":
+            answer = await asyncio.to_thread(
+                call, cfg, person, "firmware-offer", [("withdraw", "1")], timeout=15
+            )
+            old = answer.get("withdrawn") if isinstance(answer, dict) else None
+            logger.info(
+                "front.admin.firmware",
+                person=person.id,
+                peer=request.remote,
+                action="withdraw",
+                version=(old or {}).get("version"),
+            )
+            raise _done(person, "withdrawn" if old else "no_offer")
+        version = str(form.get("offer", ""))
+        status = await asyncio.to_thread(firmware_status, cfg, person)
+        if status is None or "error" in status:
+            return _oops(
+                person,
+                f"Their walkie can't be reached: {(status or {}).get('error', 'no walkie')}",
+            )
+        builds = {
+            str(f.get("name", "")).rsplit(".", 1)[0]
+            for f in status.get("files") or []
+            if str(f.get("name", "")).endswith(".bin")
+        }
+        if version not in builds:
+            return _oops(person, "That isn't one of the builds on the Pi.")
+        walkie = status.get("walkie") or {}
+        rollback = walkie.get("rollback") or {}
+        if rollback.get("from_version") == version:
+            return _oops(
+                person,
+                f"Their walkie rolled back from {version} ({rollback.get('reason') or 'no reason'}). "
+                "Offer it again only from the terminal (firmware ... offer --force).",
+            )
+        if form.get("confirm") != "1":
+            running = walkie.get("version") or "an unknown version"
+            lines = [
+                f"It runs {running}"
+                + (
+                    ", and is connected now."
+                    if walkie.get("connected")
+                    else ", not connected now."
+                ),
+                "If connected it gets the build now and installs it once it's idle; "
+                "otherwise at its next hello. It reboots to install.",
+            ]
+            body = confirm_page(
+                person,
+                f"Offer {version}?",
+                lines,
+                "/firmware",
+                {"offer": version, "confirm": "1"},
+                f"Offer {version}",
+            )
+            return _page(f"Offer {version}?", body)
+        answer = await asyncio.to_thread(
+            call, cfg, person, "firmware-offer", [("version", version)], timeout=15
+        )
+    except (WalkieError, OpsError) as exc:
+        return _oops(person, str(exc))
+    sent = isinstance(answer, dict) and bool(answer.get("sent"))
+    logger.info(
+        "front.admin.firmware",
+        person=person.id,
+        peer=request.remote,
+        action="offer",
+        version=version,
+        sent=sent,
+    )
+    raise _done(person, "offered")
+
+
+async def wifi(request: web.Request) -> web.StreamResponse:
+    """The walkie's Wi-Fi networks. Only `wifi list`: the console line is
+    fixed here, never taken from the form."""
+    front = request.app[STATE]
+    person = _found(front, request)
+    try:
+        answer = await asyncio.to_thread(console, front.cfg, person, "wifi list")
+    except (WalkieError, OpsError) as exc:
+        return _oops(person, str(exc))
+    logger.info("front.admin.wifi_list", person=person.id, peer=request.remote)
+    return _page("Wi-Fi networks", wifi_page(person, answer))
+
+
 async def manifest(request: web.Request) -> web.StreamResponse:
     body = {
         "name": "Huxley People",
@@ -664,6 +1022,15 @@ def build_admin_app(front: FrontState) -> web.Application:
     app.router.add_post("/invite", make_invite)
     app.router.add_post("/p/{id}/name", rename)
     app.router.add_post("/p/{id}/limits", limits)
+    app.router.add_get("/p/{id}", person_page)
+    app.router.add_get("/p/{id}/set", setting_page)
+    app.router.add_post("/p/{id}/plan", plan_change)
+    app.router.add_post("/p/{id}/set", apply_change)
+    app.router.add_post("/p/{id}/restart", restart)
+    app.router.add_post("/p/{id}/link", new_link)
+    app.router.add_post("/p/{id}/restore", restore)
+    app.router.add_post("/p/{id}/firmware", firmware)
+    app.router.add_post("/p/{id}/wifi", wifi)
     app.router.add_get("/p/{id}/revoke", revoke_confirm)
     app.router.add_post("/p/{id}/revoke", revoke)
     app.router.add_get("/manifest.json", manifest)

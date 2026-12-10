@@ -304,7 +304,7 @@ def test_unit_dropin_from_settings(cfg: FrontConfig, tmp_path: Path) -> None:
     assert "MemoryMax=infinity" in text and "OOMScoreAdjust=200" in text
     # keep_logs 0: the console to the journal; stable: that checkout's code.
     assert "StandardOutput=journal" in text
-    assert f"uv run --project {on.stable_root} --package huxley huxley" in text
+    assert f"uv run --no-sync --project {on.stable_root} --package huxley huxley" in text
     assert write_unit_dropin(on, "grandpa", preset) is False
     # Each setting alone changes only its own lines.
     alone = {

@@ -200,16 +200,20 @@ async def test_their_page_link_is_a_setting(
     their_logs: Path,
 ) -> None:
     """`page:` in their file wins over front.toml's person_pages (from
-    before step 5); a file that doesn't read costs the link, not the page."""
+    before step 5); a file that doesn't read costs the link, not the page.
+    Their name on the People page opens their person page."""
     _adopt(front.cfg, db, their_logs)
+    assert 'href="/p/grandpa"' in await (await page.get("/")).text()
     path = settings_path(front.cfg, "grandpa")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("page: /theirs/\n")
-    assert 'href="/theirs/"' in await (await page.get("/")).text()
+    assert 'href="/theirs/"' in await (await page.get("/p/grandpa")).text()
+    path.unlink()
+    assert 'href="http://100.64.0.1:8780/app/"' in await (await page.get("/p/grandpa")).text()
     path.write_text("not: [a setting\n")
-    response = await page.get("/")
+    response = await page.get("/p/grandpa")
     assert response.status == 200
-    assert 'href="http://100.64.0.1:8780/app/"' in await response.text()
+    assert "doesn&#x27;t read" in await response.text()
 
 
 async def test_one_row_among_everyone(
@@ -229,7 +233,7 @@ async def test_one_row_among_everyone(
     assert "Server not answering" in row  # nothing on their port yet
     assert "of $" not in row  # no allowance the front could hold them to
     assert "$0.04" in row and ">3<" in row
-    assert 'href="http://100.64.0.1:8780/app/"' in html  # their name opens their page
+    assert 'href="/p/grandpa"' in html  # their name opens their person page
     assert "<b>2</b>active" in html
     runner = await _health_server(port)
     try:

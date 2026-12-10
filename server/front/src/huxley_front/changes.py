@@ -63,6 +63,10 @@ class ChangeError(ValueError):
     pass
 
 
+class NothingChangesError(ChangeError):
+    """The setting already is that (a second Apply, say)."""
+
+
 @dataclass(frozen=True)
 class Change:
     key: str  # as `set` takes it: daily, persona_at_boot, env.HUXLEY_X
@@ -141,7 +145,11 @@ def read_raw(path: Path) -> tuple[str, dict[str, Any]]:
         if not line.startswith("#"):
             break
         header.append(line)
-    raw = yaml.safe_load(text) or {}
+    try:
+        raw = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        msg = f"{path}: not YAML ({exc})"
+        raise ChangeError(msg) from exc
     if not isinstance(raw, dict):
         msg = f"{path}: must be a mapping"
         raise ChangeError(msg)
@@ -289,6 +297,12 @@ def plan(
         changes += _file_changes(old_raw, raw)
     if not changes:
         msg = "nothing changes"
+        raise NothingChangesError(msg)
+    if person.status == ELSEWHERE and {"daily_usd", "total_usd", "expires_on"} & set(db_fields):
+        msg = (
+            f"{person.id}'s Huxley runs on its own server: an allowance holds only app calls "
+            "through the front, and theirs never pass it"
+        )
         raise ChangeError(msg)
     old_settings = validate(path, old_raw)
     new_settings = validate(path, raw)

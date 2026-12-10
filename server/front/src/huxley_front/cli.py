@@ -65,7 +65,7 @@ from huxley_front.changes import ChangeError, Plan, apply, parse, plan, read_raw
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
 from huxley_front.idle import NOT_RUNNING, check
-from huxley_front.logtail import follow, last_lines
+from huxley_front.logtail import event_line, follow, last_lines, zone_of
 from huxley_front.ops import OpsError, Where, admin, health, soloist_clash, unit_in, where
 from huxley_front.parity import NOTE, compare
 from huxley_front.people import (
@@ -270,13 +270,6 @@ def _carry_out(
     cfg: FrontConfig, db: Database, units: Units, change: Plan, args: argparse.Namespace
 ) -> int:
     person = change.person
-    allowance = {"daily_usd", "total_usd", "expires_on"} & set(change.db_fields)
-    if person.status == ELSEWHERE and allowance:
-        msg = (
-            f"{person.id}'s Huxley runs on its own server: an allowance holds only app calls "
-            "through the front, and theirs never pass it"
-        )
-        raise CliError(msg)
     print(change.text())
     if args.dry_run:
         print("dry run: nothing changed")
@@ -589,39 +582,8 @@ def cmd_restart(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
     return EXIT_BUSY if left else 0
 
 
-def _clock(stamp: object, zone: ZoneInfo | None) -> str:
-    """HH:MM:SS on their clock (as written when it isn't known)."""
-    text = str(stamp or "")
-    if zone is None:
-        return text[11:19]
-    try:
-        return datetime.fromisoformat(text).astimezone(zone).strftime("%H:%M:%S")
-    except ValueError:
-        return text[11:19]
-
-
 def _zone(person: Person) -> ZoneInfo | None:
-    try:
-        return ZoneInfo(person.timezone) if person.timezone else None
-    except (ZoneInfoNotFoundError, ValueError):
-        return None
-
-
-def _log_line(raw: str, zone: ZoneInfo | None = None) -> str:
-    """One event as `HH:MM:SS level event key=value ...` (their clock),
-    cut to a line."""
-    try:
-        entry = json.loads(raw)
-    except ValueError:
-        return raw.rstrip("\n")
-    if not isinstance(entry, dict):
-        return raw.rstrip("\n")
-    when = _clock(entry.pop("timestamp", ""), zone)
-    level = str(entry.pop("level", ""))
-    event = str(entry.pop("event", ""))
-    rest = " ".join(f"{k}={v}" for k, v in entry.items() if v not in (None, ""))
-    line = f"{when} {level:<7} {event} {rest}".rstrip()
-    return line if len(line) <= 200 else line[:199] + "\u2026"
+    return zone_of(person.timezone)
 
 
 def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
@@ -631,7 +593,7 @@ def cmd_logs(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
     zone = _zone(person)
 
     def show(raw: str) -> str:
-        return raw.rstrip("\n") if args.raw else _log_line(raw, zone)
+        return raw.rstrip("\n") if args.raw else event_line(raw, zone)
 
     try:
         f = log.open("rb")

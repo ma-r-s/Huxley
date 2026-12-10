@@ -83,6 +83,7 @@ def describe(
     person: Person,
     *,
     find_unit: Callable[[Path], str | None],
+    last_changes: int = 3,
 ) -> dict[str, Any]:
     """One person, all of it. Probes (systemd, docker, git, /health) only
     on the box itself (`systemctl = true`); never raises for a part that
@@ -117,7 +118,7 @@ def describe(
                 "old": json.loads(c.old) if c.old is not None else None,
                 "new": json.loads(c.new) if c.new is not None else None,
             }
-            for c in db.changes(person.id, 3)
+            for c in db.changes(person.id, last_changes)
         ],
         "pending": None,
     }
@@ -219,7 +220,7 @@ def describe(
     return out
 
 
-def _duration(seconds: object) -> str:
+def duration(seconds: object) -> str:
     if not isinstance(seconds, int | float):
         return "?"
     minutes = int(seconds) // 60
@@ -229,7 +230,7 @@ def _duration(seconds: object) -> str:
     return f"{hours} h {minutes} min" if hours < 48 else f"{hours // 24} days"
 
 
-def _local(stamp: str, timezone: object) -> str:
+def local_time(stamp: str, timezone: object) -> str:
     """YYYY-MM-DD HH:MM on their clock (UTC when it isn't known)."""
     try:
         moment = datetime.fromisoformat(stamp)
@@ -268,7 +269,7 @@ def render_text(view: dict[str, Any]) -> str:
             commit = health_.get("commit") or "?"
             ring = view.get("ring_commit")
             parts.append(f"{commit}" + (f" (its ring: {ring})" if ring else ""))
-            parts.append(f"up {_duration(health_.get('uptime_s'))}")
+            parts.append(f"up {duration(health_.get('uptime_s'))}")
             if health_.get("persona"):
                 parts.append(f"persona {health_['persona']}")
         elif health_:
@@ -327,7 +328,7 @@ def render_text(view: dict[str, Any]) -> str:
     if view.get("pending"):
         row("pending", view["pending"])
     for change in view.get("changes") or []:
-        when = _local(str(change["at"]), view.get("timezone"))
+        when = local_time(str(change["at"]), view.get("timezone"))
         row(
             "changed",
             f"{when} by {change['by']}: {change['key']} {shown(change['key'], change['old'])} -> {shown(change['key'], change['new'])}",

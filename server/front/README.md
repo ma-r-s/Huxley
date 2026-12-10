@@ -24,6 +24,7 @@ huxley-users --help                                          # people: add, link
 | `spend.py`  | Reads each person's `cost.response_done` lines, once each, across log rotations, history first; in a worker thread |
 | `web.py`    | Invite links (and joining, with a name), `/api/me`, timezone, name, feedback, the app, the privacy page      |
 | `admin.py`  | The owner's People page: its own listener on the tailnet, only the owner's devices, no script             |
+| `person_page.py` | One person on the People page (`/p/ID`): `show` as tiles, a setting's form, its plan and Apply, the confirm pages (T1.66 step 6) |
 | `design.py` | The house style every page shares (the app's and the site's): coral, Instrument Serif, pill buttons      |
 | `cli.py`    | `huxley-users`                                                                                              |
 
