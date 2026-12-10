@@ -6326,7 +6326,7 @@ Not fixable here: he wants "Mi alma se la dejo al diablo", which Spotify CO does
 
 ## T1.60: Other people on their phones, one Huxley each (2026-12-05)
 
-**Status**: `in_progress` (2026-12-05: live at https://try.ma-r-s.com, deploy 9f3f5c8, the OpenAI key in place; Mario added as the first tester; 2026-12-09: the Librarian's book in place, rehearsal passed, v4 (self sign-up, names, the People page); left: his iPhone check on cellular, Owen's invite) · **Effort**: L
+**Status**: `in_progress` (2026-12-05: live at https://try.ma-r-s.com, deploy 9f3f5c8, the OpenAI key in place; Mario added as the first tester; 2026-12-09: the Librarian's book in place, rehearsal passed, v4 (self sign-up, names, the People page) live at a6c4b53 and checked end to end, Owen's invite made; left: Mario sends it, his iPhone check on cellular) · **Effort**: L
 
 **Validated**: a technical tester in San Francisco wants to try Huxley from their iPhone. Nobody but Mario could: the app ran only against the Mac in live reload, the Mac has only 7-day Apple profiles (no TestFlight), the server takes one person per process, and grandpa's OpenAI org (his credit, a $30 enforced limit) would pay for and could be exhausted by any tester.
 
