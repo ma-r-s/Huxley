@@ -2,7 +2,7 @@
 
 Default path `~/.config/huxley-front/front.toml`. Example in the package
 README. Paths may start with `~`. Secrets are never in this file: the
-OpenAI key for testers is in `~/.config/huxley-front/openai.env`, read by
+OpenAI key (the org's one project, T1.66) is in `~/.config/huxley-front/openai.env`, read by
 the person units, never by the front.
 """
 

@@ -13,7 +13,7 @@ host-network container on the box can reach the address), so:
   submit a form to it);
 - no script at all, and a CSP that says so.
 
-The all-testers monthly cap is not on the page: it stays in front.toml,
+The monthly cap for everyone is not on the page: it stays in front.toml,
 so a lost phone can't raise the ceiling on the shared OpenAI credit.
 Wipe and restore stay in `huxley-users`.
 

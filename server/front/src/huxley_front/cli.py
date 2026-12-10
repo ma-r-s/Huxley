@@ -139,7 +139,7 @@ def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
             f"{p.id:<16} {(p.name or '-')[:16]:<16} {p.status:<8} {seen:<17} {replies:>7} {errors:>6} "
             f"{today_usd:>8.3f} {total:>8.3f} {limits:<14} {p.expires_on or '-'}"
         )
-    print(f"\nall testers this month: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g}")
+    print(f"\neveryone this month: ${db.month_usd():.3f} of ${cfg.monthly_all_usd:g}")
 
 
 def _not_elsewhere(person: Person, what: str) -> None:
