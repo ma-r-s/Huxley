@@ -195,7 +195,16 @@ A critic read the template against his setup (2026-12-09). Each of these goes in
 
 ### Order
 
-1. **Person file, classes, render fixes**, with a parity test against his persona directory and his env's key names (never values). Bench only; the 8765 wait goes.
+1. **Person file, classes, render fixes** (done 2026-12-09, 8c0564e and b823718). `person.yaml` (`server/front/src/huxley_front/person_file.py`): `class` (`tester`, the default, today's rules byte for byte; `household`, the persona as written), `personas`, `persona`, `persona_at_boot`, `log_keep_days`, `connect_secret`, `lan` (listen on every address), `env` (more `HUXLEY_` settings) and `overlay`; secrets in `secrets.env`. A household person's unit gets a drop-in (never gives up, first in line); the template no longer waits for 8765. **Parity on the Pi**: his draft (`~/huxley-people/grandpa/person.yaml`, nine lines, nothing secret) renders his persona, `sounds/`, `books/` and all twelve env settings exactly as he runs them:
+
+   ```
+   huxley-users parity grandpa --persona-dir ~/huxley/server/personas --env ~/huxley/server/runtime/.env \
+     --also-env ~/.config/huxley-front/openai.env --also-env <(grep -E '^(HUXLEY_ADMIN_TOKEN|...)=' ~/huxley/server/runtime/.env) \
+     --assume HUXLEY_SERVER_PORT=8765 --assume HUXLEY_LOG_FILE=logs/huxley.log --assume TZ=$(timedatectl show -p Timezone --value)
+   grandpa: the render matches what they run
+   ```
+
+   What parity doesn't cover yet: the unit. His prints to the journal (the template to `console.log`), and the template runs the front's checkout, not his (step 2).
 2. **Rings and restart-when-idle**; renders read the ring's checkout.
 3. **Probes learn the connect secret; ops scripts take a person** (`admin.sh`, `telegram-login.sh`, `wifi.sh`, firmware offers); one Soloist per person, its ports in the person file.
 4. **A bench twin for a week** on the twin board (spare port, Telegram and Spotify off).
