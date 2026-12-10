@@ -20,7 +20,7 @@ aiohttp's access log is off: it would write invite tokens from URLs.
 from __future__ import annotations
 
 import asyncio
-import contextlib
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -179,6 +179,14 @@ async def join_post(request: web.Request) -> web.StreamResponse:
             error="Please type a name (up to 40 letters).",
         )
         return _no_store(web.Response(status=400, text=page, content_type="text/html"))
+    if joining:
+        assert before is not None and name is not None
+        # Their files first: if rendering fails nothing is spent, and the
+        # retry still joins them (the owner's timezone wins, as in the DB).
+        render_person(
+            front.cfg,
+            replace(before, name=name, timezone=before.timezone or timezone, status="active"),
+        )
     person, reason, session = front.db.redeem_invite(
         token, session_days=front.cfg.session_days, name=name, timezone=timezone
     )
@@ -191,10 +199,9 @@ async def join_post(request: web.Request) -> web.StreamResponse:
         )
         return _refused(front, reason)
     if joining:
-        render_person(front.cfg, person)
         # Enabled and a start queued, in the background: the app opens
         # now and its first call waits on this ("Waking up your Huxley").
-        front.restarts[person.id] = asyncio.create_task(front.units.aenable_start(person.id))
+        front.start_now(person.id)
         logger.info(
             "front.join.joined",
             person=person.id,
@@ -288,11 +295,11 @@ async def api_timezone(request: web.Request) -> web.StreamResponse:
                 "front.timezone.kept", person=person.id, timezone=person.timezone, sent=name
             )
         return _no_store(web.json_response({"timezone": person.timezone, "restarting": False}))
+    render_person(front.cfg, replace(person, timezone=name))
     person = front.db.update_person(person.id, timezone=name)
-    render_person(front.cfg, person)
     # In the background: the app connects meanwhile, and its call waits
     # for this restart (proxy.py) instead of reaching the old process.
-    front.restarts[person.id] = asyncio.create_task(front.units.arestart(person.id))
+    front.restart_now(person.id)
     logger.info("front.timezone.set", person=person.id, timezone=name)
     return _no_store(web.json_response({"timezone": name, "restarting": True}))
 
@@ -308,13 +315,25 @@ async def api_name(request: web.Request) -> web.StreamResponse:
     body = await _json_body(request)
     name = clean_name(body.get("name") if body else None)
     if name is None:
-        logger.info("front.name.refused", person=person.id, by="self")
+        logger.info("front.name.refused", person=person.id, by="self", reason="bad_name")
         return _no_store(web.json_response({"error": "bad_name"}, status=400))
     if name == person.name:
         return _no_store(web.json_response({"name": name, "restarting": False}))
+    wait = front.rename_wait(person.id)
+    if wait > 0:
+        # Each rename restarts their Huxley, on a box grandpa's runs on too.
+        logger.info("front.name.refused", person=person.id, by="self", reason="too_soon")
+        return _no_store(
+            web.json_response(
+                {"error": "too_soon", "retry_after": round(wait)},
+                status=429,
+                headers={"Retry-After": str(max(1, round(wait)))},
+            )
+        )
+    render_person(front.cfg, replace(person, name=name))
     person = front.db.update_person(person.id, name=name)
-    render_person(front.cfg, person)
-    front.restarts[person.id] = asyncio.create_task(front.units.arestart(person.id))
+    front.renamed(person.id)
+    front.restart_now(person.id)
     logger.info("front.name.set", person=person.id, by="self", length=len(name))
     return _no_store(web.json_response({"name": name, "restarting": True}))
 
@@ -424,9 +443,9 @@ def build_app(
         yield
         for task in tasks:
             task.cancel()
-        for task in tasks:
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        for result in await asyncio.gather(*tasks, return_exceptions=True):
+            if isinstance(result, Exception):
+                logger.error("front.task.failed", error=repr(result)[:200])
         await front.close()
 
     app.cleanup_ctx.append(lifecycle)

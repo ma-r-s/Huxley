@@ -3,14 +3,17 @@ the name they change later, and what Huxley is told."""
 
 from __future__ import annotations
 
+import argparse
 from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 from aiohttp.test_utils import TestClient, TestServer
 
+from huxley_front import state, web
+from huxley_front.cli import cmd_restore
 from huxley_front.db import clean_name
-from huxley_front.people import invite, invite_message, new_person_id, render_persona
+from huxley_front.people import Units, invite, invite_message, new_person_id, render_persona
 from huxley_front.state import STATE
 from huxley_front.web import build_app
 from tests.conftest import ORIGIN, add
@@ -231,3 +234,63 @@ async def test_they_change_their_name(client: TestClient, cfg: FrontConfig, db: 
         "/api/me/name", json={"name": "X"}, headers={"Origin": "https://evil.example"}
     )
     assert forged.status == 403
+
+
+def test_a_wiped_persons_id_is_not_reused(cfg: FrontConfig, db: Database) -> None:
+    person = add(db, "Owen", person_id="owen")
+    with db.tx() as c:
+        db.add_spend(c, person.id, "2026-12-01", usd=0.5, replies=3)
+    db.delete_person(person.id)  # wiped; their spend stays in the month's total
+    assert new_person_id(db, "Owen") == "owen-2"
+
+
+def test_restoring_someone_who_never_joined(cfg: FrontConfig, db: Database) -> None:
+    person, _ = invite(cfg, db, name="Owen")
+    db.revoke(person.id)
+    cmd_restore(cfg, db, Units(cfg), argparse.Namespace(who="owen"))
+    again = db.person("owen")
+    assert again is not None and again.status == "invited"  # their link still asks the name
+    assert not (cfg.people_root / "owen" / "huxley.env").exists()
+
+
+async def test_a_failed_render_spends_nothing(
+    client: TestClient,  # type: ignore[type-arg]
+    cfg: FrontConfig,
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person, token = invite(cfg, db, name="Owen")
+
+    def full(*_: object, **__: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(web, "render_person", full)
+    reply = await client.post(f"/join/{token}", data={"name": "Owen"}, headers=GOOD)
+    assert reply.status == 500
+    after = db.person(person.id)
+    assert after is not None and after.status == "invited"
+    assert db.invite_uses(token) == 0
+    monkeypatch.undo()
+    retry = await client.post(
+        f"/join/{token}", data={"name": "Owen"}, headers=GOOD, allow_redirects=False
+    )
+    assert retry.status == 303
+    assert (cfg.people_root / person.id / "huxley.env").exists()
+
+
+async def test_renaming_again_right_away_waits(
+    client: TestClient,  # type: ignore[type-arg]
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    person = add(db, "Owen", person_id="owen")
+    token = db.create_invite(person.id, days=14, max_uses=3)
+    await client.post(f"/join/{token}", headers=GOOD, allow_redirects=False)
+    first = await client.post("/api/me/name", json={"name": "O"}, headers=GOOD)
+    assert first.status == 200
+    again = await client.post("/api/me/name", json={"name": "Ow"}, headers=GOOD)
+    assert again.status == 429 and int(again.headers["Retry-After"]) > 0
+    after = db.person("owen")
+    assert after is not None and after.name == "O"
+    monkeypatch.setattr(state, "RENAME_GAP_SECONDS", 0.0)
+    assert (await client.post("/api/me/name", json={"name": "Ow"}, headers=GOOD)).status == 200

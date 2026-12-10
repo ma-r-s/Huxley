@@ -43,7 +43,7 @@ Grandpa's server keeps its port (8765), its token, its tunnel (`walkie.ma-r-s.co
 
 1. Gets Mario's message: one line on what Huxley is, and their personal link.
 2. Taps it. The page asks **What should Huxley call you?** (prefilled if Mario typed a name), then **Start**: that signs them in, starts their own Huxley (the app says "Waking up your Huxley" for about 12 s the first time) and opens the app. The phone's timezone goes with the form, so their Huxley starts once, in their time. The tap is on purpose: a link preview (iMessage's) or a mail scanner that opens links, even one that runs scripts, never uses the link up, because signing in is a POST only a person's tap sends (the page's script only fills in the timezone and greys the button after a tap). If the phone is already signed in as someone else (Mario trying an invite on his own phone), the page says Start switches it.
-3. One welcome screen ("hold the circle, speak, let go"), the mic prompt on the first press, a few "Try this" cards for the persona they're on, an About screen with the story and **their name, which they can change** (their Huxley restarts to learn it, about 15 s), "Report a problem".
+3. One welcome screen ("hold the circle, speak, let go"), the mic prompt on the first press, a few "Try this" cards for the persona they're on, an About screen with the story and **their name, which they can change** (their Huxley restarts to learn it, about 15 s; once per 30 s), "Report a problem".
 4. Optional: "Add to Home Screen" for a full-screen icon. A browser tab works the same. On iOS 17.2 and later the sign-in carries over to the home-screen copy (cookies are copied at install); measured on the iOS 26.3 simulator against try.ma-r-s.com (2026-12-05): the copy opened signed in, without spending another use of the link. Opening it drops the Safari tab's call (one device at a time per person, the newest wins).
 
 The link works on up to 3 devices for 14 days. The sign-in lasts 180 days from the last use.
@@ -69,7 +69,7 @@ huxley-users list                                 # who, name, last seen, replie
 huxley-users set alex --daily 2 --total 10        # change an allowance
 huxley-users set alex --name "Alex K"             # rename (re-rendered; applied at their next restart)
 huxley-users revoke alex                          # signed out everywhere now, their Huxley stopped
-huxley-users restore alex                         # undo, then `link`
+huxley-users restore alex                         # undo, then `link` (never joined: an invite again)
 huxley-users wipe alex --yes                      # their directory and record deleted
 huxley-users spend                                # this month, per person
 huxley-users feedback                             # the latest "Report a problem" notes, with persona and time

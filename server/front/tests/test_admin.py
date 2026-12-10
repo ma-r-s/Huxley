@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from structlog.testing import capture_logs
 
+from huxley_front import admin
 from huxley_front.admin import build_admin_app
 from huxley_front.people import Units, invite
-from huxley_front.state import STATE, FrontState
+from huxley_front.state import FrontState
 from huxley_front.web import build_app
 from tests.conftest import add, free_port
 
@@ -198,14 +200,41 @@ async def test_home_screen_icon(page: TestClient) -> None:  # type: ignore[type-
     assert manifest["short_name"] == "People"
 
 
+async def test_a_revoke_cancels_a_rename_waiting_on_their_call(
+    page: TestClient,  # type: ignore[type-arg]
+    front: FrontState,
+    db: Database,
+) -> None:
+    person = add(db, "Owen", person_id="owen")
+    front.call_started(person.id)
+    await page.post(f"/p/{person.id}/name", data={"name": "Owen Lee"}, headers=_origin(front))
+    assert person.id in front.restart_after_call
+    await page.post(f"/p/{person.id}/revoke", headers=_origin(front))
+    assert front.call_ended(person.id) is False
+    assert front.restarts == {}  # their disabled Huxley stays stopped
+
+
+async def test_a_revoke_from_the_cli_stops_it_too(front: FrontState, db: Database) -> None:
+    person = add(db, "Owen", person_id="owen")
+    front.call_started(person.id)
+    assert front.restart_soon(person.id) is False
+    db.revoke(person.id)  # another process: only the database knows
+    assert front.call_ended(person.id) is False
+    assert front.restarts == {}
+
+
 async def test_a_failed_bind_never_takes_the_public_side_down(
-    cfg: FrontConfig, db: Database
+    cfg: FrontConfig, db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 192.0.2.1 is TEST-NET-1: not this machine's, so the bind fails, like a
     # tailnet address before tailscaled is up after a power cut.
+    monkeypatch.setattr(admin, "RETRY_BIND_SECONDS", 0.05)
     broken = replace(cfg, admin_bind="192.0.2.1", admin_peers=(HOST,))
     app = build_app(broken, db=db, read_spend=False)
-    async with TestClient(TestServer(app)) as c:
-        await asyncio.sleep(0.2)
-        assert (await c.get("/api/health")).status == 200
-        assert app[STATE].cfg.admin_bind == "192.0.2.1"
+    with capture_logs() as logs:
+        async with TestClient(TestServer(app)) as c:
+            await asyncio.sleep(0.4)
+            assert (await c.get("/api/health")).status == 200
+    failed = [e for e in logs if e["event"] == "front.admin.bind_failed"]
+    assert len(failed) >= 2  # still trying
+    assert not [e for e in logs if e["event"] == "front.task.failed"]

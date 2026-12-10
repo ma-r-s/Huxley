@@ -105,12 +105,19 @@ def new_token() -> str:
 NAME_MAX = 40
 
 
+# Zero-width non-joiner and joiner: format characters that Persian and
+# Indic names (and emoji sequences) need. Bidi controls stay refused.
+_JOINERS = frozenset("\u200c\u200d")
+
+
 def clean_name(text: object) -> str | None:
     """A name someone typed, safe to keep: one line, no control or format
     characters, spaces collapsed, 1-40 characters. None: not usable."""
     if not isinstance(text, str):
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in text):
+    if any(
+        unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") and ch not in _JOINERS for ch in text
+    ):
         return None
     name = " ".join(text.split())
     if not name or len(name) > NAME_MAX:
@@ -222,6 +229,16 @@ class Database:
     def person(self, person_id: str) -> Person | None:
         row = self._conn.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
         return self._person(row)
+
+    def id_taken(self, person_id: str) -> bool:
+        """Someone has or had this id. A wiped person's spend rows stay (the
+        month's total), so their id must not name a new person."""
+        return bool(
+            self._conn.execute(
+                "SELECT 1 FROM people WHERE id = ? UNION SELECT 1 FROM spend WHERE person_id = ?",
+                (person_id, person_id),
+            ).fetchone()
+        )
 
     def find_people(self, key: str) -> list[Person]:
         """By id, then everyone with that name or email, case-insensitively.

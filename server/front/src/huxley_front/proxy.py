@@ -269,34 +269,41 @@ class Call:
                         error=f"{type(exc).__name__}: {exc}"[:200],
                     )
         finally:
-            for task in [*tasks, reader, *([waker] if waker else [])]:
-                task.cancel()
-            await asyncio.gather(
-                *tasks, reader, *([waker] if waker else []), return_exceptions=True
-            )
-            self.flush_audio()
-            if self.up is not None and not self.up.closed:
-                await self.up.close()
-            code = self.close_code
-            if code is None:
-                code = _client_code(self.up_code) if self.ended_by == "upstream" else 1000
-            if not self.ws.closed:
-                with contextlib.suppress(ConnectionError, RuntimeError):
-                    await self.ws.close(code=code)
-            self._log().info(
-                "front.ws.closed",
-                by=self.ended_by or "client",
-                code=code,
-                upstream_code=self.up_code,
-                seconds=round(loop.time() - opened, 1),
-                waited_ms=self.waited_ms,
-                frames_in=self.frames_in,
-                frames_out=self.frames_out,
-                audio_s=round(self.audio_seconds, 1),
-                dropped=self.dropped or None,
-            )
-            if self.front.call_ended(self.person.id):
-                self._log().info("front.name.restart_after_call")
+            try:
+                for task in [*tasks, reader, *([waker] if waker else [])]:
+                    task.cancel()
+                await asyncio.gather(
+                    *tasks, reader, *([waker] if waker else []), return_exceptions=True
+                )
+                try:
+                    self.flush_audio()
+                except Exception as exc:  # the sockets below must still close
+                    self._log().error("front.ws.flush_failed", error=repr(exc)[:200])
+                if self.up is not None and not self.up.closed:
+                    await self.up.close()
+                code = self.close_code
+                if code is None:
+                    code = _client_code(self.up_code) if self.ended_by == "upstream" else 1000
+                if not self.ws.closed:
+                    with contextlib.suppress(ConnectionError, RuntimeError):
+                        await self.ws.close(code=code)
+                self._log().info(
+                    "front.ws.closed",
+                    by=self.ended_by or "client",
+                    code=code,
+                    upstream_code=self.up_code,
+                    seconds=round(loop.time() - opened, 1),
+                    waited_ms=self.waited_ms,
+                    frames_in=self.frames_in,
+                    frames_out=self.frames_out,
+                    audio_s=round(self.audio_seconds, 1),
+                    dropped=self.dropped or None,
+                )
+            finally:
+                # Always, or a person stays "in a call" for good and the
+                # owner's renames of them wait forever (flush_audio writes).
+                if self.front.call_ended(self.person.id):
+                    self._log().info("front.name.restart_after_call")
 
     async def read_client(self) -> None:
         """Reads the app from the start, waking included, so its pongs

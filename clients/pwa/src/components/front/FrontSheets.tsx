@@ -171,7 +171,8 @@ function NameField({
             if (state !== "saving") setState("idle");
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void save();
+            // Not while an input method is still composing the word.
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
           }}
         />
         <button

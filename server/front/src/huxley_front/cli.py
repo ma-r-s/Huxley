@@ -189,6 +189,12 @@ def cmd_revoke(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
 
 def cmd_restore(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
     person = _person(db, args.who)
+    if person.last_seen_at is None:
+        # Revoked before they joined: an invite again, so their next link
+        # still asks what Huxley should call them. Nothing starts.
+        person = db.update_person(person.id, status="invited")
+        print(f"{person.id} invited again. Send a new link: huxley-users link {person.id}")
+        return
     person = db.update_person(person.id, status="active")
     render_person(cfg, person)
     units.enable_now(person.id)

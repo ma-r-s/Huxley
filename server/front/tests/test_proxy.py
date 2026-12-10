@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from huxley_front.db import local_day
+from huxley_front.proxy import Call
 from huxley_front.state import STATE
 from huxley_front.web import build_app
 from tests.conftest import ORIGIN, FakeHuxley, add, sign_in
@@ -375,3 +377,25 @@ async def test_a_call_waits_for_a_restart(client: Any, alex: Any) -> None:
     await _until(ws, "hello", wait_s=6)
     assert done_at and fake.connected_at[0] >= done_at[0]
     await ws.close()
+
+
+async def test_a_call_stops_counting_even_when_closing_it_fails(
+    client: Any, alex: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person, fake, session = alex
+    front = client.app[STATE]
+    ws = await _open(client, session)
+    await _until(ws, "hello")
+    assert front.open_calls == {person.id: 1}
+    front.restart_after_call.add(person.id)  # the owner renamed them mid-call
+
+    def locked(self: Call) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    # Saving the call's speech seconds fails as it closes: the call must
+    # still stop counting, or the owner's renames of them wait forever.
+    monkeypatch.setattr(Call, "flush_audio", locked)
+    await ws.close()
+    await _eventually(lambda: person.id not in front.open_calls)
+    assert person.id in front.restarts
+    await _eventually(lambda: all(s.closed for s in fake.sockets))  # theirs closed too

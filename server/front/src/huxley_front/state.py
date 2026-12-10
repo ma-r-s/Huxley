@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import aiohttp
+import structlog
 from aiohttp import web
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+    from typing import Any
+
     from huxley_front.config import FrontConfig
     from huxley_front.db import Database
     from huxley_front.people import Units
 
+logger = structlog.get_logger()
+
 COOKIE = "hx_session"
+# A person renaming themselves restarts their Huxley: not more often than this.
+RENAME_GAP_SECONDS = 30.0
 
 
 @dataclass
@@ -31,14 +40,50 @@ class FrontState:
     # once their last call ends (the owner renamed them mid-call).
     open_calls: dict[str, int] = field(default_factory=dict)
     restart_after_call: set[str] = field(default_factory=set)
+    # When each person last renamed themselves (monotonic seconds).
+    renamed_at: dict[str, float] = field(default_factory=dict)
+
+    def _unit_task(self, person_id: str, what: str, work: Coroutine[Any, Any, int]) -> None:
+        task = asyncio.create_task(work)
+        self.restarts[person_id] = task
+
+        def done(task: asyncio.Task[int]) -> None:
+            # A failed systemctl call is logged by Units (front.unit.failed);
+            # this catches the task itself dying.
+            if not task.cancelled() and task.exception() is not None:
+                logger.error(
+                    "front.unit.task_failed",
+                    person=person_id,
+                    what=what,
+                    error=repr(task.exception())[:200],
+                )
+
+        task.add_done_callback(done)
+
+    def start_now(self, person_id: str) -> None:
+        """They just joined: enable their Huxley and queue its start."""
+        self._unit_task(person_id, "enable_start", self.units.aenable_start(person_id))
+
+    def restart_now(self, person_id: str) -> None:
+        self._unit_task(person_id, "restart", self.units.arestart(person_id))
 
     def restart_soon(self, person_id: str) -> bool:
         """Restart their Huxley now, or after their open call ends. True: now."""
         if self.open_calls.get(person_id, 0) > 0:
             self.restart_after_call.add(person_id)
             return False
-        self.restarts[person_id] = asyncio.create_task(self.units.arestart(person_id))
+        self.restart_now(person_id)
         return True
+
+    def rename_wait(self, person_id: str) -> float:
+        """Seconds until they may rename themselves again (0: now)."""
+        last = self.renamed_at.get(person_id)
+        if last is None:
+            return 0.0
+        return max(0.0, RENAME_GAP_SECONDS - (time.monotonic() - last))
+
+    def renamed(self, person_id: str) -> None:
+        self.renamed_at[person_id] = time.monotonic()
 
     def call_started(self, person_id: str) -> None:
         self.open_calls[person_id] = self.open_calls.get(person_id, 0) + 1
@@ -50,11 +95,16 @@ class FrontState:
             self.open_calls[person_id] = left
             return False
         self.open_calls.pop(person_id, None)
-        if person_id in self.restart_after_call:
-            self.restart_after_call.discard(person_id)
-            self.restarts[person_id] = asyncio.create_task(self.units.arestart(person_id))
-            return True
-        return False
+        if person_id not in self.restart_after_call:
+            return False
+        self.restart_after_call.discard(person_id)
+        # Revoked or wiped meanwhile (from the CLI too): a restart would
+        # start a unit that was just disabled.
+        person = self.db.person(person_id)
+        if person is None or person.status != "active":
+            return False
+        self.restart_now(person_id)
+        return True
 
     def http(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:

@@ -32,6 +32,7 @@ import asyncio
 import contextlib
 import json
 import math
+from dataclasses import replace
 from html import escape
 from importlib import resources
 from typing import TYPE_CHECKING
@@ -309,10 +310,12 @@ async def rename(request: web.Request) -> web.StreamResponse:
     if name is None:
         return _error("That name can't be used: one line, up to 40 characters.")
     if name != person.name and person.status != "revoked":
-        person = front.db.update_person(person.id, name=name)
         now = None
         if person.status == "active":
-            render_person(front.cfg, person)
+            # Their files first: a failed render changes nothing.
+            render_person(front.cfg, replace(person, name=name))
+        person = front.db.update_person(person.id, name=name)
+        if person.status == "active":
             now = front.restart_soon(person.id)
         logger.info(
             "front.name.set",
@@ -366,6 +369,7 @@ async def revoke(request: web.Request) -> web.StreamResponse:
     front = request.app[STATE]
     person = _found(front, request)
     front.db.revoke(person.id)
+    front.restart_after_call.discard(person.id)
     await front.units.astop_disable(person.id)
     logger.info("front.admin.revoked", person=person.id, peer=request.remote, was=person.status)
     raise web.HTTPSeeOther(f"/#p-{person.id}")
@@ -416,8 +420,9 @@ async def serve_admin(front: FrontState) -> None:
             site = web.TCPSite(runner, cfg.admin_bind, cfg.admin_port)
             try:
                 await site.start()
-            except OSError as exc:
-                logger.warning("front.admin.bind_failed", bind=bind, error=str(exc)[:160])
+            except Exception as exc:  # any bind failure: retry, never die quietly
+                logger.warning("front.admin.bind_failed", bind=bind, error=repr(exc)[:160])
+                await site.stop()  # unregistered, or the runner keeps one per try
                 await asyncio.sleep(RETRY_BIND_SECONDS)
                 continue
             logger.info("front.admin.listening", bind=bind, peers=len(cfg.admin_peers))

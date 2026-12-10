@@ -19,6 +19,7 @@ import asyncio
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import unicodedata
 from dataclasses import dataclass
@@ -84,7 +85,7 @@ def new_person_id(db: Database, name_hint: str | None) -> str:
     the id names their unit and directory and doesn't change on rename."""
     base = slug(name_hint) if name_hint else f"guest-{secrets.token_hex(2)}"
     candidate, n = base, 2
-    while db.person(candidate) is not None:
+    while db.id_taken(candidate):
         candidate, n = f"{base}-{n}", n + 1
     return candidate
 
@@ -103,19 +104,28 @@ def invite(
     """A person who hasn't joined yet, and their link. Nothing starts
     until they tap Start and say what Huxley should call them (`name` is
     only the prefilled hint). Shared by `huxley-users add` and the People page."""
-    person = db.add_person(
-        person_id=new_person_id(db, name),
-        name=name or "",
-        email=email,
-        daily_usd=daily_usd if daily_usd is not None else cfg.daily_usd,
-        total_usd=total_usd if total_usd is not None else cfg.total_usd,
-        expires_on=expires_on,
-        timezone=timezone,
-        port_base=cfg.port_base,
-        status="invited",
-    )
-    token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
-    return person, token
+    tries = 5
+    for attempt in range(tries):
+        try:
+            person = db.add_person(
+                person_id=new_person_id(db, name),
+                name=name or "",
+                email=email,
+                daily_usd=daily_usd if daily_usd is not None else cfg.daily_usd,
+                total_usd=total_usd if total_usd is not None else cfg.total_usd,
+                expires_on=expires_on,
+                timezone=timezone,
+                port_base=cfg.port_base,
+                status="invited",
+            )
+        except sqlite3.IntegrityError:
+            # The CLI and the People page took the same id (or port) at once.
+            if attempt == tries - 1:
+                raise
+            continue
+        token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+        return person, token
+    raise AssertionError  # pragma: no cover - the loop returns or raises
 
 
 def invite_message(cfg: FrontConfig, person: Person, token: str) -> str:
