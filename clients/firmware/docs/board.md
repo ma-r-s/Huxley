@@ -351,19 +351,137 @@ around February 2027) drops the old Python bindings.
    r/PrintedCircuitBoard read the schematic and the power and RF
    floorplan before ordering. A paid hour of an EE who has shipped Li-ion
    cellular products only if spin 1 fails in the power path.
-7. **Order five, plan two spins.** JLCPCB 4-layer, five PCBs, three
-   assembled. Spin 1 is for learning; spin 2 (fixes, the case) is the one
+7. **Order five, plan two spins.** Five 4-layer PCBs, two or three
+   assembled, at JLC or PCBWay (picked at the quote). Spin 1 is for learning; spin 2 (fixes, the case) is the one
    that goes to him.
+
+## Where we push, and where we don't
+
+Mario asked where to push (2026-12-09); a fresh critic checked the answer. About six
+to eight of these boards will ever exist. A spin that fails costs about
+US$200-250 and five weeks. Every IC swap left is worth about US$20 over
+the product's life, and moves a block away from its vendor's reference.
+Going from 18 to 24 part types costs at most about US$50, once. So the
+effort goes, in order, to:
+
+1. **A first spin that works and measures everything.**
+2. **The product targets** below, each one measured.
+3. **Cost**, as a tie-breaker between equals, never against 1 or 2.
+
+**Settled, so nobody reopens them:**
+
+- **The parts.** The ICs are locked (tier A below). The commodity parts
+  are chosen by rule while the schematic is drawn (tier B).
+- **The assembly.** JLC Economic, one face, is a design rule from the
+  first line, never a check at the end. It is the strictest envelope we
+  priced, so the same files build at PCBWay too.
+- **The method.** Targets and envelope first, then the design, with
+  every check running on every commit.
+
+**What "best" means: targets.** Today's walkie is the floor: it gets
+measured now on the same bench, and nothing on the new board does
+worse. Spin 1 measures every target; spin 2 goes to him when each passes.
+The bench stays silent: a 4 Ω load resistor replaces the speaker.
+
+What he feels:
+
+| Target           | Pass                                                                                                       | Measured by                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Loud             | Drive at full volume at least today's walkie's; no clipping with the cell at 3.5 V                         | Amp output into the load resistor            |
+| A day and a half | A typical day on LTE (19 h idle, 1 h talking, 4 h listening) uses at most 2/3 of the cells                 | The gauge's log; decides A7670SA or SIM7670G |
+| An honest level  | Gauge current within 2 % of a meter; level within 5 points over a full discharge, after one learning cycle | Gauge against a meter and the charge counted |
+| Always reachable | Wi-Fi to LTE and back with nobody touching it; LTE turn latency within 0.3 s of Wi-Fi                      | Server and firmware logs                     |
+| Calls as today   | The echo gate holds                                                                                        | The firmware's shadow test                   |
+| Comes back alone | A hang recovers, on battery and on the dock                                                                | Scripted watchdog test                       |
+| Off is off       | Ship-mode draw at most 40 µA; on the dock it charges                                                       | A meter across the battery's 0 Ω link        |
+| Same hands       | Lever, key, dock and case as today                                                                         | Enclosure fit tests, then Mario              |
+
+What keeps it alive:
+
+| Target                | Pass                                                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| No desense            | LTE RSRP and SINR and Wi-Fi RSSI in the closed case move less than 3 dB with the charger, amp and LEDs each on                                  |
+| Quiet under TX        | Mic and echo-reference noise floor unchanged with the modem at full transmit power                                                              |
+| No brownout           | No reset with the cell at 3.5 V and the amp, modem and Wi-Fi peaking together                                                                   |
+| Soft starts           | The modem's 600 µF charges through a slewed switch (gate RC designed) without tripping the DW01A or a fuse; dock hot-plug too                   |
+| Flat pack             | A 3.0 V pack charges on the dock with the ESP held in reset                                                                                     |
+| Safe if firmware dies | With the charger's I2C watchdog lapsed (defaults, ~2 A) charging stays safe: input capped in hardware by ILIM, NTC on a cell can, not the board |
+| Dark is dark          | The LED ring's supply is switched off when dark (each WS2812 draws ~1 mA lit or not)                                                            |
+| Exposed pins survive  | Every exposed line (dock, USB, SIM) clamps below the next part's absolute maximum (the LM66100 is a 5.5 V part); an intent test per line        |
+| Safe charging         | Full overnight; a closed-case charge at 35 °C keeps the cells at or below 45 °C                                                                 |
+
+**Parts in three tiers.**
+
+- **A, locked:** module, modem, charger, gauge, codec, mic ADC, amp,
+  LDO, level shifter, ideal diodes, watchdog, protection IC and FETs; 13
+  part types, each on its vendor's reference. Changed only by a spin 1
+  measurement against a target; the A7670SA's idle is the one open.
+  Phase 1 re-checks the two swaps that needed extra circuits: the
+  BQ25601's ship-mode exit and the watchdog on the LDO enable, and the
+  TXS0108E on a push-pull UART against SIMCom's recommended translation
+  (if there is none, the two 2T45s come back for US$0.59).
+- **B, chosen by rule:** passives, connectors, fuses, bulk capacitors,
+  TVS and ESD, NTCs, inductors, LEDs, switches. A JLC Basic or Preferred
+  part first; every connector SMD (a through-hole leg means Standard
+  assembly or hand soldering); one connector family; one value where two
+  blocks can share; an extended part only when no Basic one meets the
+  datasheet, with the reason written down.
+- **C, footprint only:** second mic, extra bulk capacitance, haptics.
+  Empty unless spin 1 asks.
+
+**The envelope, fixed now.** JLC Economic: one face, 0402 minimum, 0.4
+mm IC pitch, 0.5 mm BGA, 2-50 boards. ENIG finish (US$17 an order): the
+modem is LGA, the gauge a 0.5 mm DSBGA and the dock contacts get touched
+every day. 1.6 mm board on JLC's standard 4-layer stackup, locked now
+because the LTE feed's geometry depends on it. No via in pad, so the
+gauge's centre ball must route out between its neighbours (checked in
+the floorplan). All parts on one face: the board's orientation in the
+case decides the mic port, how the LEDs face and whether the dock pads
+are board copper, which is why the rough floorplan comes before the
+schematic freezes.
+
+**The fab and the count are picked at the quote, with the real files.**
+Expect 22-24 part types after phase 1's first pass (13 locked plus the
+mic, LED, SIM socket, u.FL, USB-C, connectors, fuses, bulk capacitor,
+inductors, sense resistor), not 18. Landed in Colombia with IVA, spin 1
+(three boards, ENIG) is about US$246-254 at JLC and US$205-218 at
+PCBWay. JLC's jump is a cliff: over US$150 an order loses the US$12
+postal line. At JLC two boards land at US$183-191, so the third costs
+about US$63; at PCBWay about US$30. PCBWay buys parts by manufacturer
+number, so its quote must show the A7670SA-LASC sourced.
+
+**Gates, in order.** After each, a change needs a reason in triage.
+
+1. **Now:** targets, envelope, tier A.
+2. **Baseline:** today's walkie measured on the bench: drive into the
+   load resistor, idle draw, Wi-Fi RSSI.
+3. **Rough floorplan:** which face points where, the dock contacts, the
+   connector edges, the antennas, the jig's pads. Mario signs off the 3D
+   render before the schematic freezes.
+4. **Schematic freeze:** tests green, critics closed, the type count
+   reported, every target traced to a part or a test. Tier A parts
+   pre-bought into JLC's parts library the same day: stock is thin (584
+   modems, 792 amps on 2026-12-09).
+5. **Layout freeze:** a fresh critic, kicad-happy, JLC's DFM check and
+   its rotation preview; the test jig printed and fitted to the board's
+   STEP.
+6. **Firmware ready before the boards land:** charger, gauge and key
+   drivers, ship mode, the watchdog, PPP, and the board check list in
+   `tools/bench.py`.
+7. **Quote both fabs** with the real files; order.
+8. **First power-up by a written procedure:** a current-limited supply,
+   the 0 Ω links closed one block at a time, each rail checked before
+   the next.
 
 ## Phases
 
-| #   | Phase             | Done when                                                                                                                        |
-| --- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | Now, no board     | The 4G pocket router covers his network (T1.63); a Claro SIM in any phone at his bedside shows LTE signal                        |
-| 1   | Schematic as code | `pcb test`, ERC and pin-table tests green; every part in stock at JLC; critics' findings closed                                  |
-| 2   | Layout            | Floorplan from the case, signed off in 3D; DRC green with schematic parity; the STEP passes the enclosure fit tests              |
-| 3   | Spin 1            | Five PCBs, three assembled; the bring-up script and the scripted power cases pass; PPP over UART works or the island stays empty |
-| 4   | Case + spin 2     | HX case revised for the board; a closed-case charge at 35 °C passes; a week on the bench; then it replaces his walkie            |
+| #   | Phase             | Done when                                                                                                                                    |
+| --- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | Now, no board     | The 4G pocket router covers his network (T1.63); a Claro SIM in any phone at his bedside shows LTE signal                                    |
+| 1   | Schematic as code | Baseline measured; rough floorplan signed; `pcb test`, ERC and pin-table tests green; type count reported; critics closed; tier A pre-bought |
+| 2   | Layout            | DRC green with schematic parity; layout critics and JLC's DFM closed; the STEP passes the fit tests; the jig fits; firmware ready            |
+| 3   | Spin 1            | Both fabs quoted; first power-up by the procedure; every target measured; PPP over UART works or the island stays empty                      |
+| 4   | Case + spin 2     | HX case revised; every target passes; a week on the bench; then it replaces his walkie                                                       |
 
 ## What it costs, and the cost-down
 
@@ -390,24 +508,31 @@ case already holds two 18650s in spring holders, with a fuse per cell on
 the board. For his walkie the cells and holders exist: US$25 saved, about
 US$13 when cells must be bought.
 
-**Spin 1 landed in Colombia: about US$175-190 for three boards,**
-priced from live quotes (JLC and PCBWay, 2026-12-09), Colombian IVA
-included:
+**Spin 1 landed in Colombia: about US$205-255 for three boards,**
+from live quotes (JLC and PCBWay, 2026-12-09), Colombian IVA included,
+at the realistic 22-24 part types with ENIG (see "Where we push"):
 
-| Spin 1, 3 boards assembled, 5 PCBs       | US$         |
+| Spin 1, three boards, landed with IVA | JLC US$ | PCBWay US$ |
+| ------------------------------------- | ------- | ---------- |
+| HASL, 18-20 part types (best case)    | 182-189 | 185-198    |
+| **ENIG, 22-24 part types (expected)** | 246-254 | 205-218    |
+
+The expected JLC order, item by item:
+
+| Item                                     | US$         |
 | ---------------------------------------- | ----------- |
-| PCBs, 4-layer 60 × 60 mm, 5              | 8           |
+| PCBs, 4-layer 60 × 60 mm, 5, ENIG        | 25          |
 | Setup 8.18 and stencil 1.53              | 10          |
-| Loading, 3.07 per extended part type     | 55-61       |
+| Loading, 3.07 per extended part type     | 68-74       |
 | Placement and X-ray (gauge, modem)       | 12          |
 | Parts, 3 × 23.94, plus minimum-buy slack | 76          |
 | Monthly PCBA coupon (over US$100)        | -20         |
-| Global Standard Direct Line              | 12          |
-| IVA, 19 % of goods plus shipping         | 29-30       |
-| **Landed**                               | **182-189** |
+| Courier (the order is over US$150)       | 37          |
+| IVA, 19 % of goods plus shipping         | 39-40       |
+| **Landed**                               | **246-254** |
 
-At 16 types it is US$175. The same order with no coupon, sent by courier,
-is US$242; with parts on both faces it is about US$82 more.
+PCBWay's figure assumes its parts at 10-25 % over LCSC and its own ENIG
+at about JLC's price; its quote settles both.
 
 **How we order** (each rule is a saving, none costs a feature):
 
@@ -417,26 +542,31 @@ is US$242; with parts on both faces it is about US$82 more.
   minimum board, about US$82 an order. The ring and the mics go on the
   parts face, or shine and listen through the board (reverse-mount LEDs,
   bottom-port mics).
-- **JLC's defaults for the bare board:** standard 4-layer stackup (the
-  LTE feed is a coplanar line designed for it), HASL, 0.3 mm vias, no via
-  in pad, no castellations, no impedance order. Each of those options
-  costs money and Economic refuses some.
-- **At most 18 extended part types,** phase 1's cost test: a JLC Basic
+- **JLC's defaults for the bare board, except the finish:** standard
+  4-layer stackup (the LTE feed is a coplanar line designed for it), 0.3
+  mm vias, no via in pad, no castellations, no impedance order. ENIG is
+  the one paid option (US$17 an order), for the LGA modem, the 0.5 mm
+  DSBGA gauge and the dock contacts.
+- **As few extended part types as fit, 20 at most at JLC,** phase 1's
+  cost test (expect 22-24 after the first pass, so the count may pick
+  PCBWay): a JLC Basic
   or Preferred part wherever one fits (passives, diodes, the AO3401A
   load switch), one connector family, one inductor value where two
   blocks allow it. Each type dropped saves US$3.07.
 - **The monthly US$20 PCBA coupon** (one coupon per order; JLC issues
   them every month) and the Global Standard Direct Line, which takes
   orders up to US$150 and 1.5 kg, 14-18 business days, against US$35-42
-  by courier. The flex LTE dipole and the Wi-Fi antenna ride in the same
+  by courier. US$150 is a cliff: crossing it costs about US$30 with IVA. The flex LTE dipole and the Wi-Fi antenna ride in the same
   box as JLC parts.
 - **Goods under US$200** per order: Colombia charges no duty below that
   on courier imports, only IVA, which from China applies from the first
   dollar ([Nu](https://blog.nu.com.co/comprar-por-internet-en-colombia-impuestos-topes-y-reglas/),
   [Plenti](https://www.plenti.com.co/blog-post/impuestos-compras-temu-shein-aliexpress-colombia)).
   Three boards stay under it; five go over.
-- **Three assembled, not two:** the third board costs about US$33 landed
-  and is the one the power-fault tests may kill.
+- **Two or three assembled, decided at the quote:** the third board is
+  the one the power-fault tests may kill, and is worth up to about
+  US$40. At JLC it costs about US$63 (it pushes the order past US$150);
+  at PCBWay about US$30.
 - **Before paying, quote PCBWay with the same files.** Its assembly is
   a flat US$29 for up to 20 boards with no per-type fee, but its PCBs
   cost US$32 and it prices parts only after review; with parts 10-25 %
@@ -453,14 +583,13 @@ PCBWay; both sponsor student teams and open-source projects instead
 (below). Routing through a US forwarding address, whose parcels under
 US$200 skip the IVA, would add US tariffs on Chinese boards.
 
-| Assembled      | Each US$ landed | Order US$ landed |
-| -------------- | --------------- | ---------------- |
-| 2              | 74-78           | 149-156          |
-| **3 (spin 1)** | **61-63**       | **182-189**      |
-| 5              | 56-63           | 278-314          |
+| At JLC, ENIG, 22-24 types | Each US$ landed | Order US$ landed |
+| ------------------------- | --------------- | ---------------- |
+| 2                         | 92-95           | 183-191          |
+| 3                         | 82-85           | 246-254          |
+| 5                         | 69-70           | 344-352          |
 
-Five go over US$150 (courier only) and, at 20 types, over US$200 (10 %
-duty).
+Five go over US$200, where Colombia adds 10 % duty.
 
 **Looked at and kept**, because the cut loses something:
 
@@ -498,7 +627,13 @@ SIM (COP 24k).
   case by case, for credit and a public project page; Huxley's repo is
   already public. It might cover part of a spin; it is an application in
   Mario's name and ties the order to PCBWay.
-- **Money.** Two spins at about US$175-190 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
+- **An ESP32-S3 + A7670SA board, about US$50 landed** (LILYGO
+  T-A7670SA-S3, no GPS: US$30.07 plus US$12 shipping, on Tindie
+  2026-12-09). It breaks the no-dev-kits rule, for one reason: before
+  layout it proves PPP over UART, the LTE-only lock and the modem's idle
+  draw, which settles the one open tier A part, and the LTE firmware gets
+  written before the boards exist. The critic's top recommendation.
+- **Money.** Two spins at about US$205-255 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
   path.
 
 Decided here, reversible: off on the dock is silent but charging (T1.57's
