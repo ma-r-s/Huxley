@@ -6621,7 +6621,7 @@ Measured on his phone the same day (call log, usage stats):
 - **Before the phone goes back to him**, whatever else happens:
   - `assistant.sh off`: the test build points at `ws://localhost`;
   - its sound back. It was muted for these tests (Mario: too loud): call, system, ring, music and notification at 0 and muted, alarm at 1, ringer SILENT. Before, call was 11 and the others 15. A silent ringer means he misses his calls.
-- **The production server needs 284f4081 and 90375876** (deploy) before the phone goes live. The second also fixes the walkie today: a press it loses mid-way (Wi-Fi) blocks reminders until its next press.
+- **Deployed to the production server** 2026-12-10 04:38Z (0aed540, from e925e73): 284f4081 (tools added in setup) and 90375876 (abandoned press). The second also fixes the walkie today: a press it loses mid-way (Wi-Fi) no longer blocks reminders until its next press. `/health` on the new commit, no errors since boot, Telegram connected, same skills.
 - **Proactive turns (reminders, charge reminders) are heard only at his next hold.** The phone connects only while he holds the button. That is fine for a test. It must change (a connection kept open, or a push that starts one) before the phone replaces the walkie.
 - Before the phone goes live:
   - its role on the production server (a device token for the phone, and what happens to the walkie);
