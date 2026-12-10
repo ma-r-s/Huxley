@@ -81,7 +81,8 @@ runs unchanged):
 - The echo loop: the ES8311's DAC outputs (OUTP/OUTN, before the amp)
   through the passive network into ES7210 input 3 (the echo gate measured
   100 % of tone and speech frames gated, 2026-10-14)
-- The WS2812 ring (power-on rainbow, voice lights)
+- The WS2812 lights (power-on rainbow, voice lights): seven in a bar
+  above the cells and one under the faceplate's light hole (the floorplan)
 
 **Fix**: battery measurement, charging status, the power switch, GPIO0,
 the always-on LED (table above), and the amp: louder on a cell.
@@ -124,17 +125,17 @@ None of these is a JLC Basic part, so each one adds a loading fee.
 | Modem I/O    | TXS0108E 8-line auto-direction translator, the 1.8 V side fed from the modem's VDD_EXT; PWRKEY and RESET through open-drain transistors                                                                               | C17206 (53.6k)                                               | The modem's UART is 1.8 V (2.1 V absolute max) and the ESP reads high only above 2.48 V: wired straight, neither side works. One chip for TXD, RXD, RTS, CTS, DTR, RI (US$0.45 against two 2T45s at US$1.04); with the modem unpowered its outputs go high-impedance. Not BSS138: no on-resistance spec below 4.5 V gate, and 1.8 V can't drive it; SIMCom's transistor circuit stops at 115200 baud. An intent test: no 3V3 net touches a 1.8 V modem pin                                                                                                                                                                             |
 | Modem supply | Load switch with controlled slew, then ≥ 600 µF at the modem pins                                                                                                                                                     | to pin                                                       | The A7670SA keeps 2G hardware (2 A peaks) even locked to LTE: SIMCom asks ≥ 600 µF when the source droops over 300 mV, and springs, FETs and the sense resistor do. Firmware also re-asserts LTE-only at every boot. The ESP cuts power only after an AT power-off or on a hang (SIMCom §3.1.2). The modem's USB, VBUS and USB_BOOT go to test pads: its firmware updates over USB only                                                                                                                                                                                                                                                |
 | SIM          | Nano-SIM push-push socket + ESD                                                                                                                                                                                       | to pin                                                       | A Claro prepaid line; an MFF2 eSIM chip only pays with an IoT SIM                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Antennas     | LTE: ground-plane-independent flex dipole on u.FL, ≥ 15 mm from the cells. Wi-Fi: the module's u.FL                                                                                                                   | to pin                                                       | No matching network on the board: a dipole needs none, and without a network analyser nobody could tune one. Both on the case walls away from his hand                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Antennas     | LTE: ground-plane-independent flex dipole on u.FL, ≥ 15 mm from the cells. Wi-Fi: the module's u.FL                                                                                                                   | to pin                                                       | No matching network on the board: a dipole needs none, and without a network analyser nobody could tune one. Both flat on the inside of the roof, 22 mm from the cell cans and away from his hand (the floorplan)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | SoC          | ESP32-S3-WROOM-1U-N16R8                                                                                                                                                                                               | to pin                                                       | The same chip, memory and firmware; a pre-certified module, so no RF matching of our own; u.FL puts the antenna where the hand isn't                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Charger      | **BQ25601**, copied from the BQ25601EVM                                                                                                                                                                               | C468236 (4.3k)                                               | 3 A buck charger with power path (SYS min 3.5 V), QON key, ship mode 17 µA (~25 mAh a month), JEITA on a 103AT NTC into TS; charge at 1-1.5 A; no LED on STAT; firmware kicks its 40 s watchdog. US$1.22 against the BQ25622's US$4.75; what that loses is covered: no ADC (the gauge counts current), TS only works on the dock (a second NTC on the gauge reads the cells on battery), its QON reset needs the adapter absent (the watchdog also cuts the 3.3 V enable). Firmware clears EN_HIZ after every ship-mode exit or the dock won't charge (SLUSCK5A p.28). Fallback BQ25622 (QON reset on the dock with BATFET_CTRL_WVBUS) |
-| Fuel gauge   | **BQ27220** + 10 mΩ 1 % sense resistor, laid out as TI's system-side gauge; a 10k NTC on BIN                                                                                                                          | C528617 (40.9k)                                              | Counts charge and reports signed current (±80 mV across 10 mΩ reads up to 8 A) and the cells' temperature on battery. Its CEDV setup lives in RAM: firmware rewrites capacity and EDV thresholds at every power-on and keeps the learned capacity in NVS, since a cell swap resets it; GPOUT to a GPIO. DSBGA at 0.5 mm pitch is within JLC Economic's limit. Fallback: voltage-only gauging                                                                                                                                                                                                                                           |
+| Fuel gauge   | **BQ27220** + 10 mΩ 1 % sense resistor, laid out as TI's system-side gauge; a 10k NTC on BIN                                                                                                                          | C528617 (40.9k)                                              | Counts charge and reports signed current (±80 mV across 10 mΩ reads up to 8 A) and the cells' temperature on battery. Its CEDV setup lives in RAM: firmware rewrites capacity and EDV thresholds at every power-on and keeps the learned capacity in NVS, since a cell swap resets it; GPOUT to a GPIO. DSBGA at 0.5 mm pitch is within both fabs' limits. Fallback: voltage-only gauging                                                                                                                                                                                                                                           |
 | Watchdog     | Supervisor with a watchdog input and open-drain output, stretched, to QON and to the 3.3 V LDO's enable (STWD100 or TPS3828 class; TPL5010 is not stocked at JLC)                                                     | C46043 candidate (33k); output type checked in the pin table | A hang recovers with nobody holding a button for 15 s, docked or not: off the dock QON power-cycles the board; on the dock the LDO's enable resets the ESP (the TLV75733P discharges its output), and the ESP resets the modem                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Protection   | DW01A + 2 × FS8205A in parallel                                                                                                                                                                                       | C351410 / C2830320                                           | Two FETs move the trip from ~3 A to ~6 A for modem bursts. Whether DW01A releases only when the load goes away is a bench question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 3.3 V        | TLV75733P 1 A LDO from SYS                                                                                                                                                                                            | C485517 (64k)                                                | US$0.20 against US$1.02 for the TPS63802 and its inductor, one loading fee fewer. Same efficiency on one Li-ion cell (3.3 V out of a 3.5-4.2 V cell is 79-94 %, a buck-boost ~90 %). Dropout ≤ 425 mV at 1 A, the ESP's 3.0 V floor and 355 mA Wi-Fi peaks hold from 3.4 V, below the gauge's 0 % at 3.5 V. The modem and amp run from SYS, not 3.3 V                                                                                                                                                                                                                                                                                  |
 | Audio        | ES8311 + ES7210, unchanged                                                                                                                                                                                            | C962342 / C365743                                            | Firmware drives them today. ES7210 stock was thin in an older snapshot: buy on the day                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Amp          | **TPA2013D1** (boost built in), kept                                                                                                                                                                                  | C129808 (792)                                                | 2.7 W into 4 Ω, steady as the cell drains (SLOS520A). Not the HT6872 (US$0.11): no boost, 1.1 W at 1 % into 4 Ω at 3.6 V, sagging with the cell, and its anti-clipping pumps the gain on modem bursts, breaking the echo loop. Loudness is the feature for him. Its input network is recomputed: its 15 kΩ input won't take Waveshare's 150 kΩ (a copy loses ~10x gain). Fallback NS4150B on a TPS61023 5 V boost                                                                                                                                                                                                                      |
 | Mics         | 1 × GTA3526BA-2 analog MEMS; a second footprint left empty                                                                                                                                                            | C50275763                                                    | -38 dBV, 66 dB SNR (Espressif asks for -38 dBV and 62 dB). The firmware uses one mic plus the echo loop (the other ES7210 channels are unused), so the second is fitted only if beamforming ever earns it                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Dock         | Gold pads + two magnets on the device, an ideal-diode OR behind them; pogo pins (2 per rail) + USB-C on the dock                                                                                                      | C2988082                                                     | Nothing on the device wears; magnets key it; USB-C never puts 5 V on the exposed pads; a TVS on the pads; the charger's VBUS status says "docked"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Dock         | A bought 4-pin magnetic pogo receptacle (hard-gold contacts, magnets built in) in the case floor, wired to a plug on the board, an ideal-diode OR behind it; the mating pogo half (2 pins per rail) + USB-C on the dock                                                                                                      | C2988082                                                     | Nothing on the device wears; magnets key it; USB-C never puts 5 V on the exposed pads; a TVS on the pads; the charger's VBUS status says "docked"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Lever, key   | Keyed connectors, a TVS on each line                                                                                                                                                                                  | to pin                                                       | Lines a hand touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Cells        | Two 18650s in the case's spring holders (HX-1 already holds them, with a bar that presses them in a drop); each holder on its own plug and its own resettable fuse (3 A hold), joined on the board ahead of the DW01A | SMD1812P300 (C2892380)                                       | A pre-welded pack costs about US$25; the holders take cells we have. Loose parallel cells add a fault no board protection stops: a reversed cell or two at different charge dump current into each other. The per-cell fuses trip it. Charge both to within 0.05 V before fitting (the enclosure README's rule). 0 % is set from the modem's VBAT measured in a TX burst through springs, FETs and BATFET; a logged drop test                                                                                                                                                                                                          |
 
@@ -295,8 +296,8 @@ is text in git, tests assert what it must be, and fresh critics review it.
 | Routing           | By hand: RF feeds, USB pair, modem power, charger and amp loops. Freerouting 2.6 for the rest   | Automated routing is fine for ordinary nets, not for the nets that decide whether the board works               |
 | Parts             | LCSC part numbers pinned; stock checked with jlcparts/jlcsearch in a test                       | A part out of stock on order day fails a test, not the order                                                    |
 | JLC files         | KiBot (BOM, placement with rotation fixes)                                                      | Wrong part rotation in assembly is the classic JLC loss                                                         |
-| Fit               | KiCad STEP into `../enclosure` (build123d) fit tests                                            | Board outline, antenna keep-outs, button and dock positions checked against the case before anything is ordered |
-| Review            | kicad-happy (power tree, dividers, ESD), fresh Claude critics, JLC's DFM, r/PrintedCircuitBoard | Several independent readers; none is sign-off on its own                                                        |
+| Fit               | KiCad STEP into `../enclosure` (build123d) fit tests                                            | Board outline, antenna keep-outs, button and dock positions checked against the case before anything is ordered; the floorplan's blocks already run there (`huxcase/board_floorplan.py`) |
+| Review            | kicad-happy (power tree, dividers, ESD), fresh Claude critics, the fab's DFM, r/PrintedCircuitBoard | Several independent readers; none is sign-off on its own                                                        |
 
 KiCad MCP servers exist (kicad-mcp-pro is maintained and read-only by
 default), but we generate files and run CLIs, and use MCP to read only.
@@ -359,7 +360,7 @@ around February 2027) drops the old Python bindings.
 
 Mario asked where to push (2026-12-09); a fresh critic checked the answer. About six
 to eight of these boards will ever exist. A spin that fails costs about
-US$180-220 and five weeks. Every IC swap left is worth about US$20 over
+US$210 and five weeks. Every IC swap left is worth about US$20 over
 the product's life, and moves a block away from its vendor's reference.
 Going from 18 to 24 part types costs at most about US$50, once. So the
 effort goes, in order, to:
@@ -372,9 +373,10 @@ effort goes, in order, to:
 
 - **The parts.** The ICs are locked (tier A below). The commodity parts
   are chosen by rule while the schematic is drawn (tier B).
-- **The assembly.** JLC Economic, one face, is a design rule from the
-  first line, never a check at the end. It is the strictest envelope we
-  priced, so the same files build at PCBWay too.
+- **The assembly.** Both faces, the heavy parts on the front, at
+  PCBWay, which assembles both for its US$29 offer. One face was the
+  rule until the floorplan (2026-12-09) showed the parts can't fit one
+  face of the board the case holds.
 - **The method.** Targets and envelope first, then the design, with
   every check running on every commit.
 
@@ -429,28 +431,21 @@ What keeps it alive:
 - **C, footprint only:** second mic, extra bulk capacitance, haptics.
   Empty unless spin 1 asks.
 
-**The envelope, fixed now.** JLC Economic: one face, 0402 minimum, 0.4
-mm IC pitch, 0.5 mm BGA, 2-50 boards. A flat finish, because the modem is LGA and the gauge a
-0.5 mm DSBGA: OSP, free at JLC, unless bare board copper gets touched,
-which JLC rules out for OSP; then ENIG (US$17 at JLC, US$30 at
-PCBWay). The dock contacts decide it, in the floorplan; the jig's test
-pads get paste either way. 1.6 mm board on JLC's standard 4-layer stackup, locked now
+**The envelope, fixed now.** Both faces (the floorplan), 0402 minimum,
+0.4 mm IC pitch, 0.5 mm BGA. ENIG: flat for the LGA modem and the 0.5 mm DSBGA gauge through two
+reflows, US$6 over OSP at PCBWay; no contact touches the board (the
+dock is a bought receptacle in the case floor). 1.6 mm board on the standard 4-layer stackup, locked now
 because the LTE feed's geometry depends on it. No via in pad, so the
 gauge's centre ball must route out between its neighbours (checked in
-the floorplan). All parts on one face: the board's orientation in the
-case decides the mic port, how the LEDs face and whether the dock pads
-are board copper, which is why the rough floorplan comes before the
-schematic freezes.
+the layout).
 
-**The fab and the count are picked at the quote, with the real files,**
-each fab at its best discount (table in "What it costs"). Expect 22-24
-part types after phase 1's first pass (13 locked plus the mic, LED, SIM
-socket, u.FL, USB-C, connectors, fuses, bulk capacitor, inductors, sense
-resistor), not 18. JLC is cheapest only while its order stays under
-US$150, the limit of its postal line to Colombia: three boards on OSP
-with at most 20 part types, about US$180-187 landed. Past that JLC needs
-a courier and PCBWay wins at US$200-220: it charges no fee per part
-type, ships postal for free and assembles both faces for the same US$29.
+**The fab: PCBWay,** because it assembles both faces for its US$29
+offer (three boards, ENIG, about US$207-220 landed); JLC's two-face
+assembly lands at US$348-370 and is the fallback. The offer caps a
+board at 200 placements and promises nothing until review, so the
+schematic freeze counts placements (about 170-230 expected; empty
+footprints don't count) and PCBWay confirms in writing before the
+order. Expect 22-24 part types; PCBWay charges no fee per type.
 PCBWay buys parts by manufacturer number, so its quote must show the
 A7670SA-LASC sourced.
 
@@ -461,13 +456,15 @@ A7670SA-LASC sourced.
    load resistor, idle draw, Wi-Fi RSSI.
 3. **Rough floorplan:** which face points where, the dock contacts, the
    connector edges, the antennas, the jig's pads. Mario signs off the 3D
-   render before the schematic freezes.
-4. **Schematic freeze:** tests green, critics closed, the type count
-   reported, every target traced to a part or a test. Tier A parts
-   pre-bought into JLC's parts library the same day: stock is thin (584
-   modems, 792 amps on 2026-12-09).
-5. **Layout freeze:** a fresh critic, kicad-happy, JLC's DFM check and
-   its rotation preview; the test jig printed and fitted to the board's
+   render before the schematic freezes. Drawn 2026-12-09 (below);
+   waiting for his sign-off.
+4. **Schematic freeze:** tests green, critics closed, the type and
+   placement counts reported, every target traced to a part or a test.
+   Tier A stock checked the same day: stock is thin (584 modems, 792 amps at LCSC on
+   2026-12-09). PCBWay buys by manufacturer number; a part it can't
+   source is bought at LCSC and sent to it as customer-supplied stock.
+5. **Layout freeze:** a fresh critic, kicad-happy, the fab's DFM check
+   and a rotation check of the placement file; the test jig printed and fitted to the board's
    STEP.
 6. **Firmware ready before the boards land:** charger, gauge and key
    drivers, ship mode, the watchdog, PPP, and the board check list in
@@ -477,13 +474,61 @@ A7670SA-LASC sourced.
    the 0 Ω links closed one block at a time, each rail checked before
    the next.
 
+## Rough floorplan
+
+Drawn 2026-12-09 in the HX-1 model (`../enclosure/huxcase/board_floorplan.py`;
+`tests/test_board_floorplan.py` fits it to the case); the renders and the
+labelled plan are on the board page. Blocks are courtyards of part groups:
+the floorplan fixes faces, outline, holes, plugs, antennas and dock, and
+leaves placement inside each block to the layout. A fresh critic checked it.
+
+- **Two faces.** The board the case holds is about 3,140 mm² a face: the
+  free section above the speaker, inside the tub's screw blocks, the
+  USB-C boss and the lever's pivot. The courtyards total about 2,800
+  mm², 89 % of one face, where a first spin of this kind routes at 40-55
+  %. On two faces: 52 % front, 37 % back. No one-face layout exists: no
+  slot behind the board takes a separate modem board, and the cell
+  bridge leaves 2.1 mm behind it.
+- **Front, toward the faceplate (6 mm of room):** the heavy, tall parts,
+  reflowed last and right side up: modem (bottom centre, beside the
+  charger and the cell plugs), ESP32-S3 module (top left), USB-C,
+  charger, the modem's bulk capacitors, amp (beside the speaker). Also
+  what must face out: the mic under the faceplate's port, a light under
+  its light hole.
+- **Back, toward the cells:** light parts (at most 1.2 mm under the cell
+  bridge), the SIM, the jig's pads, and the plugs in the channel between
+  the cells, where every wire already comes up: cells × 2, the two NTCs,
+  speaker, dock, key; the lever's plug near its switch.
+- **What stays.** The board's front face stays where today's is, so the
+  USB-C meets its hole. The faceplate keeps its outside, both mic ports
+  (the second mic is an empty footprint) and the light hole; it is
+  reprinted with standoffs at the three new holes and without today's
+  centring posts. No keys on the board (the case has no key holes); boot
+  goes to a jig pad.
+- **Antennas.** The roof is the one place 15 mm from the cells (22 mm
+  from the cans) and away from his hand: the LTE flex dipole on its back
+  two thirds, the Wi-Fi flex on its front third near the module's u.FL.
+  The Wi-Fi one sits over the board's top edge, the floorplan's weakest
+  point: spin 1 measures its RSSI against today's walkie in the closed
+  case, and the fallback is the back wall above the cells.
+- **Dock.** Its pads can't be board copper: the board ends 44 mm above
+  the floor. A bought 4-pin magnetic pogo receptacle (hard-gold
+  contacts, magnets built in) sits in the floor between the cell
+  holders, wired to the dock plug. That changes the tub's base, so it
+  comes with spin 2's case revision; spin 1 tests it on a lead.
+- **Lights.** Seven WS2812s in a bar above the cells, where they light
+  the frosted top (four of today's seven sit behind the cell holders),
+  and one under the faceplate's light hole, under firmware control.
+- **The jig:** four pad groups on the back (power, ESP, the modem's USB,
+  audio), two 1.5 mm tooling holes, fiducials on both faces.
+
 ## Phases
 
 | #   | Phase             | Done when                                                                                                                                    |
 | --- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | Now, no board     | The 4G pocket router covers his network (T1.63); a Claro SIM in any phone at his bedside shows LTE signal                                    |
 | 1   | Schematic as code | Baseline measured; rough floorplan signed; `pcb test`, ERC and pin-table tests green; type count reported; critics closed; tier A pre-bought |
-| 2   | Layout            | DRC green with schematic parity; layout critics and JLC's DFM closed; the STEP passes the fit tests; the jig fits; firmware ready            |
+| 2   | Layout            | DRC green with schematic parity; layout critics and the fab's DFM closed; the STEP passes the fit tests; the jig fits; firmware ready            |
 | 3   | Spin 1            | Both fabs quoted; first power-up by the procedure; every target measured; PPP over UART works or the island stays empty                      |
 | 4   | Case + spin 2     | HX case revised; every target passes; a week on the bench; then it replaces his walkie                                                       |
 
@@ -512,17 +557,17 @@ case already holds two 18650s in spring holders, with a fuse per cell on
 the board. For his walkie the cells and holders exist: US$25 saved, about
 US$13 when cells must be bought.
 
-**Spin 1 landed in Colombia: about US$180-220 for three boards,** each
-fab at its best discount, from live quotes on 2026-12-09, Colombian IVA
-included. The row depends on the finish and the part-type count the
-design ends with:
+**Spin 1 landed in Colombia: about US$207-220 for three boards,** at
+PCBWay with ENIG and parts on both faces, which the floorplan settled
+(2026-12-09). Each fab at its best discount, from live quotes on
+2026-12-09, Colombian IVA included; JLC's cheaper rows needed one face:
 
 | Spin 1, three boards, landed with IVA | JLC US$     | PCBWay US$       |
 | ------------------------------------- | ----------- | ---------------- |
-| OSP, at most 20 part types            | **180-187** | 200-213          |
-| OSP, 22-24 part types                 | 222-230     | **200-213**      |
-| ENIG, any count                       | 228-250     | **207-220**      |
-| Parts on both faces                   | 348-370     | same as one face |
+| One face, OSP, at most 20 part types  | 180-187     | 200-213          |
+| One face, OSP, 22-24 part types       | 222-230     | 200-213          |
+| One face, ENIG                        | 228-250     | 207-220          |
+| **Both faces, ENIG (the floorplan)**  | 348-370     | **207-220**      |
 
 Best discount means:
 
@@ -542,7 +587,7 @@ the true value. Over that the cheapest is a courier at US$35-42; with
 IVA, crossing costs about US$28. Whether JLC counts the value before or
 after the coupon shows only at a signed-in checkout.
 
-The cheapest JLC order, item by item:
+The cheapest JLC order (one face, so ruled out by the floorplan), item by item:
 
 | Item                                          | US$         |
 | --------------------------------------------- | ----------- |
@@ -558,30 +603,24 @@ The cheapest JLC order, item by item:
 
 **How we order** (each rule is a saving, none costs a feature):
 
-- **Every part on one face.** JLC's Economic assembly places one side
-  only; two sides is Standard assembly: US$51 setup, a US$16 stencil,
-  fixtures, a fee on every part type including Basic, and a 70 mm
-  minimum board: about US$79 more, which also takes three boards past
-  US$200 and Colombia's 10 % duty (US$348-370 landed). PCBWay
-  assembles both faces for the same US$29; one face stays the rule
-  because it keeps JLC, the cheapest when it fits, in play. The ring and the mics go on the
-  parts face, or shine and listen through the board (reverse-mount LEDs,
-  bottom-port mics).
-- **JLC's defaults for the bare board, except the finish:** standard
+- **Both faces, at PCBWay.** The parts don't fit one face of the board
+  the case holds (the floorplan). PCBWay assembles both faces for the
+  same US$29. JLC's two-face Standard assembly adds a US$51 setup, a
+  US$16 stencil, fixtures and a fee on every part type, about US$79,
+  and takes three boards past US$200 and Colombia's 10 % duty
+  (US$348-370 landed): the fallback if PCBWay's review drops the offer.
+- **A standard bare board, ENIG:** standard
   4-layer stackup (the LTE feed is a coplanar line designed for it), 0.3
-  mm vias, no via in pad, no castellations, no impedance order. The
-  finish is OSP or ENIG, picked at the floorplan (the envelope above).
-- **As few extended part types as fit,** phase 1's cost test. At JLC
-  each costs US$3.07, and past 20 three boards leave the postal line,
-  where PCBWay (no fee per type) wins; expect 22-24 after the first
-  pass. A JLC Basic
-  or Preferred part wherever one fits (passives, diodes, the AO3401A
-  load switch), one connector family, one inductor value where two
-  blocks allow it. Each type dropped saves US$3.07.
-- **JLC's coupon and postal line:** the US$20 monthly PCBA coupon and
-  the desktop app's price (above), and the Global Standard Direct Line
-  while the order stays under US$150 and 1.5 kg. The flex LTE dipole and the Wi-Fi antenna ride in the same
-  box as JLC parts.
+  mm vias, no via in pad, no castellations, no impedance order. ENIG
+  (the envelope above).
+- **As few part types as fit,** phase 1's cost test: PCBWay charges no
+  fee per type, but each is a part to source and a line to check; at
+  JLC (the fallback) each costs US$3.07. A JLC Basic or Preferred part
+  wherever one fits (passives, diodes, the AO3401A load switch), one
+  connector family, one inductor value where two blocks allow it.
+- **PCBWay's offer and shipping:** the US$29 assembly, its free postal
+  line (US$16, deducted) and a new account's US$5 coupon. The flex
+  antennas ride in the same box.
 - **Goods under US$200** per order: Colombia charges no duty below that
   on courier imports, only IVA, which from China applies from the first
   dollar ([Nu](https://blog.nu.com.co/comprar-por-internet-en-colombia-impuestos-topes-y-reglas/),
@@ -591,7 +630,7 @@ The cheapest JLC order, item by item:
   the one the power-fault tests may kill, and is worth up to about
   US$40. At JLC it costs about US$33 while the order stays under US$150
   and about US$61 when it crosses; at PCBWay US$31-36.
-- **Quote both with the same files before paying.** PCBWay's assembly
+- **Quote both with the same files before paying,** and get PCBWay's written yes that the US$29 covers both faces at our placement count. PCBWay's assembly
   is US$29 for up to 20 boards, either face, with no fee per part type,
   and its postal shipping is free; its PCBs cost US$32 with HASL, US$56
   with OSP and US$62 with ENIG, and it prices parts only after review.
@@ -609,10 +648,10 @@ PCBWay; both sponsor student teams and open-source projects instead
 US$200 skip the IVA, would add US tariffs on Chinese boards. PCBWay's KiCad
 promotion (last year: 3 % off the bare board) is worth about US$1.
 
-| Assembled, order US$ landed | JLC, OSP, 18-20 types | PCBWay, OSP or ENIG |
+| Assembled, order US$ landed | JLC, one face (ruled out) | PCBWay, both faces, ENIG |
 | --------------------------- | --------------------- | ------------------- |
-| 2                           | 147-154               | 169-184             |
-| 3                           | 180-187               | 200-220             |
+| 2                           | 147-154                   | 176-184                  |
+| 3                           | 180-187                   | 207-220                  |
 
 Five go over US$200, where Colombia adds 10 % duty.
 
@@ -630,8 +669,8 @@ Five go over US$200, where Colombia adds 10 % duty.
   N8R8 (US$5.15 against 5.79).
 - **LM66100 ideal diodes** (Schottkys save US$0.35): 0.35 V lost on the
   dock, and the charger throttles at 4.5 V in.
-- **The light ring, the watchdog, the 4-layer board**: the family sees
-  the ring; the watchdog is how a hung board comes back with nobody
+- **The lights, the watchdog, the 4-layer board**: the family sees
+  the lights; the watchdog is how a hung board comes back with nobody
   there; LTE and Wi-Fi need the ground planes.
 
 **Why a mass-produced audio board sells for about US$15**: thousands per
@@ -658,7 +697,7 @@ SIM (COP 24k).
   layout it proves PPP over UART, the LTE-only lock and the modem's idle
   draw, which settles the one open tier A part, and the LTE firmware gets
   written before the boards exist. The critic's top recommendation.
-- **Money.** Two spins at about US$180-220 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
+- **Money.** Two spins at about US$207-220 each landed with IVA (above), and the SIM. No dev kits, no paid review unless spin 1 fails in the power
   path.
 
 Decided here, reversible: off on the dock is silent but charging (T1.57's
