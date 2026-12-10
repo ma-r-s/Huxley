@@ -6456,7 +6456,7 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 **DoD**: tests green, ruff, mypy; deployed with the token set; a real report from the phone answered `200` and logged `phone.status`; the first real reminder heard (read from the log: `phone.status say=remind`, then the proactive turn delivered).
 
-**Follow-up** (for huxley-watch, the alerts session): alert Mario when `client.phone.status` stops for 45+ min while the walkie is connected (the keeper is dead: the next phone restart would strand the walkie), and on `phone.hotspot_off` with `failures` >= 3.
+**Not doing**: an alert to Mario when `client.phone.status` stops for 45+ min or on `phone.hotspot_off` with `failures` >= 3 (Mario, 2026-12-09: "alert to me is not important"). The log lines stay, so it can be added to huxley-watch later if the keeper ever dies unnoticed.
 
 **Docs**: `docs/protocol.md` (HTTP: /events), `docs/skills/phone.md` (new), `docs/skills/{README,index}.md`, `server/skills/phone/README.md`, `clients/hotspot-keeper/README.md`, `scripts/pi/README.md` (both env vars), `CLAUDE.md` (layout, test command); the system skill's `get_battery` description.
 
