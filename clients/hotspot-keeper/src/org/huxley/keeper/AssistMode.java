@@ -4,6 +4,8 @@ import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import java.net.HttpURLConnection;
@@ -24,17 +26,23 @@ import java.util.concurrent.Executors;
  * The server check is a plain HTTP request to the talk URL: any answer
  * under 500 means the server is there (it refuses a non-WebSocket request,
  * and nobody is evicted); 5xx (the tunnel with nothing behind it) or no
- * answer means it isn't.
+ * answer means it isn't. Some failures only a press can see (the provider
+ * refuses the account, the server refuses the phone): TalkService then
+ * holds the button on Gemini for a while, and the check leaves it there.
  */
 final class AssistMode {
     private AssistMode() {}
 
     static final String GEMINI =
             "com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService";
-    /** On Gemini, the server is checked this often (KeeperService). */
+    /** On Gemini, the server is checked this often (its own alarm, Ticks.armAssist). */
     static final long RECHECK_MS = 2 * 60_000;
 
     private static final int TIMEOUT_MS = 10_000;
+    private static final String PREFS = "assist";
+    private static final String HOLD_UNTIL = "gemini_until"; // wall clock ms
+    /** The longest hold TalkService asks for: a clock that jumped can't make one longer. */
+    static final long MAX_HOLD_MS = 30 * 60_000L;
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
 
     /** "huxley", "gemini", or "off" (the role is someone else's). */
@@ -43,25 +51,42 @@ final class AssistMode {
         return ours(ctx).equals(current(ctx)) ? "huxley" : "gemini";
     }
 
-    static boolean onGemini(Context ctx) {
-        return "gemini".equals(state(ctx));
-    }
-
-    /** Points the button at Huxley (when it has a server to talk to) or Gemini. */
-    static synchronized void set(Context ctx, boolean huxley, String why, KeeperLog log) {
-        if (!holdsRole(ctx)) return;
+    /**
+     * Points the button at Huxley (when it has a server to talk to) or
+     * Gemini. True when the button now goes where asked.
+     */
+    static synchronized boolean set(Context ctx, boolean huxley, String why, KeeperLog log) {
+        if (!holdsRole(ctx)) return false;
         boolean toHuxley = huxley && configured(ctx);
         ComponentName want = toHuxley ? ours(ctx) : ComponentName.unflattenFromString(GEMINI);
-        if (want.equals(current(ctx))) return;
+        if (want.equals(current(ctx))) return huxley == toHuxley;
+        if (!toHuxley && !geminiInstalled(ctx)) {
+            log.w("assist.mode_failed why=" + why + " err=no_gemini");
+            return false;
+        }
         ContentResolver cr = ctx.getContentResolver();
         String value = want.flattenToShortString();
         try {
             Settings.Secure.putString(cr, "voice_interaction_service", value);
             Settings.Secure.putString(cr, "assistant", value);
-            log.i("assist.mode to=" + (toHuxley ? "huxley" : "gemini") + " why=" + why);
         } catch (SecurityException e) {
-            log.w("assist.mode_failed err=" + e.getMessage());
+            log.w("assist.mode_failed why=" + why + " err=" + e.getMessage());
+            return false;
         }
+        boolean ok = want.equals(current(ctx));
+        log.i("assist.mode to=" + (toHuxley ? "huxley" : "gemini") + " why=" + why + " ok=" + ok);
+        return ok && huxley == toHuxley;
+    }
+
+    /**
+     * Gemini for at least `minutes`, whatever the server check says: for
+     * failures only a press can see. True when the button is now on Gemini.
+     */
+    static boolean hold(Context ctx, int minutes, String why, KeeperLog log) {
+        long until = System.currentTimeMillis() + minutes * 60_000L;
+        prefs(ctx).edit().putLong(HOLD_UNTIL, until).apply();
+        log.i("assist.hold min=" + minutes + " why=" + why);
+        return set(ctx, false, why, log);
     }
 
     /** Checks the server off the main thread and sets the mode from the answer. */
@@ -83,23 +108,54 @@ final class AssistMode {
                 c.setConnectTimeout(TIMEOUT_MS);
                 c.setReadTimeout(TIMEOUT_MS);
                 c.setUseCaches(false);
+                c.setInstanceFollowRedirects(false); // a captive portal's 302 is not the server
                 code = c.getResponseCode();
             } catch (Exception e) {
                 err = e.getClass().getSimpleName() + ":" + e.getMessage();
             } finally {
                 if (c != null) c.disconnect();
             }
-            boolean up = code > 0 && code < 500;
+            boolean up = code > 0 && code < 500 && (code < 300 || code >= 400);
+            long now = System.currentTimeMillis();
+            long heldMs = prefs(app).getLong(HOLD_UNTIL, 0) - now;
+            if (heldMs > MAX_HOLD_MS) {
+                heldMs = MAX_HOLD_MS;
+                prefs(app).edit().putLong(HOLD_UNTIL, now + MAX_HOLD_MS).apply();
+            }
             log.i("assist.check why=" + why + " up=" + up + " http=" + code
-                    + (err.isEmpty() ? "" : " err=" + err) + " ms=" + (SystemClock.elapsedRealtime() - t0));
+                    + (err.isEmpty() ? "" : " err=" + err)
+                    + (heldMs > 0 ? " held_s=" + heldMs / 1000 : "")
+                    + " ms=" + (SystemClock.elapsedRealtime() - t0));
+            if (up && heldMs > 0) {
+                set(app, false, "held", log);
+                Ticks.armAssist(app, Math.max(RECHECK_MS, heldMs + 1_000));
+                return;
+            }
             set(app, up, up ? "server_up" : "server_down", log);
-            // On Gemini, look again soon (the hotspot check's alarm).
-            if (!up) Ticks.arm(app, RECHECK_MS);
+            if (!up) Ticks.armAssist(app, RECHECK_MS);
         });
+    }
+
+    /** The next check soon, on its own alarm (the hotspot's keeps its schedule). */
+    static void armRecheck(Context ctx) {
+        Ticks.armAssist(ctx, RECHECK_MS);
     }
 
     static boolean configured(Context ctx) {
         return !ctx.getString(R.string.talk_url).isEmpty();
+    }
+
+    private static boolean geminiInstalled(Context ctx) {
+        try {
+            ctx.getPackageManager().getServiceInfo(ComponentName.unflattenFromString(GEMINI), 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     private static boolean holdsRole(Context ctx) {

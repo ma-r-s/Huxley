@@ -161,7 +161,9 @@ he stops talking.
   words or word starts; the contact's default number, else a mobile) and
   answers `dialing`, `ambiguous` with the names, `not_found` or
   `no_permission`. The contact list never leaves the phone. It dials
-  (`TelecomManager.placeCall`) once the answer has been said.
+  (`TelecomManager.placeCall`) once the answer has been said, unless the
+  server cancelled it (`phone.call_cancel`: the app answered after the
+  server had given up waiting) or a new hold came first.
 - **No server: Gemini.** Only the system's own hold can open Gemini over the
   lock screen (an app starting it gets no window, or Google's "choose an
   assistant" page while it isn't the assistant: both measured). So the app
@@ -174,7 +176,27 @@ he stops talking.
   and opens Gemini on the unlocked phone through `WakeActivity`, about 1 s
   after the press, with no Huxley sound first if he heard none. Measured end
   to end on the phone, locked and dark: no server, Gemini listening in 1 s;
-  server back, the button is Huxley's again at the next check.
+  server back, the button is Huxley's again at the next check. The 2-minute
+  recheck has its own alarm, so it never delays the hotspot's. HyperOS lines
+  inexact alarms up on 5-minute steps, so in practice it comes 2-5 min after
+  it was set (measured).
+- **Failures only a press can see** also go to Gemini, and the button stays
+  there for a while even though the server answers the check: the server
+  refuses the phone (an HTTP 4xx upgrade: 30 min), no voice session within
+  6 s of the press (10 min), a protocol mismatch (30 min), or the provider
+  refusing the account (the server's spoken "can't right now", then 30 min).
+  No answer at all (15 s after he stops, or the server's wait blips stopping
+  for 5 s) holds it 5 min. A press that never speaks is ended by closing the
+  socket without `ptt_stop`; the server drops a press its client left
+  (`coord.press_abandoned`). Any failure inside the app's own code ends in
+  Gemini (or the error sound), never in a dead app. A press the server dropped
+  (too short, silent) is the falling tone. A connection that dies mid-answer
+  is the error tone.
+- **A bad uplink never freezes it.** Everything runs on one thread that never
+  blocks: the socket has its own writer thread, a write stuck for 3 s (or
+  512 KB queued) closes the socket, and the reader gives up after 60 s of
+  silence (the server pings every 20 s). A mic that stops delivering is the
+  error tone, not a silent wait.
 
 Build and switch:
 
@@ -188,7 +210,8 @@ KEEPER_TALK_URL=wss://<server> ./build.sh   # or put KEEPER_TALK_URL (and KEEPER
 
 **Testing against a server on the Mac**, over the USB cable:
 `KEEPER_TALK_URL=ws://localhost:8766` and `adb reverse tcp:8766 tcp:8766`
-(plain HTTP is allowed to localhost only, `res/xml/network_security.xml`).
+(plain `ws://` is accepted for localhost only, by `build.sh` and by
+`res/xml/network_security.xml`; anything else must be `wss://`).
 Unplugged, the server is unreachable and the hold goes to Gemini.
 `KEEPER_TALK_INJECT=1` builds a test app that plays
 `/sdcard/Android/data/org.huxley.keeper/files/inject.wav` (PCM16 24 kHz mono,
@@ -196,13 +219,21 @@ Unplugged, the server is unreachable and the hold goes to Gemini.
 `say -o` and ffmpeg, so a test plays nothing on the Mac. Press with
 `adb shell input keyevent --longpress KEYCODE_POWER`.
 
+`tests/run.sh` tests the Android-free parts on the Mac (contact matching;
+the WebSocket client against a local server, including an uplink that stops
+taking data), no phone needed.
+
 Logs (`adb logcat -s HotspotKeeper`, and the app's log file): `assist.show`,
 `talk.press`, `talk.listen` (floor), `talk.connected`, `talk.state`,
 `talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
-mic_silenced; speech, floor and peak dB), `talk.follow_up`, `talk.call`
-(status and count only, never names), `talk.dial`, `talk.fallback`,
-`talk.done`; `assist.check` (up, HTTP code), `assist.mode` (to, why). Each
-report to the server carries `assistant` = `huxley`, `gemini` or `off`.
+mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
+`talk.call` (status and count only, never names), `talk.call_cancelled`,
+`talk.dial`, `talk.press_dropped`, `talk.refused`, `talk.no_answer`,
+`talk.closed` (why), `talk.connect_failed` (HTTP code), `talk.speaking_stuck`,
+`talk.crash` (exception and where), `talk.fallback` (why, heard_tone,
+hold_min), `talk.done` (why); `assist.check` (up, HTTP code,
+held_s), `assist.mode` (to, why, ok), `assist.hold`, `assist.press_failed`.
+Each report to the server carries `assistant` = `huxley`, `gemini` or `off`.
 
 Left alone: the 3 s very long press still opens the power menu, as it did
 with Gemini.

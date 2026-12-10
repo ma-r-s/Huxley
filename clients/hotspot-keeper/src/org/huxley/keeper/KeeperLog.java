@@ -18,6 +18,8 @@ import java.util.Locale;
 final class KeeperLog {
     private static final String TAG = "HotspotKeeper";
     private static final long MAX_BYTES = 256 * 1024;
+    // Every instance writes the same file, from several threads.
+    private static final Object LOCK = new Object();
     private final File file;
 
     KeeperLog(Context context) {
@@ -35,16 +37,18 @@ final class KeeperLog {
         write("W " + line);
     }
 
-    private synchronized void write(String line) {
+    private void write(String line) {
         if (file == null) return;
         String ts = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(new Date());
-        try {
-            if (file.length() > MAX_BYTES) trim();
-            try (FileWriter w = new FileWriter(file, true)) {
-                w.write(ts + " " + line + "\n");
+        synchronized (LOCK) {
+            try {
+                if (file.length() > MAX_BYTES) trim();
+                try (FileWriter w = new FileWriter(file, true)) {
+                    w.write(ts + " " + line + "\n");
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "log.write_failed " + e);
             }
-        } catch (IOException e) {
-            Log.w(TAG, "log.write_failed " + e);
         }
     }
 

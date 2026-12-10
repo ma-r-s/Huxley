@@ -34,7 +34,10 @@ if [ -f "$ENV_FILE" ]; then
 fi
 KEEPER_TALK_URL=${KEEPER_TALK_URL_ENV:-$KEEPER_TALK_URL}
 KEEPER_TALK_TOKEN=${KEEPER_TALK_TOKEN_ENV:-$KEEPER_TALK_TOKEN}
-[[ -z "$KEEPER_TALK_URL" || "$KEEPER_TALK_URL" =~ ^wss?://[A-Za-z0-9.:/_?=\&-]+$ ]] || { echo "bad KEEPER_TALK_URL" >&2; exit 1; }
+# wss:// anywhere; plain ws:// only to this phone itself (adb reverse, tests).
+[[ -z "$KEEPER_TALK_URL" || "$KEEPER_TALK_URL" =~ ^wss://[A-Za-z0-9.:/_?=\&-]+$ \
+   || "$KEEPER_TALK_URL" =~ ^ws://(localhost|127\.0\.0\.1)(:[0-9]+)?(/[A-Za-z0-9./_?=\&-]*)?$ ]] \
+   || { echo "bad KEEPER_TALK_URL (wss://, or ws:// to localhost only)" >&2; exit 1; }
 [[ -z "$KEEPER_TALK_TOKEN" || "$KEEPER_TALK_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "bad KEEPER_TALK_TOKEN" >&2; exit 1; }
 [[ "$KEEPER_TALK_INJECT" =~ ^[01]$ ]] || { echo "bad KEEPER_TALK_INJECT" >&2; exit 1; }
 [[ -z "$KEEPER_REPORT_URL" || "$KEEPER_REPORT_URL" =~ ^https://[A-Za-z0-9./_-]+$ ]] || { echo "bad KEEPER_REPORT_URL" >&2; exit 1; }

@@ -4,10 +4,17 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** The periodic alarm: runs a check, or brings the service back if it is gone. */
+/**
+ * The periodic alarms: the hotspot check (or bringing the service back if
+ * it is gone), and the assistant recheck.
+ */
 public class TickReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (Ticks.ACTION_ASSIST.equals(intent.getAction())) {
+            AssistMode.check(context, "recheck", new KeeperLog(context));
+            return;
+        }
         KeeperService s = KeeperService.instance;
         if (s != null) {
             s.check("tick");

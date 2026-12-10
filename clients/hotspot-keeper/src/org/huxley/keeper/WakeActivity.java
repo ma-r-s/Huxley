@@ -15,6 +15,17 @@ public class WakeActivity extends Activity {
     static final String EXTRA_OPEN = "open";
     static final String OPEN_GEMINI = "gemini";
 
+    /** Opens Gemini on the unlocked phone (the button already goes to it). */
+    static void openGemini(android.content.Context ctx) {
+        try {
+            ctx.startActivity(new Intent(ctx, WakeActivity.class)
+                    .putExtra(EXTRA_OPEN, OPEN_GEMINI)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            new KeeperLog(ctx).w("ui.open_gemini_failed err=" + e.getClass().getSimpleName());
+        }
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);

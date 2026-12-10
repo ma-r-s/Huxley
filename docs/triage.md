@@ -6558,12 +6558,72 @@ Measured on his phone the same day (call log, usage stats):
   - a press with no server switches the button to Gemini, unlocks the phone (it has no PIN) and opens Gemini: listening 1 s after the hold, with no Huxley sound;
   - the server back: the button returns to Huxley at the next check (3.5 min after the outage press; Android delays inexact alarms).
 
+**Code review (fresh agent, 15 findings), and what was done (v8)**:
+
+- **A stalled mobile uplink froze the button for minutes.** Sends blocked the one thread everything runs on. Now the socket has its own writer thread. A write stuck for 3 s (or 512 KB queued) closes the socket, and the reader gives up after 60 s of silence. A Mac test proves it: a server that stops reading closes the socket in about 4 s, and no send blocks.
+- **Some answers left the session open forever.** These were a refused account, a dropped press, a model that never answers, and the 30 s wait-cue cap. One tick every 250 ms now drives every timeout:
+  - a dropped press (`audio_clear`, then nothing for 2.5 s) is the falling tone;
+  - the "can't right now" clip (`audio_clear`, then audio with no `model_speaking`) is a refusal;
+  - nothing 15 s after he stops, or the wait blips stopping for 5 s, is no answer.
+- **A refused account kept the button on Huxley, so he couldn't call anyone.** Failures only a press can see now move the button to Gemini and hold it there, even while the server answers the check: a refusal for 30 min, no voice session for 10 min, a 4xx upgrade for 30 min.
+- **Smaller fixes:**
+  - a late call answer can't dial after the server said no call (`phone.call_cancel`);
+  - a new hold disarms a pending call;
+  - the listen tone survives an `audio_clear`;
+  - a dead mic is the error tone;
+  - the 2-minute recheck has its own alarm, so it no longer delays the hotspot's;
+  - a refused foreground start goes to Gemini;
+  - Gemini must be installed, and the setting is read back, before the app opens Gemini;
+  - plain `ws://` only to localhost;
+  - the log has one lock for all writers;
+  - speaker chunks from before a flush never play.
+- Contact matching moved to `ContactMatch.java`. It and the socket client have Mac tests (`tests/run.sh`, 36 checks).
+
+**Found by re-running the call on v8: the call tool was offered but never ran.** This was a framework bug: `SkillRegistry` indexed tools at registration, before `setup()`, and the phone skill only adds `call_phone_contact` once setup reads `calls: true`. The model was offered the tool, and every call failed with `SkillNotFoundError` and "no se pudo completar la llamada". The 62 ms `not_found` measured above was from before `calls` became opt-in, and the skill's tests call the skill directly, so neither caught it. Now the registry indexes again after `setup_all` and `reconfigure_all`. Two SDK tests fail without the fix.
+
+**Re-measured on v8** (same set-up): the time question, end to end. The unknown name went `not_found` in 96 ms, the model said so, the mic reopened, and the session ended by itself. With the server stopped, a press went to Gemini, with no Huxley tone and Gemini listening over the lock screen. Then, with a server running on an invalid OpenAI key, it answered the check but couldn't open a session. The press got the error tone after 6 s, Gemini opened, and the button stayed on Gemini through two checks that saw the server up. It went back to Huxley 4 min after the 10-minute hold ended. HyperOS lines the alarms up on 5-minute steps: both rechecks fired at :59.9, five minutes apart.
+
+**Second code review (fresh agent, on v8: 15 findings), and what was done (v9)**:
+
+- **A press the phone abandoned stayed open on the server (high, a framework bug).** When the phone ended a press nobody spoke in, it closed the socket with no `ptt_stop`. The server only ends a turn on `ptt_stop`, so the turn stayed LISTENING until the next press. Meanwhile:
+  - every reminder waited behind it;
+  - the radio it paused never came back;
+  - its audio (our tone and 7 s of room) went out ahead of the next press's words.
+
+  The same happens when the walkie loses Wi-Fi mid-press. Now the coordinator drops a press its client left (`coord.press_abandoned`: input buffer cleared, turn ended, held content resumes). A new press also clears the audio of one never committed. 5 new tests, 3 of which fail without the fix. One old test pressed, left, then sent `ptt_stop` from the client that had left; it now does that with a committed press. Measured on the phone: a quiet press ends at 7 s, and the server logs `press_abandoned`.
+
+- **The press's own interrupt was read as a dropped or refused press.** This happened when he finished speaking before the session was up, so the whole press went out at once. Now an `audio_clear` counts only after the server has sent two statuses since our `ptt_start` (it sends one per `ptt_start` and one per `ptt_stop`, in order).
+- **A crash in the talk thread killed the app, the hotspot keeper with it.** Every callback now runs guarded: a failure ends in Gemini, or the error sound if there's no speaker. The clock re-arms itself first.
+- **Smaller fixes:**
+  - no "I hear you" tone after a mic failure;
+  - "silenced" is now counted in frames received, not in time since the mic started;
+  - a 2 MB send backlog (about 30 s of speech) instead of 512 KB;
+  - the foreground service is entered before it stops on failure;
+  - a stalled `model_speaking` is the error tone after 20 s;
+  - no follow-up on a question asked before a stream;
+  - a failed dial is the error tone, not silence;
+  - the session's own timers are cleared by token, so a press can no longer be lost while a session ends;
+  - Gemini no longer opens when the socket closes with no press waiting;
+  - a call request that arrives during a new press is answered but never dialled;
+  - the hold is capped at 30 min, so a clock jump can't stretch it;
+  - same-sounding names ("María", "Maria") are one contact;
+  - no answer now holds Gemini for 5 min.
+- Not done: Opus instead of base64 PCM (about 512 kbps up). It goes with measuring his 4G uplink before go-live.
+
+**Re-measured on v9**: a quiet press (`press_abandoned`), the time question, the unknown name with its follow-up, and the outage fallback all pass.
+
 **Left**:
 
 - Mario's own test, with his voice, over USB.
 - Calling a real contact: never tried, because it would ring someone.
+- **Before the phone goes back to him**, whatever else happens:
+  - `assistant.sh off`: the test build points at `ws://localhost`;
+  - its sound back. It was muted for these tests (Mario: too loud): call, system, ring, music and notification at 0 and muted, alarm at 1, ringer SILENT. Before, call was 11 and the others 15. A silent ringer means he misses his calls.
+- **The production server needs 284f4081 and 90375876** (deploy) before the phone goes live. The second also fixes the walkie today: a press it loses mid-way (Wi-Fi) blocks reminders until its next press.
+- **Proactive turns (reminders, charge reminders) are heard only at his next hold.** The phone connects only while he holds the button. That is fine for a test. It must change (a connection kept open, or a push that starts one) before the phone replaces the walkie.
 - Before the phone goes live:
   - its role on the production server (a device token for the phone, and what happens to the walkie);
   - the persona: phone calls replacing Telegram calls in Abuelo's prompt;
   - `wss` and the token in the build;
-  - the critic's items not yet done (above).
+  - the critic's items not yet done (above);
+  - **a quiet up-check.** The phone's check is a plain HTTP GET to the talk URL. On a server without a device token, `websockets` logs it as an ERROR with a traceback ("opening handshake failed"). With a token, it is a `server.auth.refused` warning from outside. That is one line per check: every 15 min, and every 2 min during an outage. The watch's alerts ignore both (checked), but they bury real problems. The fix: the check sends the phone's token, and the server answers an authorised plain GET with a quiet 426.

@@ -23,8 +23,17 @@ public final class AssistSession extends VoiceInteractionSession {
         super.onShow(args, showFlags);
         current = new WeakReference<>(this);
         int type = args == null ? -1 : args.getInt("invocation_type", -1);
-        new KeeperLog(getContext()).i("assist.show type=" + type + " flags=" + showFlags);
-        TalkService.press(getContext());
+        KeeperLog log = new KeeperLog(getContext());
+        log.i("assist.show type=" + type + " flags=" + showFlags);
+        try {
+            TalkService.press(getContext());
+        } catch (RuntimeException e) {
+            // The system refused the service: this press goes to Gemini.
+            log.w("assist.press_failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
+            hide();
+            if (AssistMode.set(getContext(), false, "press_failed", log)) WakeActivity.openGemini(getContext());
+            AssistMode.armRecheck(getContext());
+        }
     }
 
     /** Called by TalkService once it is in the foreground. */

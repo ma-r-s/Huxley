@@ -21,6 +21,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.ContactsContract;
@@ -29,14 +30,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -45,18 +44,22 @@ import org.json.JSONObject;
  * One conversation with Huxley per hold of the power button (T1.67).
  *
  * The phone's assistant session (AssistSession) starts this service on every
- * hold. It plays a short rising tone, listens, and decides on the phone when
- * the user has finished speaking (an energy detector: the power button's
- * release never reaches an app, so silence ends the turn, as with Gemini).
- * Meanwhile it opens the Huxley voice socket (docs/protocol.md) and sends
- * `ptt_start`, the audio, `ptt_stop`, then plays the answer on the
- * loudspeaker. A radio or book keeps playing until it ends or the next hold.
- * A `phone.call` request is matched against the phone's own contacts and
- * dialled once the answer has been said. With no server in 5 s it hands
- * over to Gemini, so he can still call people.
+ * hold. It records from the press, plays a short rising tone once the server
+ * answers, and decides on the phone when he has finished speaking (an
+ * energy detector: the power button's release never reaches an app, so
+ * silence ends the turn, as with Gemini). It talks over the Huxley voice
+ * socket (docs/protocol.md): `ptt_start`, the audio, `ptt_stop`, then plays
+ * the answer on the loudspeaker. An answer that ends in a question opens the
+ * mic again. A `phone.call` request is matched against the phone's own
+ * contacts and dialled once the answer has been said.
  *
- * Everything runs on one thread ("talk"); the mic, the socket's reader and
- * the speaker each have their own and post to it.
+ * When Huxley can't take the press (no server, no voice session, an account
+ * the provider refuses, no answer), the button goes to Gemini (AssistMode)
+ * and Gemini opens, so he can still call people.
+ *
+ * Everything runs on one thread ("talk"). The mic, the speaker and the
+ * socket each have their own threads and post to it; nothing on it blocks.
+ * One tick every TICK_MS drives every timeout and the end of the session.
  */
 public final class TalkService extends Service {
     static final String ACTION_PRESS = "org.huxley.keeper.PRESS";
@@ -65,45 +68,69 @@ public final class TalkService extends Service {
     private static final int FRAME = 480; // 20 ms
     private static final int CHUNK_FRAMES = 5; // 100 ms per audio message
     private static final int PROTOCOL = 2;
+    private static final long TICK_MS = 250;
 
     // End of speech, tuned for an old man who pauses mid-sentence.
     private static final long SPEECH_START_MS = 160;
     private static final long END_SILENCE_MS = 2_000;
     private static final long NO_SPEECH_MS = 7_000;
+    private static final long MAX_TURN_MS = 30_000;
+    // No frames from the mic this long past the cap: it died under us.
+    private static final long MIC_STUCK_MS = MAX_TURN_MS + 3_000;
+    private static final double SPEECH_OVER_FLOOR_DB = 12;
+    private static final double SILENCE_OVER_FLOOR_DB = 8;
+    private static final double MIN_SPEECH_DB = -55;
     // After an answer that ends in a question: the mic opens again (with
     // the same tone) for this long, so he can just answer it.
     private static final long FOLLOW_NO_SPEECH_MS = 6_000;
     private static final int MAX_FOLLOW_UPS = 3;
-    // The mic runs from the press (he talks straight away), but the first
-    // part is the tone itself: no speech detection over it.
+    // The mic runs from the press (he talks straight away), but the tone
+    // itself is in the recording: no speech detection over it.
     private static final long TONE_GUARD_MS = 350;
     // All-zero input this long: the system is silencing our capture.
     private static final long SILENCED_MS = 600;
-    private static final long MAX_TURN_MS = 30_000;
-    private static final double SPEECH_OVER_FLOOR_DB = 12;
-    private static final double SILENCE_OVER_FLOOR_DB = 8;
-    private static final double MIN_SPEECH_DB = -55;
+    // No connection by then: the tone plays anyway (it is probably coming).
+    private static final long TONE_WAIT_MS = 1_500;
 
-    // From the press to a live voice session (hello, then CONVERSING; the
-    // server's first connection of a while opens one with OpenAI).
-    private static final long HELLO_TIMEOUT_MS = 6_000;
+    // From the press to a live voice session (hello, then CONVERSING).
+    private static final long READY_TIMEOUT_MS = 6_000;
+    // After ptt_stop: nothing at all this long is no answer.
     private static final long ANSWER_TIMEOUT_MS = 15_000;
+    // The server's wait cue blips every 1.5 s until the answer: a gap this
+    // long means it stopped (its 30 s cap) with no answer.
+    private static final long CUE_GAP_MS = 5_000;
+    // The server dropped the press (silent, too short): an audio_clear and
+    // then nothing this long. A refusal is an audio_clear and a clip.
+    private static final long DROPPED_MS = 2_500;
     // Nothing playing this long after an answer: the session ends. Long
     // enough for a waiting reminder that fires at the turn's end to start.
     private static final long IDLE_GRACE_MS = 3_000;
     private static final long FOLLOW_GRACE_MS = 300;
+    // model_speaking stayed true with nothing playing this long: the
+    // provider stalled mid-answer.
+    private static final long SPEAKING_STUCK_MS = 20_000;
     private static final long MAX_SESSION_MS = 4 * 60 * 60 * 1000L;
 
-    // No connection by then: the tone plays anyway (it is probably coming).
-    private static final long TONE_WAIT_MS = 1_500;
+    // How long the button stays on Gemini after a failure the server check
+    // can't see (it answers HTTP but can't take a press).
+    private static final int REFUSED_HOLD_MIN = 30;
+    private static final int NO_SESSION_HOLD_MIN = 10;
+    private static final int NO_ANSWER_HOLD_MIN = 5;
+
     private static final String CHANNEL = "talk";
 
     private Handler h;
+    private Handler main;
     private KeeperLog log;
     private PowerManager.WakeLock wake;
     private AudioManager audio;
     private AudioFocusRequest focus;
     private Player player;
+    // Main thread writes; the talk thread reads (finishing).
+    private volatile int lastStartId;
+    // Token of the session's own timers (tick, tone, hand-over), removed
+    // together when it ends; presses and socket messages are never removed.
+    private final Object timers = new Object();
 
     // The session (one socket, any number of presses).
     private WsClient ws;
@@ -111,22 +138,32 @@ public final class TalkService extends Service {
     private int wsGen;
     private boolean connecting;
     private boolean helloOk;
-    // The server takes a press only once its voice session is up
-    // (state CONVERSING); an IDLE one is started with wake_word.
+    // The server takes a press only once its voice session is up (state
+    // CONVERSING); an IDLE one is started with wake_word.
     private boolean ready;
     private boolean wakeSent;
+    private long readyDeadline;
     private long sessionAt;
     private int press;
+    // Handing over to Gemini: nothing else may end the session meanwhile.
+    private boolean ending;
 
     // The current press.
     private Mic mic;
     private boolean listening;
     private boolean pttSent;
+    // Statuses since our ptt_start: the server sends one as it takes the
+    // ptt_start and one as it takes the ptt_stop, in the order it reads
+    // them, so an audio_clear before the second is the press's own
+    // interrupt, never a drop or a refusal.
+    private int statusSinceStart;
+    private int framesSeen;
     private boolean stopPending;
     private final List<String> preHello = new ArrayList<>();
     private final ByteBuilder chunk = new ByteBuilder();
     private int chunkFrames;
     private long micAt;
+    private long lastFrameAt;
     private double floorDb = -60;
     private double peakDb = -120;
     private boolean heardSignal;
@@ -144,13 +181,19 @@ public final class TalkService extends Service {
     // The answer.
     private boolean awaitingAnswer;
     private long pttStopAt;
+    private long clearedAt;
+    private long sideAudioAt;
     private boolean modelSpeaking;
+    private long speakingAt;
     private boolean streamActive;
     private long lastAudioAt;
+    private long idleSince;
+    private String lastAssistant;
+
+    // A call the server asked for, dialled once the answer has been said.
+    private String callId;
     private String callNumber;
     private String callName;
-    private String lastAssistant;
-    private long idleSince;
 
     @Override
     public void onCreate() {
@@ -158,6 +201,7 @@ public final class TalkService extends Service {
         HandlerThread t = new HandlerThread("talk");
         t.start();
         h = new Handler(t.getLooper());
+        main = new Handler(Looper.getMainLooper());
         log = new KeeperLog(this);
         audio = getSystemService(AudioManager.class);
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -166,6 +210,7 @@ public final class TalkService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_fg)
                 .setContentTitle("Huxley")
@@ -176,12 +221,34 @@ public final class TalkService extends Service {
                     | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         } catch (RuntimeException e) {
             log.w("talk.fgs_failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
-            stopSelf();
+            try {
+                // A service started for the foreground must enter it before
+                // it stops, or the system kills the app (and the keeper).
+                startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } catch (RuntimeException e2) {
+                log.w("talk.fgs_failed_again err=" + e2.getClass().getSimpleName());
+            }
+            AssistSession.hideCurrent();
+            if (AssistMode.set(this, false, "fgs_failed", log)) {
+                WakeActivity.openGemini(this);
+            } else {
+                Tones.errorNow();
+            }
+            AssistMode.armRecheck(this);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
         AssistSession.hideCurrent();
-        if (intent != null && ACTION_PRESS.equals(intent.getAction())) h.post(this::onPress);
+        if (intent != null && ACTION_PRESS.equals(intent.getAction())) h.post(safe(this::onPress));
         return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        h.post(safe(() -> finishSession("destroyed")));
+        h.getLooper().quitSafely();
+        super.onDestroy();
     }
 
     @Override
@@ -193,45 +260,55 @@ public final class TalkService extends Service {
 
     private void onPress() {
         press++;
-        boolean live = ws != null && ready;
-        log.i("talk.press n=" + press + " live=" + live + " stream=" + streamActive
+        log.i("talk.press n=" + press + " live=" + (ws != null && ready) + " stream=" + streamActive
                 + " speaking=" + modelSpeaking);
-        if (sessionAt == 0) {
-            sessionAt = SystemClock.elapsedRealtime();
-            PowerManager pm = getSystemService(PowerManager.class);
-            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "huxley:talk");
-            wake.acquire(MAX_SESSION_MS);
-            player = new Player();
-            requestFocus();
-            h.postDelayed(this::watchdog, 250);
-        }
+        if (sessionAt == 0) startSession();
+        if (ending) return; // already handing over to Gemini
         if (listening) stopMic();
         player.clear();
         awaitingAnswer = false;
-        callNumber = null;
-        callName = null;
+        clearedAt = sideAudioAt = idleSince = 0;
+        disarmCall();
         followUps = 0;
         toneAt = 0;
-        if (ws == null && !connecting) connect();
+        if (ws == null && !connecting) {
+            connect();
+        } else if (!ready && readyDeadline == 0) {
+            readyDeadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS;
+        }
+        startListening(false);
         // The tone means "Huxley hears you": it waits for the server (at most
         // TONE_WAIT_MS), so in an outage he hears only Gemini's.
-        startListening(false);
         if (ws != null) {
             playListenTone();
         } else {
             tonePending = true;
             final int n = press;
-            h.postDelayed(() -> {
-                if (n == press && tonePending && sessionAt != 0) playListenTone();
-            }, TONE_WAIT_MS);
+            h.postDelayed(safe(() -> {
+                if (n == press && tonePending && sessionAt != 0 && !ending) playListenTone();
+            }), timers, TONE_WAIT_MS);
         }
+    }
+
+    private void startSession() {
+        sessionAt = SystemClock.elapsedRealtime();
+        ending = false;
+        PowerManager pm = getSystemService(PowerManager.class);
+        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "huxley:talk");
+        wake.acquire(MAX_SESSION_MS);
+        player = new Player();
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(Player.ATTRS)
+                .build();
+        audio.requestAudioFocus(focus);
+        h.postDelayed(safe(this::tick), timers, TICK_MS);
     }
 
     private void playListenTone() {
         tonePending = false;
         toneAt = SystemClock.elapsedRealtime();
         guardUntil = toneAt + Tones.LISTEN.length / 2 * 1000L / SR + TONE_GUARD_MS;
-        player.tone(Tones.LISTEN);
+        player.write(Tones.LISTEN);
     }
 
     private void startListening(boolean follow) {
@@ -245,13 +322,14 @@ public final class TalkService extends Service {
         heardSignal = false;
         pttSent = false;
         stopPending = false;
+        framesSeen = 0;
         preHello.clear();
         chunk.reset();
         chunkFrames = 0;
         speech = false;
         loudMs = quietMs = speechMs = 0;
         floorDb = getSharedPreferences("talk", MODE_PRIVATE).getFloat("floor_db", -60f);
-        micAt = SystemClock.elapsedRealtime();
+        micAt = lastFrameAt = SystemClock.elapsedRealtime();
         if (ready) sendPttStart();
         mic = new Mic();
         mic.start();
@@ -261,22 +339,22 @@ public final class TalkService extends Service {
 
     // ---- mic + end of speech ----
 
-    private void onFrame(byte[] pcm, double db, boolean zero) {
-        if (!listening) return;
+    private void onFrame(Mic from, byte[] pcm, double db, boolean zero) {
+        if (from != mic || !listening) return;
         long now = SystemClock.elapsedRealtime();
+        lastFrameAt = now;
         long t = now - micAt;
+        framesSeen++;
         heardSignal |= !zero;
         chunk.add(pcm);
         if (++chunkFrames >= CHUNK_FRAMES) {
             String msg = audioMessage(chunk.take());
             chunkFrames = 0;
-            if (pttSent) {
-                ws.send(msg);
-            } else {
-                preHello.add(msg);
-            }
+            if (pttSent) send(msg);
+            else preHello.add(msg);
         }
-        if (!heardSignal && t >= SILENCED_MS) {
+        // Counted in frames received, not time: a mic slow to start is not silenced.
+        if (!heardSignal && framesSeen * 20L >= SILENCED_MS) {
             endListening("mic_silenced");
             return;
         }
@@ -308,22 +386,26 @@ public final class TalkService extends Service {
     }
 
     private void endListening(String why) {
+        if (!listening) return;
+        tonePending = false; // nothing listens any more: no "I hear you" after this
         long t = SystemClock.elapsedRealtime() - micAt;
         if (chunkFrames > 0) {
             String msg = audioMessage(chunk.take());
             chunkFrames = 0;
-            if (pttSent) ws.send(msg);
+            if (pttSent) send(msg);
             else preHello.add(msg);
         }
         stopMic();
         log.i("talk.end n=" + press + " why=" + why + " follow=" + followUp + " ms=" + t
                 + " speech_ms=" + speechMs + " floor_db=" + Math.round(floorDb)
                 + " peak_db=" + Math.round(peakDb) + " connected=" + ready);
-        if ("mic_silenced".equals(why)) {
-            // The system gives us zeros (a call, another app recording).
+        if ("mic_silenced".equals(why) || "mic_failed".equals(why)) {
+            // No usable mic (a call, another app, audioserver trouble). The
+            // press is dropped by leaving; the session ends after the tone.
+            preHello.clear();
             player.clear();
-            player.tone(Tones.ERROR);
-            h.postDelayed(this::finishSession, 900);
+            player.write(Tones.ERROR);
+            closeSocket();
             return;
         }
         if ("no_speech".equals(why)) {
@@ -331,18 +413,18 @@ public final class TalkService extends Service {
             // ptt_stop: the tone is in the recording, and the server's
             // silent-press check would commit it).
             preHello.clear();
-            if (!followUp) player.tone(Tones.BYE);
+            if (!followUp) player.write(Tones.BYE);
             closeSocket();
-            h.postDelayed(this::checkIdle, 600);
             return;
         }
         if (pttSent) {
-            ws.send("{\"type\":\"ptt_stop\"}");
+            send("{\"type\":\"ptt_stop\"}");
         } else {
             stopPending = true;
         }
         awaitingAnswer = true;
         pttStopAt = SystemClock.elapsedRealtime();
+        clearedAt = sideAudioAt = 0;
     }
 
     private void stopMic() {
@@ -352,10 +434,16 @@ public final class TalkService extends Service {
     }
 
     private void sendPttStart() {
-        ws.send("{\"type\":\"ptt_start\"}");
+        send("{\"type\":\"ptt_start\"}");
         pttSent = true;
-        for (String m : preHello) ws.send(m);
+        statusSinceStart = 0;
+        for (String m : preHello) send(m);
         preHello.clear();
+    }
+
+    private boolean send(String m) {
+        WsClient c = ws;
+        return c != null && c.send(m);
     }
 
     private static String audioMessage(byte[] pcm) {
@@ -366,55 +454,66 @@ public final class TalkService extends Service {
 
     private void connect() {
         connecting = true;
+        readyDeadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS;
         final String url = getString(R.string.talk_url);
         final String token = getString(R.string.talk_token);
         final int g = ++wsGen;
-        h.postDelayed(() -> {
-            if (g == wsGen && !ready && sessionAt != 0) fallback(helloOk ? "no_session" : "no_hello");
-        }, HELLO_TIMEOUT_MS);
         new Thread(() -> {
             long t0 = SystemClock.elapsedRealtime();
             try {
                 WsClient c = WsClient.connect(url, token, new WsClient.Listener() {
                     @Override
                     public void onText(String text) {
-                        h.post(() -> {
+                        h.post(safe(() -> {
                             if (g == wsGen) onMessage(text);
-                        });
+                        }));
                     }
 
                     @Override
                     public void onClosed(String why) {
-                        h.post(() -> {
+                        h.post(safe(() -> {
                             if (g == wsGen) onSocketClosed(why);
-                        });
+                        }));
                     }
                 });
                 long ms = SystemClock.elapsedRealtime() - t0;
-                h.post(() -> {
-                    if (sessionAt == 0 || g != wsGen) {
-                        c.close();
-                        return;
-                    }
-                    connecting = false;
-                    ws = c;
-                    log.i("talk.connected ms=" + ms);
-                    if (tonePending) playListenTone();
-                });
+                h.post(safe(() -> onConnected(g, c, ms)));
+            } catch (WsClient.Refused e) {
+                h.post(safe(() -> onConnectFailed(g, e.getMessage(), e.code)));
             } catch (IOException | RuntimeException e) {
                 String why = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
-                h.post(() -> {
-                    if (g != wsGen) return;
-                    connecting = false;
-                    log.w("talk.connect_failed err=" + why);
-                    if (sessionAt != 0 && !ready) fallback("connect_failed");
-                });
+                h.post(safe(() -> onConnectFailed(g, why, -1)));
             }
         }, "ws-connect").start();
     }
 
-    private void onMessage(String text) {
+    private void onConnected(int g, WsClient c, long ms) {
+        if (g != wsGen || sessionAt == 0 || ending) {
+            c.close();
+            return;
+        }
+        connecting = false;
+        ws = c;
+        c.start(); // only now: its messages find `ws` set
+        log.i("talk.connected ms=" + ms);
+        if (tonePending) playListenTone();
+    }
+
+    private void onConnectFailed(int g, String why, int code) {
+        if (g != wsGen) return;
+        connecting = false;
+        log.w("talk.connect_failed http=" + code + " err=" + why);
         if (sessionAt == 0) return;
+        // Refused by the server itself (a token, a busy slot): the HTTP
+        // check can't see that, so Gemini keeps the button for a while.
+        // Unreachable, or the tunnel with nothing behind it (5xx): the
+        // check decides when it comes back.
+        boolean refused = code >= 400 && code < 500;
+        fallback(refused ? "upgrade_" + code : "connect_failed", refused ? REFUSED_HOLD_MIN : 0);
+    }
+
+    private void onMessage(String text) {
+        if (sessionAt == 0 || ending) return;
         JSONObject m;
         try {
             m = new JSONObject(text);
@@ -422,51 +521,58 @@ public final class TalkService extends Service {
             log.w("talk.bad_message");
             return;
         }
-        String type = m.optString("type");
-        switch (type) {
+        switch (m.optString("type")) {
             case "hello":
                 onHello(m);
                 break;
+            case "state":
+                onState(m.optString("value"));
+                break;
             case "audio":
-                if (!listening) {
-                    player.write(Base64.getDecoder().decode(m.optString("data")));
-                    lastAudioAt = SystemClock.elapsedRealtime();
-                    awaitingAnswer = false;
-                }
+                if (listening) break; // he is talking; the press already cleared what played
+                player.write(Base64.getDecoder().decode(m.optString("data")));
+                lastAudioAt = SystemClock.elapsedRealtime();
+                // A wait cue, a refusal clip (anything before the server took
+                // the ptt_stop belongs to what the press interrupted).
+                if (awaitingAnswer && statusSinceStart >= 2) sideAudioAt = lastAudioAt;
                 break;
             case "audio_clear":
+                // While he talks there is nothing of the server's to clear
+                // (the press did it), only our tone, which must stay.
+                if (listening) break;
                 player.clear();
+                if (awaitingAnswer && statusSinceStart >= 2) clearedAt = SystemClock.elapsedRealtime();
                 break;
             case "model_speaking":
                 modelSpeaking = m.optBoolean("value");
                 if (modelSpeaking) {
                     awaitingAnswer = false;
                     idleSince = 0;
-                } else {
-                    h.postDelayed(this::checkIdle, FOLLOW_GRACE_MS);
+                    speakingAt = SystemClock.elapsedRealtime();
+                    lastAssistant = null; // its own transcript comes at its end
                 }
                 break;
             case "stream_started":
                 streamActive = true;
                 awaitingAnswer = false;
+                lastAssistant = null; // a question before a stream is not asked after it
                 log.i("talk.stream_started");
                 break;
             case "stream_ended":
                 streamActive = false;
                 log.i("talk.stream_ended reason=" + m.optString("end_reason"));
-                h.postDelayed(this::checkIdle, FOLLOW_GRACE_MS);
-                break;
-            case "status":
-                log.i("talk.status " + m.optString("message"));
-                break;
-            case "state":
-                onState(m.optString("value"));
                 break;
             case "transcript":
                 if ("assistant".equals(m.optString("role"))) lastAssistant = m.optString("text");
                 break;
+            case "status":
+                statusSinceStart++;
+                log.i("talk.status " + m.optString("message"));
+                break;
             case "server_event":
-                if ("phone.call".equals(m.optString("event"))) onCall(m.optJSONObject("data"));
+                String event = m.optString("event");
+                if ("phone.call".equals(event)) onCall(m.optJSONObject("data"));
+                else if ("phone.call_cancel".equals(event)) onCallCancel(m.optJSONObject("data"));
                 break;
             default:
                 break;
@@ -477,7 +583,7 @@ public final class TalkService extends Service {
         int protocol = m.optInt("protocol");
         if (protocol != PROTOCOL) {
             log.w("talk.protocol_mismatch got=" + protocol);
-            fallback("protocol");
+            fallback("protocol", REFUSED_HOLD_MIN);
             return;
         }
         helloOk = true;
@@ -488,7 +594,7 @@ public final class TalkService extends Service {
                     .put("shell", "native_app")
                     .put("app", "keeper-assistant")
                     .put("version", versionName());
-            ws.send(new JSONObject().put("type", "client_event").put("event", "device")
+            send(new JSONObject().put("type", "client_event").put("event", "device")
                     .put("data", device).toString());
         } catch (JSONException ignored) {
             // constant keys
@@ -499,93 +605,120 @@ public final class TalkService extends Service {
     private void onState(String value) {
         log.i("talk.state " + value);
         if ("IDLE".equals(value) && !wakeSent) {
-            ws.send("{\"type\":\"wake_word\"}");
+            send("{\"type\":\"wake_word\"}");
             wakeSent = true;
+            if (ready) {
+                // The voice session dropped under us; the next press restarts it.
+                ready = false;
+            }
         } else if ("CONVERSING".equals(value) && !ready) {
             ready = true;
+            wakeSent = false;
+            readyDeadline = 0;
             if (listening || stopPending) {
                 sendPttStart();
                 if (stopPending) {
-                    ws.send("{\"type\":\"ptt_stop\"}");
+                    send("{\"type\":\"ptt_stop\"}");
                     stopPending = false;
                 }
             }
-        } else if ("IDLE".equals(value) && ready) {
-            // The voice session dropped under us; the next press restarts it.
-            ready = false;
-            wakeSent = false;
         }
     }
 
     private void onSocketClosed(String why) {
+        boolean wasReady = ready;
         log.i("talk.closed why=" + why + " hello=" + helloOk + " ready=" + ready);
-        ws = null;
-        boolean wasLive = ready;
-        helloOk = false;
-        ready = false;
-        wakeSent = false;
-        if (sessionAt == 0) return;
-        if (!wasLive) {
-            fallback("closed_before_hello");
-        } else if (listening || awaitingAnswer || modelSpeaking || streamActive) {
+        boolean busy = listening || awaitingAnswer || modelSpeaking || streamActive || stopPending;
+        clearSocketState();
+        if (sessionAt == 0 || ending) return;
+        if (!wasReady) {
+            // Gemini only for a press that is waiting; otherwise (a stream
+            // ended, the link dropped between turns) the tick just ends it.
+            if (busy) fallback("closed_before_ready", 0);
+        } else if (busy) {
             stopMic();
             player.clear();
-            player.tone(Tones.ERROR);
+            player.write(Tones.ERROR);
             AssistMode.check(this, "talk_lost", log);
-            h.postDelayed(this::finishSession, 900);
-        } else {
-            checkIdle();
         }
+        // Otherwise nothing was going on; the tick ends the session.
+    }
+
+    private void closeSocket() {
+        WsClient c = ws;
+        clearSocketState();
+        if (c != null) c.close();
+    }
+
+    private void clearSocketState() {
+        ws = null;
+        wsGen++;
+        connecting = false;
+        helloOk = ready = wakeSent = false;
+        readyDeadline = 0;
+        modelSpeaking = streamActive = stopPending = awaitingAnswer = false;
     }
 
     // ---- calls ----
 
     private void onCall(JSONObject data) {
+        disarmCall();
         if (data == null) return;
         String id = data.optString("id");
         String asked = data.optString("name");
         String status;
+        String name = null;
+        String number = null;
         List<String> candidates = new ArrayList<>();
-        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(android.Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
             status = "no_permission";
         } else {
-            Map<String, String> best = matchContacts(asked);
+            Map<String, String> best = ContactMatch.best(readNumbers(), asked);
             if (best.isEmpty()) {
                 status = "not_found";
             } else if (best.size() == 1) {
                 status = "dialing";
                 Map.Entry<String, String> e = best.entrySet().iterator().next();
-                callName = e.getKey();
-                callNumber = e.getValue();
+                name = e.getKey();
+                number = e.getValue();
             } else {
                 status = "ambiguous";
                 candidates.addAll(best.keySet());
             }
         }
-        if ("dialing".equals(status)
-                && checkSelfPermission(android.Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-            status = "no_permission";
-            callNumber = null;
-        }
         log.i("talk.call status=" + status + " candidates=" + candidates.size());
         try {
             JSONObject r = new JSONObject().put("id", id).put("status", status);
-            if (callName != null) r.put("name", callName);
+            if (name != null) r.put("name", name);
             if (!candidates.isEmpty()) r.put("candidates", new JSONArray(candidates));
-            ws.send(new JSONObject().put("type", "client_event").put("event", "phone.call_result")
-                    .put("data", r).toString());
+            // Not while he is talking: a request in flight from the turn his
+            // new press replaced is answered, never dialled.
+            if (send(new JSONObject().put("type", "client_event").put("event", "phone.call_result")
+                    .put("data", r).toString()) && number != null && !listening) {
+                callId = id;
+                callName = name;
+                callNumber = number;
+            }
         } catch (JSONException ignored) {
             // constant keys
         }
     }
 
-    /** The best-matching contacts (display name to number); empty if none. */
-    private Map<String, String> matchContacts(String asked) {
-        String q = norm(asked);
-        String[] qt = q.split(" ");
-        Map<String, String> best = new LinkedHashMap<>();
-        Map<String, Integer> rank = new java.util.HashMap<>();
-        int bestScore = 0;
+    /** The server gave up waiting for our answer and told the model no call: don't dial. */
+    private void onCallCancel(JSONObject data) {
+        if (data != null && callId != null && callId.equals(data.optString("id"))) {
+            log.i("talk.call_cancelled");
+            disarmCall();
+        }
+    }
+
+    private void disarmCall() {
+        callId = callName = callNumber = null;
+    }
+
+    private List<ContactMatch.Number> readNumbers() {
+        List<ContactMatch.Number> out = new ArrayList<>();
         try (Cursor c = getContentResolver().query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 new String[] {
@@ -595,87 +728,124 @@ public final class TalkService extends Service {
                     ContactsContract.CommonDataKinds.Phone.TYPE
                 },
                 null, null, null)) {
-            if (c == null) return best;
+            if (c == null) return out;
             while (c.moveToNext()) {
-                String name = c.getString(0);
-                String number = c.getString(1);
-                if (name == null || number == null) continue;
-                int score = score(qt, q, norm(name));
-                if (score == 0 || score < bestScore) continue;
-                if (score > bestScore) {
-                    best.clear();
-                    rank.clear();
-                    bestScore = score;
-                }
-                // The contact's default number, else a mobile, else the first.
-                int r = c.getInt(2) == 1 ? 2
+                int rank = c.getInt(2) == 1 ? 2
                         : c.getInt(3) == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE ? 1 : 0;
-                Integer had = rank.get(name);
-                if (had == null || r > had) {
-                    best.put(name, number);
-                    rank.put(name, r);
-                }
+                out.add(new ContactMatch.Number(c.getString(0), c.getString(1), rank));
             }
         } catch (RuntimeException e) {
             log.w("talk.contacts_failed err=" + e.getClass().getSimpleName());
         }
-        return best;
+        return out;
     }
 
-    private static int score(String[] qt, String q, String name) {
-        if (q.isEmpty()) return 0;
-        if (name.equals(q)) return 3;
-        String[] nt = name.split(" ");
-        boolean all = true;
-        boolean any = false;
-        for (String t : qt) {
-            boolean hit = false;
-            for (String n : nt) {
-                if (n.equals(t) || (t.length() >= 3 && n.startsWith(t))) {
-                    hit = true;
-                    break;
-                }
-            }
-            all &= hit;
-            any |= hit && t.length() >= 3;
-        }
-        return all ? 2 : (any ? 1 : 0);
-    }
-
-    private static String norm(String s) {
-        String d = Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return d.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").trim().replaceAll(" +", " ");
-    }
-
-    private void dial() {
+    /** True once the call is placed. */
+    private boolean dial() {
         String number = callNumber;
+        disarmCall();
         log.i("talk.dial");
-        callNumber = null;
         try {
             // From the background: placeCall, not an ACTION_CALL activity.
             getSystemService(TelecomManager.class).placeCall(Uri.fromParts("tel", number, null), new Bundle());
+            return true;
         } catch (RuntimeException e) {
             log.w("talk.dial_failed err=" + e.getClass().getSimpleName());
-            player.tone(Tones.ERROR);
+            return false;
         }
     }
 
-    // ---- ending ----
+    // ---- the tick: timeouts and the end of the session ----
+
+    private void tick() {
+        if (sessionAt == 0) return;
+        // The next tick first: a failure below must not stop the clock.
+        h.postDelayed(safe(this::tick), timers, TICK_MS);
+        long now = SystemClock.elapsedRealtime();
+        WsClient c = ws;
+        if (c != null) c.checkStall();
+        int mode = audio.getMode();
+        if (!ending && callNumber == null && (mode == AudioManager.MODE_RINGTONE
+                || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION)) {
+            log.i("talk.phone_busy mode=" + mode);
+            finishSession("phone_busy");
+            return;
+        }
+        if (now - sessionAt > MAX_SESSION_MS) {
+            finishSession("max_session");
+            return;
+        }
+        if (!ending) {
+            if (!ready && readyDeadline != 0 && now > readyDeadline) {
+                readyDeadline = 0;
+                if (helloOk) fallback("no_session", NO_SESSION_HOLD_MIN);
+                else fallback("no_hello", 0);
+            } else {
+                if (listening && now - lastFrameAt > MIC_STUCK_MS - MAX_TURN_MS) endListening("mic_failed");
+                if (awaitingAnswer) checkAnswer(now);
+                if (!ending) checkSpeaking(now);
+                if (!ending) checkIdle(now);
+            }
+        }
+    }
+
+    /** model_speaking with nothing playing for long: the provider stalled. */
+    private void checkSpeaking(long now) {
+        if (!modelSpeaking || streamActive || !player.drained()) return;
+        if (now - Math.max(lastAudioAt, speakingAt) < SPEAKING_STUCK_MS) return;
+        log.w("talk.speaking_stuck");
+        modelSpeaking = false;
+        player.write(Tones.ERROR);
+        closeSocket(); // the session ends once the tone has played
+    }
+
+    /** After ptt_stop, until the answer starts: what the server did instead. */
+    private void checkAnswer(long now) {
+        if (clearedAt != 0 && sideAudioAt < clearedAt) {
+            if (now - clearedAt > DROPPED_MS) {
+                // Dropped by the server (silent, too short, the session lost).
+                log.i("talk.press_dropped");
+                awaitingAnswer = false;
+                player.write(Tones.BYE);
+                closeSocket();
+            }
+            return;
+        }
+        if (clearedAt != 0) {
+            // The refusal clip ("I can't right now"): the provider refuses
+            // the account. Gemini, once he has heard it.
+            if (player.drained() && now - sideAudioAt > 1_000) {
+                log.w("talk.refused");
+                awaitingAnswer = false;
+                fallback("refused", REFUSED_HOLD_MIN);
+            }
+            return;
+        }
+        long last = Math.max(pttStopAt, sideAudioAt);
+        if (now - last > (sideAudioAt == 0 ? ANSWER_TIMEOUT_MS : CUE_GAP_MS)) {
+            log.w("talk.no_answer cues=" + (sideAudioAt != 0));
+            awaitingAnswer = false;
+            fallback("no_answer", NO_ANSWER_HOLD_MIN);
+        }
+    }
 
     /** Ends the session once nothing is listening, waiting, speaking or playing. */
-    private void checkIdle() {
-        if (sessionAt == 0 || listening || modelSpeaking || streamActive || stopPending) return;
-        if (awaitingAnswer) return; // the watchdog times it out
-        long now = SystemClock.elapsedRealtime();
+    private void checkIdle(long now) {
+        if (listening || awaitingAnswer || modelSpeaking || streamActive || stopPending || tonePending) {
+            idleSince = 0;
+            return;
+        }
         if (!player.drained() || now - lastAudioAt < FOLLOW_GRACE_MS) {
             idleSince = 0;
-            h.postDelayed(this::checkIdle, 200);
             return;
         }
         if (callNumber != null) {
             closeSocket();
-            dial();
-            finishSession();
+            if (dial()) {
+                finishSession("call");
+            } else {
+                player.write(Tones.ERROR); // he heard "calling": never silence
+            }
             return;
         }
         if (ws != null && ready && isQuestion(lastAssistant) && followUps < MAX_FOLLOW_UPS) {
@@ -686,99 +856,103 @@ public final class TalkService extends Service {
             return;
         }
         if (idleSince == 0) idleSince = now;
-        if (ws != null && now - idleSince < IDLE_GRACE_MS) {
-            h.postDelayed(this::checkIdle, 200);
-            return;
-        }
-        finishSession();
+        if (ws != null && now - idleSince < IDLE_GRACE_MS) return;
+        finishSession("idle");
     }
 
     private static boolean isQuestion(String text) {
         return text != null && text.trim().endsWith("?");
     }
 
-    private void watchdog() {
-        if (sessionAt == 0) return;
-        long now = SystemClock.elapsedRealtime();
-        int mode = audio.getMode();
-        if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL
-                || mode == AudioManager.MODE_IN_COMMUNICATION) {
-            if (callNumber == null) {
-                log.i("talk.phone_busy mode=" + mode);
-                finishSession();
-                return;
-            }
-        }
-        if (awaitingAnswer && now - pttStopAt > ANSWER_TIMEOUT_MS) {
-            log.w("talk.no_answer");
-            awaitingAnswer = false;
-            player.tone(Tones.ERROR);
-            h.postDelayed(this::finishSession, 900);
-        }
-        h.postDelayed(this::watchdog, 250);
-    }
-
     /**
-     * No server: the button goes to Gemini (AssistMode) until the server
-     * answers again, and this press opens Gemini on the unlocked phone, so
-     * he can still call. A sound first only if he heard our tone.
+     * Huxley can't take this press: the button goes to Gemini (for
+     * `holdMin` minutes at least, when the server check can't see the
+     * problem) and Gemini opens on the unlocked phone, so he can still
+     * call. A sound first only if he heard our tone, or if Gemini can't be
+     * reached either.
      */
-    private void fallback(String why) {
-        if (sessionAt == 0) return;
-        log.w("talk.fallback why=" + why + " heard_tone=" + (toneAt != 0));
+    private void fallback(String why, int holdMin) {
+        if (sessionAt == 0 || ending) return;
+        ending = true;
         stopMic();
         closeSocket();
-        player.clear();
+        disarmCall();
+        if (player != null) player.clear();
         tonePending = false;
-        AssistMode.set(this, false, "press_" + why, log);
-        Ticks.arm(this, AssistMode.RECHECK_MS);
+        boolean switched = holdMin > 0
+                ? AssistMode.hold(this, holdMin, "press_" + why, log)
+                : AssistMode.set(this, false, "press_" + why, log);
+        AssistMode.armRecheck(this);
         boolean heardTone = toneAt != 0;
-        if (heardTone) player.tone(Tones.ERROR);
-        h.postDelayed(() -> {
-            try {
-                startActivity(new Intent(this, WakeActivity.class)
-                        .putExtra(WakeActivity.EXTRA_OPEN, WakeActivity.OPEN_GEMINI)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (RuntimeException e) {
-                log.w("talk.gemini_failed err=" + e.getClass().getSimpleName());
-            }
-            finishSession();
-        }, heardTone ? 700 : 200);
+        log.w("talk.fallback why=" + why + " heard_tone=" + heardTone + " gemini=" + switched
+                + " hold_min=" + holdMin);
+        if (heardTone || !switched) {
+            if (player != null) player.write(Tones.ERROR);
+            else Tones.errorNow();
+        }
+        h.postDelayed(safe(() -> {
+            if (switched) WakeActivity.openGemini(this);
+            finishSession("fallback");
+        }), timers, heardTone || !switched ? 700 : 200);
     }
 
-    private void closeSocket() {
-        WsClient c = ws;
-        ws = null;
-        wsGen++;
-        connecting = false;
-        helloOk = false;
-        ready = false;
-        wakeSent = false;
-        if (c != null) c.close();
-    }
-
-    private void finishSession() {
+    private void finishSession(String why) {
         if (sessionAt == 0) return;
-        log.i("talk.done presses=" + press + " s=" + (SystemClock.elapsedRealtime() - sessionAt) / 1000);
+        log.i("talk.done why=" + why + " presses=" + press + " s=" + (SystemClock.elapsedRealtime() - sessionAt) / 1000);
         stopMic();
         closeSocket();
+        disarmCall();
         sessionAt = 0;
         press = 0;
-        modelSpeaking = streamActive = awaitingAnswer = stopPending = false;
+        ending = tonePending = false;
+        lastAssistant = null;
         if (player != null) player.release();
         player = null;
         if (focus != null) audio.abandonAudioFocusRequest(focus);
+        focus = null;
         if (wake != null && wake.isHeld()) wake.release();
-        h.removeCallbacksAndMessages(null);
-        stopForeground(STOP_FOREGROUND_REMOVE);
-        stopSelf();
+        wake = null;
+        h.removeCallbacksAndMessages(timers);
+        final int id = lastStartId;
+        // On the main thread, after any start already running there: a hold
+        // that came meanwhile has a newer id (its press is queued here, and
+        // starts the next session), so the service stays.
+        main.post(() -> {
+            if (id != lastStartId) return;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf(id);
+        });
     }
 
-    private void requestFocus() {
-        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(Player.ATTRS)
-                .build();
-        audio.requestAudioFocus(focus);
+    /** Runs `r` on the talk thread's terms: a failure ends in Gemini or a sound, never in a dead app. */
+    private Runnable safe(Runnable r) {
+        return () -> {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                onCrash(e);
+            }
+        };
+    }
+
+    private void onCrash(RuntimeException e) {
+        StackTraceElement[] st = e.getStackTrace();
+        log.w("talk.crash err=" + e.getClass().getSimpleName() + " " + e.getMessage()
+                + " at=" + (st.length > 0 ? st[0] : "?"));
+        if (sessionAt == 0) return;
+        try {
+            if (ending) finishSession("crash");
+            else fallback("crash", 0);
+        } catch (RuntimeException e2) {
+            log.w("talk.crash_again err=" + e2.getClass().getSimpleName());
+            Tones.errorNow();
+            try {
+                finishSession("crash");
+            } catch (RuntimeException ignored) {
+                // the session is lost; the next hold starts a new one
+                sessionAt = 0;
+            }
+        }
     }
 
     private String versionName() {
@@ -812,16 +986,23 @@ public final class TalkService extends Service {
             running = false;
         }
 
+        private void failed(String line) {
+            log.w(line);
+            h.post(safe(() -> {
+                if (mic == Mic.this && listening) endListening("mic_failed");
+            }));
+        }
+
         private void runMic() {
             int min = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            AudioRecord rec;
+            AudioRecord rec = null;
             try {
                 rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SR,
                         AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, FRAME * 2 * 10));
                 rec.startRecording();
             } catch (RuntimeException e) {
-                log.w("talk.mic_failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
-                h.post(() -> endListening("mic_failed"));
+                if (rec != null) rec.release();
+                failed("talk.mic_failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
                 return;
             }
             byte[] buf = new byte[FRAME * 2];
@@ -837,9 +1018,13 @@ public final class TalkService extends Service {
                     deliver(buf.clone());
                 }
             } catch (IOException e) {
-                log.w("talk.mic_read_failed " + e.getMessage());
+                failed("talk.mic_read_failed " + e.getMessage());
             } finally {
-                rec.stop();
+                try {
+                    rec.stop();
+                } catch (RuntimeException ignored) {
+                    // already dead
+                }
                 rec.release();
             }
         }
@@ -849,7 +1034,7 @@ public final class TalkService extends Service {
             byte[] buf = new byte[FRAME * 2];
             long next = SystemClock.elapsedRealtime();
             try (InputStream in = new FileInputStream(f)) {
-                if (in.skip(44) != 44) return;
+                if (in.skip(44) != 44) throw new IOException("short file");
                 while (running) {
                     int off = 0;
                     while (off < buf.length) {
@@ -864,7 +1049,7 @@ public final class TalkService extends Service {
                     deliver(buf.clone());
                 }
             } catch (IOException e) {
-                log.w("talk.inject_failed " + e.getMessage());
+                failed("talk.inject_failed " + e.getMessage());
             }
         }
 
@@ -879,7 +1064,7 @@ public final class TalkService extends Service {
             }
             double db = 10 * Math.log10(sum / (pcm.length / 2.0) + 1e-12);
             final boolean z = zero;
-            h.post(() -> onFrame(pcm, db, z));
+            h.post(safe(() -> onFrame(Mic.this, pcm, db, z)));
         }
     }
 
@@ -889,15 +1074,26 @@ public final class TalkService extends Service {
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build();
+
+        private static final class Chunk {
+            final byte[] pcm;
+            final int gen;
+
+            Chunk(byte[] pcm, int gen) {
+                this.pcm = pcm;
+                this.gen = gen;
+            }
+        }
+
         private final AudioTrack track;
-        private final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
-        private final java.util.concurrent.atomic.AtomicInteger queued =
-                new java.util.concurrent.atomic.AtomicInteger();
+        private final LinkedBlockingQueue<Chunk> queue = new LinkedBlockingQueue<>();
+        private final AtomicInteger queued = new AtomicInteger();
         private final Thread thread;
         private volatile boolean running = true;
         // When everything handed to the track so far will have played
         // (elapsedRealtime), from durations: no reliance on the playhead.
         private volatile long endAt;
+        // A chunk from before the last clear() is never played.
         private volatile int generation;
 
         Player() {
@@ -919,17 +1115,13 @@ public final class TalkService extends Service {
 
         void write(byte[] pcm) {
             queued.incrementAndGet();
-            queue.add(pcm);
-        }
-
-        void tone(byte[] pcm) {
-            write(pcm);
+            queue.add(new Chunk(pcm, generation));
         }
 
         /** Drops everything not yet heard. */
         void clear() {
             generation++;
-            List<byte[]> dropped = new ArrayList<>();
+            List<Chunk> dropped = new ArrayList<>();
             queue.drainTo(dropped);
             queued.addAndGet(-dropped.size());
             track.pause();
@@ -951,13 +1143,14 @@ public final class TalkService extends Service {
         private void run() {
             try {
                 while (running) {
-                    byte[] pcm = queue.take();
-                    int gen = generation;
-                    endAt = Math.max(endAt, SystemClock.elapsedRealtime()) + pcm.length / 2 * 1000L / SR;
+                    Chunk c = queue.take();
+                    if (c.gen == generation) {
+                        endAt = Math.max(endAt, SystemClock.elapsedRealtime()) + c.pcm.length / 2 * 1000L / SR;
+                    }
                     queued.decrementAndGet();
                     int off = 0;
-                    while (off < pcm.length && running && gen == generation) {
-                        int w = track.write(pcm, off, pcm.length - off);
+                    while (off < c.pcm.length && running && c.gen == generation) {
+                        int w = track.write(c.pcm, off, c.pcm.length - off);
                         if (w <= 0) break;
                         off += w;
                     }

@@ -11,16 +11,25 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
  * A minimal WebSocket client (RFC 6455) for the Huxley voice socket: text
- * frames out (masked, as a client must), text frames in, ping answered,
+ * frames out (masked, as a client must), text frames in, pings answered,
  * close. The app has no third-party libraries and Android ships no
- * WebSocket client. One reader thread delivers every inbound text message
- * and the close to the listener; send() may be called from any thread.
+ * WebSocket client. Plain Java (tests/WsClientTest.java runs it on the Mac).
+ *
+ * Nothing here blocks its caller: send() queues, and one writer thread
+ * writes. A write stuck longer than WRITE_STALL_MS (a mobile uplink that
+ * stopped) or a backlog over MAX_PENDING closes the socket; checkStall()
+ * notices it between sends. The reader gives up after READ_TIMEOUT_MS of
+ * silence: the server pings every 20 s, so a live link is never that quiet.
+ * The listener hears every inbound text message, then onClosed once.
  */
 final class WsClient {
     interface Listener {
@@ -30,15 +39,36 @@ final class WsClient {
         void onClosed(String why);
     }
 
+    /** The server answered the upgrade with something other than 101. */
+    static final class Refused extends IOException {
+        final int code;
+
+        Refused(int code, String status) {
+            super("handshake: " + status);
+            this.code = code;
+        }
+    }
+
     private static final int CONNECT_TIMEOUT_MS = 5_000;
+    static final int READ_TIMEOUT_MS = 60_000;
+    static final long WRITE_STALL_MS = 3_000;
+    // About 30 s of speech (24 kHz PCM16 in base64 is ~64 KB/s): a slow
+    // uplink that still moves gets through a long sentence.
+    static final int MAX_PENDING = 2 * 1024 * 1024;
     private static final int MAX_MESSAGE = 4 * 1024 * 1024;
+    private static final long CLOSE_GRACE_MS = 1_000;
+    private static final byte[] END = new byte[0];
     private static final SecureRandom RNG = new SecureRandom();
 
     private final Socket socket;
     private final InputStream in;
     private final OutputStream out;
     private final Listener listener;
-    private volatile boolean closed;
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean started = new AtomicBoolean();
+    private final LinkedBlockingQueue<byte[]> outq = new LinkedBlockingQueue<>();
+    private final AtomicInteger pending = new AtomicInteger();
+    private volatile long writingSince; // ms (nanoTime), 0 when not writing
 
     private WsClient(Socket socket, Listener listener) throws IOException {
         this.socket = socket;
@@ -47,35 +77,56 @@ final class WsClient {
         this.listener = listener;
     }
 
-    /** Connects and completes the handshake (blocking), then starts the reader. */
+    /**
+     * Connects and completes the handshake (blocking). Nothing is read or
+     * written after that until start(), so the caller can hold the client
+     * before its first message arrives.
+     */
     static WsClient connect(String url, String bearer, Listener listener) throws IOException {
         URI u = URI.create(url);
         boolean tls = "wss".equalsIgnoreCase(u.getScheme());
         if (!tls && !"ws".equalsIgnoreCase(u.getScheme())) throw new IOException("scheme " + u.getScheme());
         String host = u.getHost();
+        if (host == null) throw new IOException("no host");
         int port = u.getPort() > 0 ? u.getPort() : (tls ? 443 : 80);
         Socket raw = new Socket();
-        raw.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
-        raw.setTcpNoDelay(true);
         Socket s = raw;
-        if (tls) {
-            SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
-                    .createSocket(raw, host, port, true);
-            ssl.startHandshake();
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.getSession())) {
-                ssl.close();
-                throw new IOException("hostname mismatch");
+        try {
+            raw.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            raw.setTcpNoDelay(true);
+            raw.setSoTimeout(CONNECT_TIMEOUT_MS);
+            if (tls) {
+                SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+                        .createSocket(raw, host, port, true);
+                s = ssl;
+                ssl.startHandshake();
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.getSession())) {
+                    throw new IOException("hostname mismatch");
+                }
             }
-            s = ssl;
+            WsClient c = new WsClient(s, listener);
+            c.handshake(u, host, port, tls, bearer);
+            s.setSoTimeout(READ_TIMEOUT_MS);
+            return c;
+        } catch (IOException | RuntimeException e) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // failing anyway
+            }
+            throw e;
         }
-        s.setSoTimeout(CONNECT_TIMEOUT_MS);
-        WsClient c = new WsClient(s, listener);
-        c.handshake(u, host, port, tls, bearer);
-        s.setSoTimeout(0);
-        Thread reader = new Thread(c::readLoop, "ws-reader");
+    }
+
+    /** Starts reading and writing (once). */
+    void start() {
+        if (!started.compareAndSet(false, true)) return;
+        Thread reader = new Thread(this::readLoop, "ws-reader");
         reader.setDaemon(true);
         reader.start();
-        return c;
+        Thread writer = new Thread(this::writeLoop, "ws-writer");
+        writer.setDaemon(true);
+        writer.start();
     }
 
     private void handshake(URI u, String host, int port, boolean tls, String bearer) throws IOException {
@@ -94,7 +145,8 @@ final class WsClient {
         req.append("\r\n");
         out.write(req.toString().getBytes(StandardCharsets.US_ASCII));
         out.flush();
-        // Status line and headers, up to the blank line.
+        // Status line and headers, up to the blank line, byte by byte: what
+        // follows stays unread for the reader.
         ByteArrayOutputStream head = new ByteArrayOutputStream();
         int state = 0;
         while (state < 4) {
@@ -104,33 +156,69 @@ final class WsClient {
             if (head.size() > 16 * 1024) throw new IOException("handshake too long");
             state = (b == (state % 2 == 0 ? '\r' : '\n')) ? state + 1 : (b == '\r' ? 1 : 0);
         }
-        String status = head.toString("ISO-8859-1").split("\r\n", 2)[0];
-        if (!status.contains(" 101")) throw new IOException("handshake: " + status.trim());
+        String status = head.toString("ISO-8859-1").split("\r\n", 2)[0].trim();
+        String[] parts = status.split(" ");
+        int code = -1;
+        try {
+            if (parts.length > 1) code = Integer.parseInt(parts[1]);
+        } catch (NumberFormatException ignored) {
+            // stays -1
+        }
+        if (code != 101) throw new Refused(code, status);
     }
 
-    /** Sends one text message; false if the socket is gone. */
+    /** Queues one text message; false if the socket is gone or stalled. */
     boolean send(String text) {
-        if (closed) return false;
-        try {
-            writeFrame(0x1, text.getBytes(StandardCharsets.UTF_8));
-            return true;
-        } catch (IOException e) {
-            finish("send: " + e.getClass().getSimpleName());
+        if (closed.get()) return false;
+        if (stalled()) {
+            finish("write_stall");
             return false;
         }
+        enqueue(frame(0x1, text.getBytes(StandardCharsets.UTF_8)));
+        return true;
     }
 
+    /** Closes the socket if a write is stuck; call it every few hundred ms. */
+    void checkStall() {
+        if (!closed.get() && stalled()) finish("write_stall");
+    }
+
+    /** A normal close: the close frame if it can go out, the socket within a second regardless. */
     void close() {
-        if (closed) return;
-        try {
-            writeFrame(0x8, new byte[] {0x03, (byte) 0xE8}); // 1000 normal
-        } catch (IOException ignored) {
-            // closing anyway
+        if (closed.get()) return;
+        if (started.get() && !stalled()) {
+            enqueue(frame(0x8, new byte[] {0x03, (byte) 0xE8})); // 1000 normal
+            outq.add(END);
+            Thread t = new Thread(() -> {
+                try {
+                    Thread.sleep(CLOSE_GRACE_MS);
+                } catch (InterruptedException ignored) {
+                    // closing anyway
+                }
+                finish("client_close");
+            }, "ws-close");
+            t.setDaemon(true);
+            t.start();
+        } else {
+            finish("client_close");
         }
-        finish("client_close");
     }
 
-    private synchronized void writeFrame(int opcode, byte[] payload) throws IOException {
+    boolean isClosed() {
+        return closed.get();
+    }
+
+    private boolean stalled() {
+        long w = writingSince;
+        return (w != 0 && nowMs() - w > WRITE_STALL_MS) || pending.get() > MAX_PENDING;
+    }
+
+    private void enqueue(byte[] f) {
+        pending.addAndGet(f.length);
+        outq.add(f);
+    }
+
+    private static byte[] frame(int opcode, byte[] payload) {
         int n = payload.length;
         ByteArrayOutputStream f = new ByteArrayOutputStream(n + 14);
         f.write(0x80 | opcode);
@@ -146,19 +234,39 @@ final class WsClient {
         }
         byte[] mask = new byte[4];
         RNG.nextBytes(mask);
-        f.write(mask);
+        f.write(mask, 0, 4);
         byte[] masked = new byte[n];
         for (int i = 0; i < n; i++) masked[i] = (byte) (payload[i] ^ mask[i & 3]);
-        f.write(masked);
-        out.write(f.toByteArray());
-        out.flush();
+        f.write(masked, 0, n);
+        return f.toByteArray();
+    }
+
+    private void writeLoop() {
+        try {
+            while (!closed.get()) {
+                byte[] f = outq.take();
+                if (f == END) {
+                    finish("client_close");
+                    return;
+                }
+                writingSince = nowMs();
+                out.write(f);
+                out.flush();
+                writingSince = 0;
+                pending.addAndGet(-f.length);
+            }
+        } catch (InterruptedException e) {
+            finish("write: interrupted");
+        } catch (IOException | RuntimeException e) {
+            finish("write: " + e.getClass().getSimpleName());
+        }
     }
 
     private void readLoop() {
         ByteArrayOutputStream message = new ByteArrayOutputStream();
         int messageOp = 0;
         try {
-            while (!closed) {
+            while (!closed.get()) {
                 int b0 = readByte();
                 int b1 = readByte();
                 boolean fin = (b0 & 0x80) != 0;
@@ -170,7 +278,7 @@ final class WsClient {
                     len = 0;
                     for (int i = 0; i < 8; i++) len = (len << 8) | readByte();
                 }
-                if (len > MAX_MESSAGE) throw new IOException("frame too big: " + len);
+                if (len < 0 || len > MAX_MESSAGE) throw new IOException("frame length " + len);
                 byte[] mask = null;
                 if ((b1 & 0x80) != 0) {
                     mask = new byte[4];
@@ -182,29 +290,24 @@ final class WsClient {
                 if (op == 0x8) {
                     String why = "server_close";
                     if (payload.length >= 2) why += " " + (((payload[0] & 0xFF) << 8) | (payload[1] & 0xFF));
-                    try {
-                        writeFrame(0x8, payload.length >= 2 ? new byte[] {payload[0], payload[1]} : new byte[0]);
-                    } catch (IOException ignored) {
-                        // closing anyway
-                    }
                     finish(why);
                     return;
                 } else if (op == 0x9) {
-                    writeFrame(0xA, payload);
+                    enqueue(frame(0xA, payload));
                 } else if (op == 0x1 || op == 0x2 || op == 0x0) {
                     if (op != 0x0) {
                         messageOp = op;
                         message.reset();
                     }
-                    message.write(payload);
+                    message.write(payload, 0, payload.length);
                     if (message.size() > MAX_MESSAGE) throw new IOException("message too big");
                     if (fin) {
-                        if (messageOp == 0x1) listener.onText(message.toString("UTF-8"));
+                        if (messageOp == 0x1 && !closed.get()) listener.onText(message.toString("UTF-8"));
                         message.reset();
                     }
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             finish("read: " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage()));
         }
     }
@@ -224,16 +327,20 @@ final class WsClient {
         }
     }
 
+    /** Ends everything once, without waiting on a stuck write. */
     private void finish(String why) {
-        synchronized (this) {
-            if (closed) return;
-            closed = true;
-        }
+        if (!closed.compareAndSet(false, true)) return;
         try {
-            socket.close();
+            socket.close(); // unblocks a stuck write or read
         } catch (IOException ignored) {
             // already gone
         }
+        outq.clear();
+        outq.add(END);
         listener.onClosed(why.toLowerCase(Locale.ROOT));
+    }
+
+    private static long nowMs() {
+        return System.nanoTime() / 1_000_000;
     }
 }
