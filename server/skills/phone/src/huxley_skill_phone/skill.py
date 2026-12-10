@@ -22,8 +22,10 @@ Calls by name (T1.67): `call_phone_contact(name)` sends `server_event
 phone.call {id, name}` to the connected client. The phone's app, when it is
 the client, matches the name against its own contacts (the contact list
 never leaves the phone) and answers `client_event phone.call_result {id,
-status, name?, candidates?}`, `status` one of `dialing`, `ambiguous`,
-`not_found`, `no_permission`; it dials once the answer has been spoken. Any
+status, name?, candidates?}`, `status` one of `dialing`, `confirm` (one
+contact, but only part of the name or a name that sounds like it: ask him
+first), `ambiguous`, `not_found`, `no_permission`; it dials once the answer
+has been spoken. Any
 other client never answers, and the tool says no call can be made from here;
 `server_event phone.call_cancel {id}` then tells a phone that answered too
 late not to dial.
@@ -444,6 +446,14 @@ class PhoneSkill:
                 "note": "Tell the user in one short sentence that you are calling "
                 "them now. The call starts as soon as you finish speaking.",
             }
+        elif status == "confirm" and result.get("name"):
+            out = {
+                "confirm": str(result.get("name"))[:80],
+                "note": "One contact is close to what you heard, but not exactly it. "
+                "Ask the user in one short question whether to call that contact, "
+                "by its name. If they say yes, call call_phone_contact again with "
+                "exactly that name. Never call anyone else in its place.",
+            }
         elif status == "ambiguous" and candidates:
             out = {
                 "ambiguous": True,
@@ -453,8 +463,11 @@ class PhoneSkill:
         elif status == "not_found":
             out = {
                 "found": False,
-                "note": "No contact on the phone has that name. Tell the user and "
-                "ask them to say the name again.",
+                "note": "No contact on the phone has a name close to that. Tell the "
+                "user in one short sentence, then ask them, as a question ending in "
+                "a question mark, to say the person's name once more. Never ask how "
+                "the contact is written or saved, never offer to read the contact "
+                "list: the user can't see the phone.",
             }
         else:
             out = {"ok": False, "why": f"the phone could not place the call ({status})"}

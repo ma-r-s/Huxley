@@ -131,7 +131,27 @@ class TestBattery:
 
     async def test_subscribes_to_the_device_event(self) -> None:
         _, _, subs = await self._skill()
-        assert [k for k, _ in subs] == ["system.battery"]
+        assert [k for k, _ in subs] == ["system.battery", "system.volume"]
+
+    async def test_up_steps_from_the_volume_the_device_reports(self) -> None:
+        # The phone was at 100 % (the keys, or its hand-back): "louder" must
+        # not send it down to the 80 a skill with no level would guess.
+        s, _, _ = await self._skill()
+        await s._on_volume({"level": 100})
+        up = json.loads((await s.handle("set_volume", {"change": "up"})).output)
+        assert (up["was"], up["volume"]) == (100, 100)
+        await s._on_volume({"level": 40})
+        down = json.loads((await s.handle("set_volume", {"change": "down"})).output)
+        assert down["was"] == 40
+        assert down["volume"] < 40
+
+    async def test_a_bad_volume_report_is_ignored(self) -> None:
+        s, _, _ = await self._skill()
+        await s._on_volume({"level": 60})
+        for bad in ({"level": "loud"}, {"level": 150}, {"level": True}, {}):
+            await s._on_volume(bad)
+        out = json.loads((await s.handle("set_volume", {"change": "up"})).output)
+        assert out["was"] == 60
 
     async def test_no_reading_yet(self) -> None:
         s, _, _ = await self._skill()

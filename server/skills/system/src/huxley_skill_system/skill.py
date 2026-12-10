@@ -367,6 +367,21 @@ class SystemSkill:
             out["minutes_since_reading"] = age_s // 60
         return ToolResult(output=json.dumps(out))
 
+    async def _on_volume(self, data: dict[str, Any]) -> None:
+        """`client_event system.volume {level}`: the device's real volume
+        (0-100). "Louder" steps from it, not from the last level this skill
+        sent: the volume keys and a phone's own floor change it too."""
+        assert self._logger is not None
+        level = data.get("level")
+        if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= 100:
+            await self._logger.awarning("system.volume_bad", data=data)
+            return
+        was = self._volume
+        self._volume = level
+        if level != was and self._ctx is not None:
+            await self._ctx.storage.set_setting("volume", str(level))
+        await self._logger.ainfo("system.volume_reported", level=level, was=was)
+
     async def _on_battery(self, data: dict[str, Any]) -> None:
         """`client_event system.battery {mv, pct}` from the device."""
         assert self._logger is not None
@@ -409,6 +424,7 @@ class SystemSkill:
         stored = await ctx.storage.get_setting("volume")
         self._volume = int(stored) if stored and stored.isdigit() else None
         ctx.subscribe_client_event("system.battery", self._on_battery)
+        ctx.subscribe_client_event("system.volume", self._on_volume)
         tz_value = ctx.config.get("timezone")
         if isinstance(tz_value, str) and tz_value:
             self._timezone = tz_value

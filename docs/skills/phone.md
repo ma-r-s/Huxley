@@ -72,10 +72,16 @@ that can't keep up (weak charger, loose cable), and counts as not charging.
   assistant mode, [hotspot-keeper](../../clients/hotspot-keeper/README.md)),
   matches the name against the phone's own contacts and answers at once
   with `client_event phone.call_result {id, status, name?, candidates?}`,
-  `status` one of `dialing`, `ambiguous`, `not_found`, `no_permission`. The
-  tool returns `{calling, note}` (the call starts once the answer has been
-  said), `{ambiguous, candidates}` (at most 5; ask which), `{found: false}`,
-  or `{ok: false, why}`. No answer in 5 s means the client isn't the phone
+  `status` one of `dialing`, `confirm`, `ambiguous`, `not_found`,
+  `no_permission`. The app dials without asking only for the whole name, or
+  when every word said is a word of one contact's name; part of a name, or a
+  name that only sounds like it (Spanish spellings: b/v, s/z, ll/y, g/j,
+  silent h, one letter off), is `confirm`. The tool returns `{calling,
+  note}` (the call starts once the answer has been said), `{confirm, note}`
+  (ask "¿Llamo a …?" and call again with exactly that name), `{ambiguous,
+  candidates}` (at most 5; ask which), `{found: false}` (ask for the name
+  again; never how it is saved, since he can't see the phone), or `{ok:
+  false, why}`. No answer in 5 s means the client isn't the phone
   (a walkie): `{ok: false}`, no call from here, and `server_event
   phone.call_cancel {id}` tells a phone that answers late not to dial
   anyway. Only the name asked travels;

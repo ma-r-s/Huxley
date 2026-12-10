@@ -396,7 +396,25 @@ async def test_call_ambiguous_returns_candidates() -> None:
 async def test_call_not_found() -> None:
     h = await _h_calls()
     h.reply = {"status": "not_found"}
-    assert (await _call(h))["found"] is False
+    out = await _call(h)
+    assert out["found"] is False
+    # He is blind: never "how is it saved", never "shall I read the list".
+    assert "Never ask how the contact is written or saved" in out["note"]
+
+
+async def test_call_confirm_asks_before_calling() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "confirm", "name": "Víctor Pérez"}
+    out = await _call(h, "bictor peres")
+    assert out["confirm"] == "Víctor Pérez"
+    assert "calling" not in out
+    assert "exactly that name" in out["note"]
+
+
+async def test_call_confirm_without_a_name_is_a_failure() -> None:
+    h = await _h_calls()
+    h.reply = {"status": "confirm"}
+    assert (await _call(h))["ok"] is False
 
 
 async def test_call_other_status_is_a_failure() -> None:
