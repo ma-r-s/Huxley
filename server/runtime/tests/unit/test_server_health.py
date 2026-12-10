@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
@@ -266,12 +267,16 @@ class TestVoiceSocketUnaffected:
             assert server._pending_language == "en"
 
     @pytest.mark.parametrize("serve_health", [True, False])
-    async def test_other_plain_http_requests_keep_todays_answer(self, serve_health: bool) -> None:
+    async def test_other_plain_http_requests_keep_todays_answer(
+        self, serve_health: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
         async with _serving(_runtime_part if serve_health else None) as (port, _server):
             root = await http_get(port, "/")
             other = await http_get(port, "/status")
         assert root.status == 426
         assert other.status == 426
+        # Answered by us, not by a failed handshake: no websockets traceback.
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
     async def test_without_a_health_source_the_path_is_not_served(self) -> None:
         async with _serving(None) as (port, _server):

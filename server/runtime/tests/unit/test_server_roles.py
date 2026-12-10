@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
+import logging
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
@@ -416,6 +417,33 @@ class TestCrossSite:
         async with _serving(token=None) as (port, _server, _cb):
             ws, _hello = await _open(port, headers={"Origin": "https://evil.example"})
             await ws.close()
+
+
+class TestPlainGet:
+    """A plain GET (no `Upgrade: websocket`) can never become a voice socket:
+    a quiet 426 before the token check, not an auth warning or a traceback.
+    The phone's up-check asks this every 15 minutes (T1.67)."""
+
+    @pytest.mark.parametrize("headers", [{}, TUNNEL, AUTH])
+    async def test_is_a_quiet_426_whatever_it_carries(
+        self, headers: dict[str, str], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with _serving() as (port, server, _cb):
+            with structlog.testing.capture_logs() as logs:
+                reply = await http_get(port, "/", headers=headers)
+            assert not server.has_client
+        assert reply.status == 426
+        assert reply.headers.get("upgrade") == "websocket"
+        assert not [e for e in logs if e["event"].startswith("server.auth")]
+        seen = [e for e in logs if e["event"] == "server.http.not_upgrade"]
+        assert seen[0]["path"] == "/"
+        assert seen[0]["log_level"] == "info"
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    async def test_an_upgrade_without_the_token_is_still_refused(self) -> None:
+        async with _serving() as (port, _server, _cb):
+            status = await _refused_status(port, headers=TUNNEL)
+        assert status == 401
 
 
 class TestHeaderEdges:

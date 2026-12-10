@@ -249,6 +249,32 @@ _PROXY_HEADERS = (
 _HANDSHAKE_TIMEOUT_S = 60.0
 
 
+def _wants_websocket(headers: HeaderLookup) -> bool:
+    """True when the request asks for a WebSocket (`Upgrade: websocket`)."""
+    return any("websocket" in value.lower() for value in headers.get_all("Upgrade"))
+
+
+def _not_upgrade_response(
+    connection: ServerConnection, request: Request, path: str | None
+) -> Response:
+    """A plain request that isn't one of our HTTP routes: 426, as the
+    handshake would answer, but without its ERROR traceback, and before the
+    device token check (it can never become a socket, so it is no auth
+    event). A phone checking that the server is up asks this every 15 min."""
+    user_agent = request.headers.get("User-Agent")
+    logger.info(
+        "server.http.not_upgrade",
+        path=(path or "?")[:64],
+        remote=str(connection.remote_address),
+        forwarded_for=forwarded_for(request.headers),
+        user_agent=user_agent[:80] if user_agent else None,
+    )
+    response = connection.respond(HTTPStatus.UPGRADE_REQUIRED, "upgrade required\n")
+    response.headers["Upgrade"] = "websocket"
+    response.headers["Connection"] = "Upgrade"
+    return response
+
+
 def _url_path(target: str) -> str | None:
     """The path part of a request target (no query), None if unparsable or
     not an origin-form target: `//host/health` and `http://host/health`
@@ -1055,7 +1081,8 @@ class AudioServer:
         never touching the pending query params above, so it cannot
         disturb the voice socket (see `_health_response`). `/firmware/*`
         and `/admin/*` are answered the same way (`_firmware_response`).
-        Every other path keeps the WebSocket handshake as before.
+        Any other request without `Upgrade: websocket` gets a quiet 426
+        (`_not_upgrade_response`); the rest keep the WebSocket handshake.
         """
         get_health = self._get_health
         path = _url_path(request.path)
@@ -1078,6 +1105,8 @@ class AudioServer:
             return await self._firmware_response(connection, request, path, self._firmware)
         if path is not None and path.startswith(EVENTS_PREFIX):
             return await self._event_response(connection, request, path)
+        if not _wants_websocket(request.headers):
+            return _not_upgrade_response(connection, request, path)
         refused = self._upgrade_refusal(connection, request)
         if refused is not None:
             return refused
