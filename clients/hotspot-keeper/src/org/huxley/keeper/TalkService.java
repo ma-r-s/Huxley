@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
@@ -17,6 +18,7 @@ import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -624,6 +626,7 @@ public final class TalkService extends Service {
             // constant keys
         }
         reportVolume();
+        reportBattery();
     }
 
     /** `state`: start an IDLE session; once CONVERSING, the press goes through. */
@@ -925,6 +928,31 @@ public final class TalkService extends Service {
             reportVolume(); // the floor may have changed it: "louder" steps from what it is
         } catch (RuntimeException e) {
             log.w("talk.volume_failed level=" + level + " err=" + e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The battery, as the keeper's report (`phone.status`) but over this
+     * socket: "¿cuánta batería?" is known at once, even right after the
+     * server restarted (the keeper's own reports come every 15 min).
+     */
+    private void reportBattery() {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b == null) return;
+        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        if (level < 0 || scale <= 0) return;
+        try {
+            JSONObject d = new JSONObject()
+                    .put("schema", 1)
+                    .put("reason", "press")
+                    .put("pct", level * 100 / scale)
+                    .put("plugged", KeeperService.pluggedName(b.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)))
+                    .put("battery", KeeperService.statusName(b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)));
+            send(new JSONObject().put("type", "client_event").put("event", "phone.status")
+                    .put("data", d).toString());
+        } catch (JSONException ignored) {
+            // constant keys
         }
     }
 

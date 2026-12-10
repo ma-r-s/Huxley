@@ -369,20 +369,30 @@ public class KeeperService extends AccessibilityService {
         int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         if (level >= 0 && scale > 0) batteryPct = level * 100 / scale;
-        switch (b.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
-            case 0: plugged = "none"; break;
-            case BatteryManager.BATTERY_PLUGGED_AC: plugged = "ac"; break;
-            case BatteryManager.BATTERY_PLUGGED_USB: plugged = "usb"; break;
-            case BatteryManager.BATTERY_PLUGGED_WIRELESS: plugged = "wireless"; break;
-            case BatteryManager.BATTERY_PLUGGED_DOCK: plugged = "dock"; break;
-            default: plugged = "unknown"; break;
+        plugged = pluggedName(b.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1));
+        batteryStatus = statusName(b.getIntExtra(BatteryManager.EXTRA_STATUS, -1));
+    }
+
+    /** The report's `plugged` (the phone skill's KNOWN_PLUGGED). */
+    static String pluggedName(int extra) {
+        switch (extra) {
+            case 0: return "none";
+            case BatteryManager.BATTERY_PLUGGED_AC: return "ac";
+            case BatteryManager.BATTERY_PLUGGED_USB: return "usb";
+            case BatteryManager.BATTERY_PLUGGED_WIRELESS: return "wireless";
+            case BatteryManager.BATTERY_PLUGGED_DOCK: return "dock";
+            default: return "unknown";
         }
-        switch (b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
-            case BatteryManager.BATTERY_STATUS_CHARGING: batteryStatus = "charging"; break;
-            case BatteryManager.BATTERY_STATUS_DISCHARGING: batteryStatus = "discharging"; break;
-            case BatteryManager.BATTERY_STATUS_FULL: batteryStatus = "full"; break;
-            case BatteryManager.BATTERY_STATUS_NOT_CHARGING: batteryStatus = "not_charging"; break;
-            default: batteryStatus = "unknown"; break;
+    }
+
+    /** The report's `battery`. */
+    static String statusName(int extra) {
+        switch (extra) {
+            case BatteryManager.BATTERY_STATUS_CHARGING: return "charging";
+            case BatteryManager.BATTERY_STATUS_DISCHARGING: return "discharging";
+            case BatteryManager.BATTERY_STATUS_FULL: return "full";
+            case BatteryManager.BATTERY_STATUS_NOT_CHARGING: return "not_charging";
+            default: return "unknown";
         }
     }
 
