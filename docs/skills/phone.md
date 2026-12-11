@@ -26,7 +26,7 @@ socket (`client_event`, `reason` = `press`, with `pct`, `plugged` and
 | `pct` | 0-100; -1 unknown |
 | `plugged` | `none`, `ac`, `usb`, `wireless`, `dock`, `unknown` |
 | `battery` | `charging`, `discharging`, `full`, `not_charging`, `unknown` |
-| `hotspot` | `on`, `off`, `unknown` |
+| `hotspot` | `on`, `off`, `disabled` (kept off on purpose, no walkie: `hotspot.sh off`; no warning), `unknown` |
 | `failures` | failed attempts to switch the hotspot on since the last success |
 | `version`, `uptime_s`, `reason` | the app's version, the phone's uptime, why this report |
 | `assistant` | who answers the power-button hold: `huxley`, `gemini` (assistant mode with no server), `off` (assistant mode not on); logged only |

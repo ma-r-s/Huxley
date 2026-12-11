@@ -6503,7 +6503,7 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 ## T1.67: Huxley on the button he already uses: his phone's power button (2026-12-09)
 
-**Status**: `in_progress` (2026-12-10: the phone trial is live on the production server, walkie off; keeper v18 speaks Opus; Mario's own voice test next, on Wi-Fi) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
+**Status**: `in_progress` (2026-12-10: the phone trial is live on the production server, walkie off; keeper v18 speaks Opus; 2026-12-11: keeper v20 keeps the hotspot off for the trial, `hotspot.sh on` brings it back) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
 
 **Validated**: Mario, 2026-12-09, asked whether he should hack the Android phone instead of building custom hardware. He also set the bar for any answer: "My grandpa is 90 years old and never had any education ... He forgets things. He has trouble with motor skills." So the solution can only be built on something he already does, with one hand, one object and nothing new to remember.
 
@@ -6717,7 +6717,8 @@ Measured on his phone the same day (call log, usage stats):
   - f458e197 (v16): nothing from the server 5 s after `ptt_stop` is `talk.no_ack`, then Gemini held 5 min. Before, the stalled upload made him wait 15 s, and the server only saw the socket die 40 s later.
   - v17/v18: Opus both ways, with Android's own codecs (keeper README "Opus both ways"). The self-test passed on the phone (the decoder outputs 48 kHz, halved to 24). Over USB to production, the server transcribed the phone's Opus: 7 KB up and 21 KB down, against 211 KB and 355 KB for the same press as PCM. The answer the phone played, dumped by the test build, transcribes back with whisper.cpp ("Son las 11-06 de la mañana", against the server's "11:06").
   - Over LTE at Mario's, Opus too: the upload arrived whole but ~10 s late (`ptt_stop` sent ~15:51:10Z, received 15:51:20Z together with the close the phone sent at 15:51:15Z), so `talk.no_ack` sent him to Gemini in 5 s, as designed. The radio freezes whatever the size. No codec fixes that.
-  - What it means: at home the phone is on his Wi-Fi, where it should behave like the cable test (his Wi-Fi itself is untested). On a signal like Mario's, mobile data can't carry a live answer, and Gemini takes over within ~5 s.
+  - What it means: his home has no Wi-Fi (Mario, 2026-12-11; an earlier note here said it had), so the trial runs on his mobile data. That data carried the walkie's voice through this phone's hotspot for two months and carries his Gemini questions daily, but this app has never been measured there: the phone's own log starts 2026-12-09 and its reports reach the server only since 2026-12-10, both after it left his home. On a signal like Mario's, mobile data can't carry a live answer, and Gemini takes over within ~5 s.
+- **Hotspot off for the trial (v19-v20, 2026-12-11; Mario: disable it completely for now, easy to turn back on).** No walkie, so the hotspot only drains the battery. `clients/hotspot-keeper/hotspot.sh off|on|status` over USB writes or removes `files/hotspot_off`; the keeper then keeps the hotspot that way through the same settings-page path it used to switch it on (`disable.ok`), across restarts. Measured on the phone: off in 4.3 s and 3.2 s, on in 3.4 s, the screen back asleep after; asked off while a switch on was running, it switched off 1 s after that finished (v20, `check.changed`). The report says `hotspot=disabled`, which the phone skill doesn't warn about (test). Going back to the walkie: `hotspot.sh on`, revert c0196fb6 and deploy, walkie on.
 - **Critic on Opus (fresh agent), and what was done (v18):**
   1. A decoder that breaks after the self-test would leave every answer silent while the server still hears him. Fixed: a decoder that can't be made, or 3 failed packets in a row, turns Opus off for the process (`talk.opus_disabled`), then the error tone and Gemini; the next press is PCM. Measured with a fault switch (`opus_break`, test builds only): 3 failures, Opus off, the error tone and Gemini; the next press connected as PCM and its answer played (whisper heard it).
   2. One late decode left the decoder a packet behind for good. Fixed: it counts packets queued against PCM out and waits until they match (with one last look at the deadline).
@@ -6730,6 +6731,6 @@ Measured on his phone the same day (call log, usage stats):
 
   Not taken: batching writes (listed under later).
 - **Left**:
-  - Mario's voice test, with the phone on Wi-Fi (his, or at his grandpa's). Mobile data at Mario's can't carry it.
+  - The first real presses at his home, on his mobile data: read from the server log (`talk.done` and `talk.no_ack` in the keeper log need the phone back on the cable). Mobile data at Mario's can't carry it.
   - Then `clients/hotspot-keeper/handback.sh --huxley build/hotspot-keeper.apk` with a production build (wss, no injected speech). It turns the sound back on and removes the test files.
   - Calling a real contact: never tried.

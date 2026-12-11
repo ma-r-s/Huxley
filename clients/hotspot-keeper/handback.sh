@@ -70,6 +70,8 @@ echo "== the phone as he will find it"
   && note "no injected speech file" || fail "inject.wav is still there: his presses would play it"
 [ -z "$(sh ls /sdcard/Android/data/$P/files/opus_break 2>/dev/null)" ] \
   && note "no broken-decoder switch" || fail "opus_break is still there (a test build would fail every answer)"
+[ -n "$(sh ls /sdcard/Android/data/$P/files/hotspot_off 2>/dev/null)" ] \
+  && note "hotspot: kept off (./hotspot.sh on, for the walkie)" || note "hotspot: kept on (for the walkie)"
 holder=$(sh cmd role get-role-holders android.app.role.ASSISTANT)
 case "$mode" in
   --huxley) [ "$holder" = $P ] && note "power-button hold: Huxley" || fail "power-button hold is '$holder', not Huxley" ;;

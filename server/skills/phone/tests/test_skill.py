@@ -319,6 +319,16 @@ async def test_unknown_level_or_charger_never_reminds() -> None:
     assert h.said == []
 
 
+async def test_a_hotspot_kept_off_on_purpose_warns_nobody() -> None:
+    """`disabled`: off because the phone itself is the device (hotspot.sh off)."""
+    h = await _h()
+    await h.report(80, hotspot="disabled", reason="disable_ok")
+    await h.report(80, hotspot="off", reason="tick")
+    warn = h.skill._logger.awarning  # type: ignore[union-attr]
+    warned = [c.kwargs["reason"] for c in warn.call_args_list if c.args == ("phone.hotspot_off",)]
+    assert warned == ["tick"]
+
+
 @pytest.mark.parametrize(
     "data",
     [

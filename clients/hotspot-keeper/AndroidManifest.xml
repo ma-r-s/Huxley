@@ -116,5 +116,11 @@
         <receiver
             android:name=".TickReceiver"
             android:exported="false" />
+
+        <!-- hotspot.sh: a check now. DUMP: the shell has it, other apps don't. -->
+        <receiver
+            android:name=".CheckReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

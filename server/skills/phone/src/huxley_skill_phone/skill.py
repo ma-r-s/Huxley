@@ -33,7 +33,8 @@ late not to dial.
 `phone.status` data (schema 1): `pct` (0-100, -1 unknown), `plugged`
 (`none`, `ac`, `usb`, `wireless`, `dock`, `unknown`), `battery` (`charging`,
 `discharging`, `full`, `not_charging`, `unknown`), `hotspot` (`on`, `off`,
-`unknown`), `failures`, `version`, `uptime_s`, `reason`.
+`disabled` (kept off on purpose: no walkie), `unknown`), `failures`, `version`,
+`uptime_s`, `reason`.
 """
 
 from __future__ import annotations

@@ -55,7 +55,7 @@ Huxley/                              # repo root
 │           └── persona.yaml
 ├── clients/                         # Things that connect to the server
 │   ├── pwa/                         # React/Vite dev client (Progressive Web App)
-│   ├── hotspot-keeper/              # Android app on grandpa's phone: keeps its hotspot on, reports its battery, Huxley on the power button (T1.63, T1.65, T1.67)
+│   ├── hotspot-keeper/              # Android app on grandpa's phone: keeps its hotspot on (or off: hotspot.sh), reports its battery, Huxley on the power button (T1.63, T1.65, T1.67)
 │   └── firmware/                    # ESP32-S3 client (will extract to huxley-firmware)
 │       └── enclosure/               #   3D-printed walkie case: build123d concepts, fit checks, renders
 ├── web/                             # Web app — landing (/) + docs (/docs/*) — Next.js/Fumadocs

@@ -16,6 +16,8 @@ It does three things:
    by position) once its state has read the same for 0.9 s, goes home and
    turns the screen off again if it was off. Never during a call. After a
    failure it retries at 2, 5, 10, 30 min, 1 h, then every 2 h.
+   Or **keeps it off**, while the phone itself is the device and no walkie
+   needs it (the phone trial, T1.67): see "Hotspot off" below.
 2. **Keeps itself on.** Android switches an accessibility service off for
    good when its app is force-stopped (Xiaomi's cleaner does that). A
    notification listener, which the system rebinds after a force-stop,
@@ -80,9 +82,9 @@ adb logcat -s HotspotKeeper
 | Line                                                                                           | Means                      |
 | ---------------------------------------------------------------------------------------------- | -------------------------- |
 | `service.connected ap= src=tether[...]\|broadcast\|unknown version= pct= plugged= report=`     | the service (re)started    |
-| `check reason= on= ap= src=`                                                                   | a check                    |
-| `ui.start`, `ui.open_settings keyguard=`, `ui.click ok=`, `ui.already_on`, `ui.timeout`        | the screen path            |
-| `enable.ok path=ui\|ui_already_on ms=`, `enable.failed failures= retry_s=`                     | its result                 |
+| `check reason= on= want=on\|off ap= src=`, `check.requested`, `check.changed want=`           | a check                    |
+| `ui.start want=`, `ui.open_settings keyguard=`, `ui.click ok=`, `ui.already_on\|off`, `ui.timeout` | the screen path          |
+| `enable.ok path=ui\|ui_already_on ms=`, `enable.failed failures= retry_s=`, `disable.ok\|failed` | its result               |
 | `ap.state state= prev=`                                                                        | the hotspot changed        |
 | `report reason= pct= plugged= hotspot= http= ms=`, `report.failed err=`                        | a report to the server     |
 | `battery.plugged now= was=`                                                                    | the charger went in or out |
@@ -95,6 +97,29 @@ interface lists. Unknown means "look": the settings page shows the switch,
 and finding it on counts as success. A `uiautomator dump` (test tooling)
 unbinds every accessibility service for a moment: expect `service.unbound`
 then `service.connected` around one.
+
+## Hotspot off
+
+While the phone is the device (no walkie), the hotspot only costs battery.
+Over the USB cable:
+
+```bash
+./hotspot.sh off      # off now, and kept off, restarts included
+./hotspot.sh on       # on now, and kept on again, for the walkie
+./hotspot.sh status   # what it is set to, and what it is now
+```
+
+The setting is the file `files/hotspot_off` (in the app's folder, so an
+uninstall puts the hotspot back on); the app checks at once through
+`CheckReceiver` (only the shell may poke it: `android.permission.DUMP`).
+Switching off goes through the settings page like switching on, about 3 s
+with the screen briefly awake; the script waits until it has read as asked
+for 10 s. Changed while a switch runs, the app turns it the other way
+right after (`check.changed`). While it is kept off, a hotspot switched on
+by hand goes off again 30 s later, and the report says `hotspot=disabled`
+(the server warns only on `off`). The hand-back's read-back says which way
+it is kept. Going back to the walkie also needs the server's persona back
+on the walkie (T1.67).
 
 ## The phone itself
 
@@ -237,7 +262,10 @@ he stops talking.
   correctly. What Opus can't fix, measured here on one bar of LTE (-123 dBm,
   SINR -3 dB): the uplink froze for ~10 s at a time and then delivered
   everything at once, 8 KB or 100 KB alike; the 5 s check above sends him to
-  Gemini. At home the phone is on his Wi-Fi.
+  Gemini. His home has no Wi-Fi: there it runs on his mobile data, which
+  carried the walkie's voice (through this phone's hotspot) for two months
+  and carries his Gemini questions every day, but has never been measured
+  with this app.
 
 Build and switch:
 

@@ -23,6 +23,11 @@ import org.json.JSONObject;
  * and has no setting to remember it, so the walkie (which only knows this
  * hotspot) goes offline until someone switches it on by hand.
  *
+ * Or keeps it off, while `files/hotspot_off` exists (hotspot.sh off: no
+ * walkie, the phone is the device). Same path both ways: a check that finds
+ * the hotspot not as wanted switches it through the settings page; one
+ * switched by hand the other way is switched back 30 s later.
+ *
  * A check runs 45 s after the service connects (after a restart), whenever
  * the hotspot reports itself off, and every 15 minutes. If the hotspot is
  * off it is switched on through the screen: wake it, dismiss the lock screen
@@ -68,6 +73,8 @@ public class KeeperService extends AccessibilityService {
     private static final long STEADY_MS = 900;
     /** A percentage change is reported at most this often (the charger, at once). */
     private static final long REPORT_PCT_MS = 60_000;
+    /** While this file exists in the app's files dir, the hotspot is kept off. */
+    static final String HOTSPOT_OFF = "hotspot_off";
 
     /** The hotspot row's title on the settings page, per language. */
     private static final String[] TITLES = {
@@ -84,6 +91,7 @@ public class KeeperService extends AccessibilityService {
     private boolean uiClicked = false;
     private boolean screenWasOff = false;
     private long enableStarted = 0;
+    private boolean uiWant = true; // what the running switch is for: on or off
     private Boolean seenChecked = null;
     private long seenSince = 0;
     private int batteryPct = -1;
@@ -115,11 +123,14 @@ public class KeeperService extends AccessibilityService {
             int prev = apState;
             apState = state;
             log.i("ap.state state=" + name(state) + " prev=" + name(prev) + " busy=" + busy);
-            if (state == AP_ENABLED && busy) {
+            if (busy && ((state == AP_ENABLED && uiWant) || (state == AP_DISABLED && !uiWant))) {
                 finish(true, "ui");
-            } else if ((state == AP_DISABLED || state == AP_FAILED) && !busy && prev != -1) {
+            } else if ((state == AP_DISABLED || state == AP_FAILED) && !busy && prev != -1 && wantOn()) {
                 // Switched off while the phone runs (a tap, low battery): back on soon.
                 schedule("ap_off", 30_000);
+            } else if (state == AP_ENABLED && !busy && prev != -1 && !wantOn()) {
+                // Switched on by hand while it is to stay off: off again soon.
+                schedule("ap_on", 30_000);
             }
         }
     };
@@ -194,12 +205,13 @@ public class KeeperService extends AccessibilityService {
     void check(String reason) {
         String src = busy ? "skip" : refreshFromTether();
         boolean on = isOn();
-        log.i("check reason=" + reason + " on=" + on + " ap=" + name(apState) + " src=" + src
-                + " busy=" + busy + " failures=" + failures);
+        boolean want = wantOn();
+        log.i("check reason=" + reason + " on=" + on + " want=" + (want ? "on" : "off") + " ap=" + name(apState)
+                + " src=" + src + " busy=" + busy + " failures=" + failures);
         if (busy) return;
         report(reason);
         AssistMode.check(this, reason, log);
-        if (on) {
+        if (on == want) {
             failures = 0;
             setTick(TICK_OK_MS);
             return;
@@ -209,11 +221,17 @@ public class KeeperService extends AccessibilityService {
             setTick(RETRY_MS[0]);
             return;
         }
-        enable();
+        switchTo(want);
     }
 
     private boolean isOn() {
         return apState == AP_ENABLED || apState == AP_ENABLING;
+    }
+
+    /** On, unless `files/hotspot_off` exists (no files dir: on, as always). */
+    boolean wantOn() {
+        java.io.File dir = getExternalFilesDir(null);
+        return dir == null || !new java.io.File(dir, HOTSPOT_OFF).isFile();
     }
 
     /**
@@ -244,8 +262,9 @@ public class KeeperService extends AccessibilityService {
         return apState == -1 ? "unknown" : "broadcast";
     }
 
-    private void enable() {
+    private void switchTo(boolean want) {
         busy = true;
+        uiWant = want;
         enableStarted = SystemClock.elapsedRealtime();
         startUi();
     }
@@ -256,18 +275,25 @@ public class KeeperService extends AccessibilityService {
         busy = false;
         uiUntil = 0;
         handler.removeCallbacks(uiPoll);
+        // "enable" for on, as always (the server watches enable_failed); "disable" for off.
+        String verb = uiWant ? "enable" : "disable";
         if (ok) {
             failures = 0;
-            log.i("enable.ok path=" + path + " ms=" + ms);
+            log.i(verb + ".ok path=" + path + " ms=" + ms);
             setTick(TICK_OK_MS);
         } else {
             failures++;
             long retry = RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)];
-            log.w("enable.failed path=" + path + " ms=" + ms + " failures=" + failures
+            log.w(verb + ".failed path=" + path + " ms=" + ms + " failures=" + failures
                     + " retry_s=" + retry / 1000);
             setTick(retry);
         }
-        report(ok ? "enable_ok" : "enable_failed");
+        report(verb + (ok ? "_ok" : "_failed"));
+        if (wantOn() != uiWant) {
+            // hotspot.sh changed its mind while this switch ran: the other way now.
+            log.i("check.changed want=" + (uiWant ? "off" : "on"));
+            schedule("changed", 1_000);
+        }
         if (!viaUi) return;
         if (inCall()) {
             // A call rang meanwhile: leave its screen alone.
@@ -291,7 +317,7 @@ public class KeeperService extends AccessibilityService {
         uiClicked = false;
         seenChecked = null;
         seenSince = 0;
-        log.i("ui.start screen_was_off=" + screenWasOff);
+        log.i("ui.start want=" + (uiWant ? "on" : "off") + " screen_was_off=" + screenWasOff);
         Intent wake = new Intent(this, WakeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         try {
@@ -306,13 +332,13 @@ public class KeeperService extends AccessibilityService {
 
     private void uiTimeout() {
         log.w("ui.timeout clicked=" + uiClicked + " ap=" + name(apState) + " seen=" + seenChecked);
-        finish(isOn(), "ui");
+        finish(isOn() == uiWant, "ui");
     }
 
     /**
      * Find the hotspot row on the settings page. Act only once it has read
      * the same for STEADY_MS (a row drawn before its real state loads must not
-     * be clicked): checked means it is already on, unchecked gets one click.
+     * be clicked): already as wanted is done, otherwise one click.
      */
     private void tryClick(String why) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -330,11 +356,12 @@ public class KeeperService extends AccessibilityService {
         }
         if (now - seenSince < STEADY_MS) return;
         uiClicked = true;
-        if (checked) {
-            // The state we had was stale or unknown: it is on.
-            log.i("ui.already_on why=" + why);
-            apState = AP_ENABLED;
-            finish(true, "ui_already_on");
+        if (checked == uiWant) {
+            // The state we had was stale or unknown: it already is as wanted.
+            String state = checked ? "on" : "off";
+            log.i("ui.already_" + state + " why=" + why);
+            apState = checked ? AP_ENABLED : AP_DISABLED;
+            finish(true, "ui_already_" + state);
             return;
         }
         boolean clicked = row.performAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -406,7 +433,8 @@ public class KeeperService extends AccessibilityService {
             d.put("pct", batteryPct);
             d.put("plugged", plugged);
             d.put("battery", batteryStatus);
-            d.put("hotspot", apState == -1 ? "unknown" : isOn() ? "on" : "off");
+            // "disabled": off because hotspot.sh said so (the server warns only on "off").
+            d.put("hotspot", !isOn() && !wantOn() ? "disabled" : apState == -1 ? "unknown" : isOn() ? "on" : "off");
             d.put("failures", failures);
             d.put("version", version);
             d.put("uptime_s", SystemClock.elapsedRealtime() / 1000);
