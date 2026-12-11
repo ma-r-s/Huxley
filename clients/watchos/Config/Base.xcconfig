@@ -1,0 +1,10 @@
+// Where the watch talks to: a huxley-front host (https and wss), or dev:HOST:PORT for a
+// Huxley server on the network, no sign-in (debug only). No scheme here: "//" starts a
+// comment in xcconfig.
+HUXLEY_SERVER = try.ma-r-s.com
+
+// A one-time sign-in token from `huxley-users link <person>`, spent on first launch.
+// Never committed: set it in Config/Local.xcconfig (gitignored).
+HUXLEY_INVITE =
+
+#include? "Local.xcconfig"

@@ -1,0 +1,104 @@
+# Huxley on the Apple Watch: design
+
+A watch client for the same Huxley Mario talks to on his phone (`try.ma-r-s.com`, his own
+Huxley behind huxley-front). Raise the wrist, hold, speak, let go, hear the answer from the
+watch speaker. Seconds, not minutes.
+
+## Rules it follows
+
+- **Walkie-talkie only.** You speak while you hold; Huxley answers after you let go. No open
+  mic, no wake word, ever.
+- **No text blocks.** Nothing on screen is longer than two lines. The ring and one word say
+  what is happening; a two-line caption follows what Huxley says, and fades.
+- **The phone app's look.** Coral radial field (lit centre `#EF6050`, the phone's; the
+  site's `#E24A4E` through the middle; a dark rim into the bezel), cream type (`#FDF9F7`), the organic white ring that breathes, listens, thinks and speaks.
+  Liquid Glass for the few controls there are.
+- **Efficient.** The socket and the audio session live only while the app is in front (and
+  until a reply finishes). The ring animates at full rate only while something happens; it
+  is still in Always On.
+
+## One screen
+
+```
+  (C)                     corner glass button: the persona's initial; opens the persona list
+        ( ring )          the whole screen is the talk button
+        Listening         one line: what is happening, only when it needs saying
+   Because he was         or Huxley's words: two rolling lines in step with the voice,
+   outstanding in his     then the closing sentence for 6 s
+   field.
+```
+
+| State      | Ring                             | Words under it                       | Haptic          |
+| ---------- | -------------------------------- | ------------------------------------ | --------------- |
+| connecting | dim, slow                        | Connecting, only after 0.9 s         |                 |
+| idle       | breathes                         | Hold to talk, until the first reply  |                 |
+| listening  | follows the mic, a faint inner ring | Listening (hands-free: Tap to send; the ring is the timer) | start |
+| thinking   | lobes turning, a pulsing core    | none                                 | stop (release)  |
+| speaking   | follows Huxley's voice           | subtitles                            |                 |
+| playing    | flattens into a line with bars   | stream label                         |                 |
+| live       | follows the other voice (a call) | Call with <name>                     |                 |
+| problem    | shivers once, a symbol inside    | Signed out, Out of time today, ...   | failure         |
+| (lost)     | as idle                          | Didn't go through, 8 s or a touch    | failure         |
+
+The ring is large at rest and small while you talk, it thinks or it speaks (and whenever
+words are under it): one shrink at the press, one grow when it's over. The words' room
+stays while it's small, so the ring never bobs. In Always On the field goes nearly black, the
+ring freezes, Huxley's words hide (their room stays, so nothing jumps) and the
+system dims the corner button.
+
+Captions roll up like Live Captions: lines are wrapped with the real font's widths, the
+newest two are shown, and when a third begins the top one slides away. No ellipsis, ever.
+When Huxley finishes, the closing sentence stays (balanced over two lines, a little smaller
+if that fits it whole, never under 15.5 pt; if the lines on screen already are it, nothing moves; otherwise one
+crossfade). Status lines wrap balanced too, so none ends on a lone word.
+
+A question that doesn't go through (the socket drops before the reply, the session ends, or
+25 s pass with nothing back) buzzes and says "Didn't go through": with the wrist down, the
+buzz is the only way to know.
+
+## Ways to talk
+
+- **Hold anywhere** on the screen (primary). A touch shorter than 0.22 s is not a press: no
+  buzz (a sleeve brushing it shouldn't tick the wrist), "Hold to talk" for 4 s.
+- **Double Tap** (Series 9, Ultra 2 and later): starts a hands-free listen; the next Double
+  Tap or a tap on the screen sends. Still a deliberate start and a deliberate stop; it sends
+  by itself after 30 s.
+- **Talk to Huxley**: a Control (Control Center, Smart Stack, the Ultra's Action button) and
+  an App Shortcut (Siri, Shortcuts) that open Huxley already listening; run again, it sends
+  (press to start, press to send: the Action button as a walkie-talkie).
+- **Complications** (circular, corner, inline): open Huxley. The rectangular one (Smart
+  Stack, Modular faces) opens it listening.
+- **Digital Crown**: Huxley's volume, a slim level beside the Crown while it turns. It stops
+  at 10 %: a brushed Crown must never leave every reply silent.
+
+## How it connects
+
+- WebSocket to the front's `/ws` with the `hx_session` cookie and the front's `Origin`,
+  exactly what the web app sends. watchOS allows a socket only inside an active audio
+  session (TN3135): the app activates `.playAndRecord` asynchronously first (bounded at
+  5 s), and renews it once 20 s old, as soon as nothing is being recorded or played, at
+  the start of a press when older than 6 s, and right after each release (the ~36 s path
+  revocation seen on watchOS 26).
+- Replaced by another client (the phone app; close 1001), it does not reconnect on its own,
+  or the two would evict each other forever: the next press or wrist raise does. Meanwhile
+  the screen shows ready, not "Connecting".
+- A socket that drops mid-press resends the whole press once it's back (the server drops
+  what the dead socket carried). Signed out, out of time or the wrong version mid-press
+  drops it instead: nothing could send it.
+- Audio: PCM16 24 kHz mono, base64 JSON, both ways (what the front forwards today). The
+  front meters each socket's audio (2 s a second, 10 s at once) and drops the excess, so a
+  backlog (a press made while the session wakes, or resent) is paced out under it.
+- A problem buzzes once, when the front first says it (it says why before it closes), and
+  not again on the recheck when you come back, until things work again.
+- Sign-in: a personal link's token, spent once by a POST to `/join/{token}` with the front's
+  `Origin`; the session cookie goes to the Keychain. Mario's own build carries the token in a
+  git-ignored `Config/Local.xcconfig` (the repo is public).
+
+## Code
+
+- `Packages/HuxleyKit`: wire protocol, the talk state machine (a pure reducer), captions,
+  audio framing, close-code reasons, backoff. Tested on the Mac with `swift test`.
+- `Huxley/`: SwiftUI views, the socket (Network framework), audio (AVAudioEngine), haptics,
+  the model that glues them.
+- `Shared/`: brand colours and the Talk intent (app and widgets).
+- `HuxleyWidgets/`: complications and the Talk control.

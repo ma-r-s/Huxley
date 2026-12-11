@@ -14,6 +14,7 @@ Huxley follows the same shape:
 - **`huxley-web`** (separate repo, planned) = the consumer-facing PWA. The **Huxley user** installs it on their phone / tablet / laptop to talk to their own Huxley instance, see transcripts, and admin the device. One user, one Huxley, one PWA install.
 - **`clients/pwa/` in this repo** = the developer workbench. Quick PTT button + status display, used during framework development. Not the production client; not end-user-facing.
 - **`huxley-firmware`** (separate repo, future) = the ESP32 hardware client. A physical button + speaker + mic for users who want a tactile device in the room with them instead of (or alongside) the PWA.
+- **`clients/watchos/` in this repo** = the Apple Watch app (Swift, watchOS 26+). Hold the screen to talk, through huxley-front like the testers' web app (same cookie, same `/ws`, PCM JSON). Its own README covers building and installing it.
 
 The framework + the clients share branding ("Huxley") because that's the platform name. Context tells you which is meant: a developer reading `docs/` thinks "Huxley = the framework"; a user tapping the install icon thinks "Huxley = the app on my phone." Same name, different surfaces — exactly like Claude.
 

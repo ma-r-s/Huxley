@@ -1,0 +1,95 @@
+# Huxley for Apple Watch. Generate the Xcode project with `xcodegen generate`
+# (scripts/run.sh does it); Huxley.xcodeproj is not checked in.
+name: Huxley
+options:
+  bundleIdPrefix: com.marioruiz
+  deploymentTarget:
+    watchOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  HuxleyKit:
+    path: Packages/HuxleyKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: VJ4VM6DHP5 # Mario's personal team (free: 7-day profiles)
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Huxley:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Huxley
+      - path: Shared
+    dependencies:
+      - package: HuxleyKit
+      - target: HuxleyWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marioruiz.huxley.watchkitapp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Huxley
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Huxley listens only when you ask: while you hold the screen, or after a Double Tap."
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "4"
+        SDKROOT: watchos
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Release:
+          # Test clips are for debug builds only.
+          EXCLUDED_SOURCE_FILE_NAMES: "*.pcm"
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
+    info:
+      path: Huxley/Info.plist
+      properties:
+        CFBundleDisplayName: Huxley
+        WKApplication: true
+        WKWatchOnly: true
+        NSMicrophoneUsageDescription: "Huxley listens only when you ask: while you hold the screen, or after a Double Tap."
+        WKBackgroundModes: [audio]
+        UIAppFonts: [InstrumentSerif-Italic.ttf]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.marioruiz.huxley
+            CFBundleURLSchemes: [huxley]
+        # Where the watch talks to, and the one-time sign-in link (Config/*.xcconfig).
+        HuxleyServer: $(HUXLEY_SERVER)
+        HuxleyInvite: $(HUXLEY_INVITE)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  HuxleyWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: HuxleyWidgets
+      - path: Shared
+      - path: Huxley/Fonts/InstrumentSerif-Italic.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marioruiz.huxley.watchkitapp.widgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Huxley
+        TARGETED_DEVICE_FAMILY: "4"
+        SDKROOT: watchos
+        SKIP_INSTALL: YES
+    info:
+      path: HuxleyWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Huxley
+        UIAppFonts: [InstrumentSerif-Italic.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  Huxley:
+    build:
+      targets:
+        Huxley: all
+    run:
+      config: Debug

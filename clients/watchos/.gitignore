@@ -1,0 +1,7 @@
+Huxley.xcodeproj/
+.build/
+.screenshots/
+Packages/HuxleyKit/.build/
+Packages/HuxleyKit/.swiftpm/
+# The watch's sign-in for Mario's own build (never commit: the repo is public)
+Config/Local.xcconfig
