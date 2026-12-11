@@ -80,7 +80,9 @@ public struct Framer: Sendable {
 /// what goes past it. A long backlog sent in one go would lose its middle, so the app spends
 /// from the same bucket and waits when it is empty.
 public struct AudioPacer: Sendable {
-    public static let rate = 2.0
+    /// Below the front's 2 s a second, so its bucket builds a reserve while a backlog drains
+    /// and a network stall that delivers frames in a clump doesn't overrun it.
+    public static let rate = 1.6
     /// Half a second under the front's 10: frames can arrive closer together than they left.
     public static let burst = 9.5
     private var tokens = burst

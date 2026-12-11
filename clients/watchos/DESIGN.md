@@ -82,12 +82,18 @@ buzz is the only way to know.
 - Replaced by another client (the phone app; close 1001), it does not reconnect on its own,
   or the two would evict each other forever: the next press or wrist raise does. Meanwhile
   the screen shows ready, not "Connecting".
-- A socket that drops mid-press resends the whole press once it's back (the server drops
-  what the dead socket carried). Signed out, out of time or the wrong version mid-press
+- A socket that drops mid-press, or before the release has left the watch, resends the whole
+  press once it's back (the server drops what the dead socket carried). Only a question
+  that reached the server whole, then lost its socket, is "Didn't go through". Signed out, out of time or the wrong version mid-press
   drops it instead: nothing could send it.
 - Audio: PCM16 24 kHz mono, base64 JSON, both ways (what the front forwards today). The
   front meters each socket's audio (2 s a second, 10 s at once) and drops the excess, so a
-  backlog (a press made while the session wakes, or resent) is paced out under it.
+  backlog (a press made while the session wakes, or resent) is paced out under it, at 1.6 s
+  a second so a network stall can't clump it over. The 25 s reply timer starts when the
+  release is actually sent.
+- `audio_clear` from the server is its "no answer is coming" (too short, silent, refused)
+  and ends the wait, except the ones it owes our own wake or interrupting press, which only
+  clear playback (they always arrive first: the server answers in order).
 - A problem buzzes once, when the front first says it (it says why before it closes), and
   not again on the recheck when you come back, until things work again.
 - Sign-in: a personal link's token, spent once by a POST to `/join/{token}` with the front's

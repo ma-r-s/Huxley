@@ -105,9 +105,13 @@ struct RingView: View {
         let count = 48
         // ringPoints repeats its first point last; drop it, and start the loop at 12 o'clock
         // (the spin turns the points, so find the one nearest the top now) for the timer.
-        var pts = Array(ringPoints(motion: m, t: t, level: f.level, radius: radius, count: count).prefix(count))
-        let top = (1.5 * .pi - m.spin * t).truncatingRemainder(dividingBy: 2 * .pi)
-        let start = Int(((top < 0 ? top + 2 * .pi : top) / (2 * .pi) * Double(count)).rounded()) % count
+        var pts = Array(
+            ringPoints(motion: m, t: t, level: f.level, radius: radius, count: count, spinAngle: f.spin)
+                .prefix(count))
+        // The path starts at the midpoint before point `start`, half a step before it: put
+        // that midpoint at 12 o'clock.
+        let top = (1.5 * .pi - f.spin).truncatingRemainder(dividingBy: 2 * .pi)
+        let start = Int(((top < 0 ? top + 2 * .pi : top) / (2 * .pi) * Double(count) + 0.5).rounded()) % count
         pts = Array(pts[start...] + pts[..<start])
         var path = Path()
         // Smooth closed curve through midpoints (the web app's quadratic-mids trick).
@@ -174,6 +178,8 @@ final class RingAnimator {
         var level: Double
         var bands: [Double]
         var stutter: CGPoint = .zero
+        /// The ring's rotation, accumulated from its spin.
+        var spin: Double = 0
     }
 
     private var motion = RingMotion.target(for: .connecting)
@@ -181,6 +187,7 @@ final class RingAnimator {
     private var last: Double?
     private var lastPhase: TalkPhase?
     private var problemSince: Double?
+    private var spin = 0.0
 
     func frame(phase: TalkPhase, feed: RingFeed, now: Double, still: Bool, reduceMotion: Bool = false) -> Frame {
         let dt = last.map { now - $0 } ?? 0
@@ -205,6 +212,7 @@ final class RingAnimator {
             // Fast attack, slower release: the ring jumps with a syllable and settles.
             let k = live > level ? 0.45 : 0.12
             level += (live - level) * k
+            spin = (spin + motion.spin * min(dt, 0.1)).truncatingRemainder(dividingBy: 2 * .pi)
         }
         let bands = phase == .playing ? feed.bands : []
         var stutter = CGPoint.zero
@@ -216,6 +224,6 @@ final class RingAnimator {
                 stutter = CGPoint(x: sin(s * 38) * 2 * decay, y: cos(s * 31) * 1.5 * decay)
             }
         }
-        return Frame(motion: motion, level: level, bands: bands, stutter: stutter)
+        return Frame(motion: motion, level: level, bands: bands, stutter: stutter, spin: spin)
     }
 }

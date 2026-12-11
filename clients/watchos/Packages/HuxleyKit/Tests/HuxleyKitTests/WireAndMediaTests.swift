@@ -170,12 +170,12 @@ import Testing
 }
 
 @Suite struct PacerTests {
-    @Test func aBurstGoesAtOnceThenItWaitsAtTwiceRealTime() {
+    @Test func aBurstGoesAtOnceThenItWaitsAtThePacedRate() {
         var p = AudioPacer()
         // 9.5 s of 40 ms frames go at once.
         for _ in 0..<237 { #expect(p.wait(for: 0.04, now: 0) == 0) }
         let wait = p.wait(for: 0.04, now: 0)
-        #expect(wait > 0 && wait <= 0.02)
+        #expect(wait > 0 && wait <= 0.04 / AudioPacer.rate)
         // After the wait, it goes.
         #expect(p.wait(for: 0.04, now: wait) == 0)
     }

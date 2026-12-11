@@ -176,9 +176,13 @@ public struct RingMotion: Equatable, Sendable {
 
 /// The ring's outline at time `t` (seconds), centred on (0, 0) with base radius `radius`.
 /// `level` is the live sound level 0...1 (the mic while listening, the voice while speaking).
+/// `spinAngle`: the ring's rotation, accumulated by the caller from `spin` over time; nil
+/// uses `spin * t`, which jumps when `spin` changes (t is seconds since 2001).
 public func ringPoints(
-    motion m: RingMotion, t: Double, level: Double, radius: Double, count: Int = 72
+    motion m: RingMotion, t: Double, level: Double, radius: Double, count: Int = 72,
+    spinAngle: Double? = nil
 ) -> [(x: Double, y: Double)] {
+    let rotation = spinAngle ?? m.spin * t
     let breath = m.breath + sin(t * m.breathRate) * m.breathDepth
     let r = radius * (1 + breath + level * m.levelGain * 0.25) * m.scale
     let amp = m.noiseAmp + level * m.levelGain * 0.4
@@ -186,7 +190,7 @@ public func ringPoints(
     var pts: [(x: Double, y: Double)] = []
     pts.reserveCapacity(count + 1)
     for i in 0...count {
-        let ang = Double(i) / Double(count) * 2 * .pi + m.spin * t
+        let ang = Double(i) / Double(count) * 2 * .pi + rotation
         let c = cos(ang)
         let s = sin(ang)
         var n = RingNoise.a(c * m.noiseFreq, t * speed)

@@ -238,6 +238,21 @@ final class TalkModel {
     func dispatch(_ event: Talk.Event) {
         let before = talk.phase
         let effects = talk.handle(event)
+        // A hands-free listen lasts as long as its press: one dropped (signed out, the mic
+        // failed, the app left) takes the latch and its countdown with it.
+        if latchedUntil != nil {
+            if case .holding = talk.press {} else {
+                latchedUntil = nil
+                tasks["latch"]?.cancel()
+                tasks["latch"] = nil
+            }
+        }
+        // A press that counts gets a fresh ~36 s of network path (watchOS 26), so a long one
+        // isn't cut off by a session already 20 s old. Not on a mere touch: a sleeve brushing
+        // the screen during a reply mustn't re-activate the audio under it.
+        if event == .commitElapsed, case .holding(true, _) = talk.press {
+            renewSessionIfStale(after: 6)
+        }
         if talk.phase != before {
             log.notice("talk.phase \(before.rawValue, privacy: .public) -> \(self.talk.phase.rawValue, privacy: .public)")
             phaseChanged(from: before, to: talk.phase)
@@ -247,7 +262,9 @@ final class TalkModel {
         } else if let queued = tasks.removeValue(forKey: "queued") {
             queued.cancel()
         }
-        if talk.thinking, talk.press == .none {
+        // The reply can be late only once the release is on the wire (paced audio may still
+        // be ahead of it).
+        if talk.thinking, talk.press == .none, !talk.unsentStop {
             if tasks["reply"] == nil { armReplyTimeout() }
         } else if let reply = tasks.removeValue(forKey: "reply") {
             reply.cancel()
@@ -287,9 +304,6 @@ final class TalkModel {
             outbox.append(message)
             flushOutbox()
         case .startMic:
-            // A press gets a fresh ~36 s of network path (watchOS 26), so a long one isn't
-            // cut off by a session that was already 20 s old when it began.
-            renewSessionIfStale(after: 6)
             audio.startMic()
         case .stopMic(let keepTail):
             audio.stopMic(keepTail: keepTail)
@@ -324,6 +338,13 @@ final class TalkModel {
     }
 
     private func phaseChanged(from old: TalkPhase, to new: TalkPhase) {
+        if old == .speaking, new != .speaking {
+            // The voice is done: all of it at once (the caption clock may be a tick behind),
+            // so the closing sentence is measured on the whole reply.
+            tasks["caption"]?.cancel()
+            let full = captionText.revealed(played: audio.playedSeconds, done: true)
+            if !full.isEmpty { caption = full }
+        }
         switch new {
         case .speaking:
             if old != .speaking {
@@ -544,6 +565,7 @@ final class TalkModel {
             if case .pttStop = next {
                 releasedAt = Date()
                 renewSessionIfStale(after: 10)
+                dispatch(.stopSent)
             }
         }
     }

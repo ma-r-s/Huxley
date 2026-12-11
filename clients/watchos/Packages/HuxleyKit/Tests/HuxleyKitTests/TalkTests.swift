@@ -360,6 +360,7 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         _ = t.handle(.commitElapsed)
         _ = t.handle(.touchUp)
         _ = t.handle(.micEnded)
+        _ = t.handle(.stopSent)  // the whole question reached the server
         #expect(t.phase == .thinking)
         let fx = t.handle(.socketClosed(code: 1006))
         #expect(fx.contains(.haptic(.failure)))
@@ -456,17 +457,37 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         #expect(t.press == .none)
     }
 
-    @Test func aLateAudioClearKeepsWaitingForTheReply() {
+    /// Talking over Huxley: the server owes a clear for the interrupt, and it can land after
+    /// a quick release. That one doesn't end the wait; the next one (no answer) does.
+    @Test func onlyTheClearOwedForAnInterruptKeepsTheWait() {
+        var t = ready()
+        _ = t.handle(.message(.modelSpeaking(true)))
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        _ = t.handle(.micEnded)
+        _ = t.handle(.stopSent)
+        #expect(t.thinking)
+        _ = t.handle(.message(.audioClear))
+        #expect(t.thinking)
+        _ = t.handle(.message(.audioClear))
+        #expect(!t.thinking)
+        #expect(!t.lost)
+    }
+
+    /// Too short or silent for the server: status + audio_clear, and nothing else comes.
+    @Test func theServersClearEndsTheWaitForASilentPress() {
         var t = ready()
         _ = t.handle(.touchDown)
         _ = t.handle(.commitElapsed)
         _ = t.handle(.micFrame(frame))
         _ = t.handle(.touchUp)
         _ = t.handle(.micEnded)
-        #expect(t.thinking)
+        _ = t.handle(.stopSent)
         _ = t.handle(.message(.audioClear))
-        #expect(t.thinking)
-        #expect(t.phase == .thinking)
+        #expect(!t.thinking)
+        #expect(t.phase == .idle)
     }
 
     @Test func serverDownBuzzesOnceAcrossRetries() {
@@ -479,5 +500,50 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         _ = t.handle(.message(hello))
         #expect(t.problem == nil)
         #expect(t.handle(.message(.front(.init(state: "error")))) == [.haptic(.failure)])
+    }
+
+    @Test func aGoodHelloClearsUpdateHuxley() {
+        var t = ready()
+        _ = t.handle(.socketClosed(code: 1002))
+        #expect(t.problem == .incompatible)
+        _ = t.handle(.socketOpened)
+        _ = t.handle(.message(hello))
+        #expect(t.problem == nil)
+    }
+
+    /// The release was still queued behind paced audio when the socket dropped: the server
+    /// never got it whole, so the whole press goes again, and nothing is called lost.
+    @Test func aReleaseStillInTheOutboxIsResentAfterADrop() {
+        var t = ready()
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        _ = t.handle(.micEnded)
+        #expect(t.unsentStop)
+        let fx = t.handle(.socketClosed(code: 1006))
+        #expect(!fx.contains(.haptic(.failure)))
+        #expect(!t.lost)
+        #expect(t.press == .queued)
+        _ = t.handle(.socketOpened)
+        _ = t.handle(.message(hello))
+        let start = t.handle(.message(.state(.conversing)))
+        #expect(start.first == .send(.pttStart))
+        #expect(start.last == .send(.pttStop))
+        #expect(start.filter { if case .send(.audio) = $0 { true } else { false } }.count == 2)
+    }
+
+    @Test func aPressWhileReplacedShowsConnectingNotReady() {
+        var t = ready()
+        _ = t.handle(.socketClosed(code: 1001))
+        #expect(t.phase == .idle)
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        _ = t.handle(.micEnded)
+        #expect(t.press == .queued)
+        #expect(t.phase == .connecting)
     }
 }

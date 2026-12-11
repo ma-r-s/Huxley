@@ -110,6 +110,17 @@ public struct Talk: Equatable, Sendable {
     /// The problem last buzzed for, until things work again: the front announces one before
     /// closing, and a recheck on coming back finds it again; one buzz for all of that.
     private var buzzed: String?
+    /// `audio_clear`s the server owes our own messages: one for an accepted `wake_word`, one
+    /// for a `ptt_start` that interrupts something. Any other clear means no answer is coming
+    /// (too short, silent, refused) and ends the wait. The server answers in order, so the
+    /// owed ones always arrive first.
+    private var clearsOwed = 0
+    /// The press being committed interrupts something the server is doing (a reply, a
+    /// stream, a call, a turn in flight): its `ptt_start` will be answered with a clear.
+    private var pressInterrupts = false
+    /// A `ptt_stop` handed to the app but not yet on the wire (the outbox paces audio ahead
+    /// of it): the reply can't be late yet, and a drop now resends the press.
+    public private(set) var unsentStop = false
     /// Reconnect attempts since the last hello (2, 4, 8, 16, then 30 s).
     public private(set) var failures = 0
     /// True while the app is in front.
@@ -126,7 +137,7 @@ public struct Talk: Equatable, Sendable {
     public var phase: TalkPhase {
         if problem != nil { return .problem }
         if case .holding(true, _) = press { return .listening }
-        if link != .ready { return parked ? .idle : .connecting }
+        if link != .ready { return parked && press == .none ? .idle : .connecting }
         if live { return .live }
         if streamId != nil { return .playing }
         if voice { return .speaking }
@@ -159,6 +170,8 @@ public struct Talk: Equatable, Sendable {
         case dismissLost
         /// "Hold to talk" after a too-short tap has been up long enough.
         case hintExpired
+        /// The app put the `ptt_stop` on the wire (after any audio paced ahead of it).
+        case stopSent
         /// Signing in failed for good (the link is used up, or the front said no).
         case signInFailed(String)
         case queuedTimedOut
@@ -198,6 +211,9 @@ public struct Talk: Equatable, Sendable {
         case .hintExpired:
             tooShort = false
             return []
+        case .stopSent:
+            unsentStop = false
+            return []
         case .signInFailed(let why):
             problem = .signedOut(why)
             return buzzOnce()
@@ -211,6 +227,7 @@ public struct Talk: Equatable, Sendable {
         case .socketOpened:
             link = .opening
             parked = false
+            clearsOwed = 0
             autoWoke = false
             wokeSinceIdle = false
             return []
@@ -269,6 +286,7 @@ public struct Talk: Equatable, Sendable {
 
     private mutating func commit() -> [Effect] {
         guard case .holding(false, _) = press else { return [] }
+        pressInterrupts = thinking || voice || playing || streamId != nil || live
         press = .holding(committed: true, started: false)
         thinking = false
         var fx: [Effect] = [.haptic(.start)]
@@ -282,6 +300,7 @@ public struct Talk: Equatable, Sendable {
         // The session is asleep (never woken, or its start failed): every press wakes it.
         if !canStart, link == .ready, sessionReady, server == .idle, !wokeSinceIdle {
             wokeSinceIdle = true
+            clearsOwed += 1
             fx.append(.send(.wakeWord))
         }
         return fx
@@ -334,6 +353,7 @@ public struct Talk: Equatable, Sendable {
         backlog = []
         pressFrames = []
         thinking = false
+        unsentStop = false
         lost = false
         return fx
     }
@@ -350,6 +370,7 @@ public struct Talk: Equatable, Sendable {
         case .releasing(true):
             press = .none
             thinking = true
+            unsentStop = true
             return [.send(.pttStop)]
         case .releasing(false):
             if backlog.isEmpty {
@@ -371,17 +392,26 @@ public struct Talk: Equatable, Sendable {
         switch press {
         case .holding(true, false):
             press = .holding(committed: true, started: true)
-            return [.send(.pttStart)] + drainBacklog()
+            return start()
         case .releasing(false):
             press = .releasing(started: true)
-            return [.send(.pttStart)] + drainBacklog()
+            return start()
         case .queued:
             press = .none
             thinking = true
-            return [.send(.pttStart)] + drainBacklog() + [.send(.pttStop)]
+            unsentStop = true
+            return start() + [.send(.pttStop)]
         default:
             return []
         }
+    }
+
+    private mutating func start() -> [Effect] {
+        if pressInterrupts {
+            clearsOwed += 1
+            pressInterrupts = false
+        }
+        return [.send(.pttStart)] + drainBacklog()
     }
 
     private mutating func drainBacklog() -> [Effect] {
@@ -395,7 +425,9 @@ public struct Talk: Equatable, Sendable {
     private mutating func closed(code: Int) -> [Effect] {
         let hadHello = link == .ready
         // Words already sent, the reply not yet heard: it won't come on a new socket.
-        let awaitingReply = press == .releasing(started: true) || (thinking && press == .none)
+        // (A release still in the outbox, or a mic tail still flushing, never reached the
+        // server whole: those are resent below, not lost.)
+        let awaitingReply = thinking && press == .none && !unsentStop
         // These end the person's access or the protocol: no retry, the problem says why.
         let terminal = code == 4401 || code == 4402 || code == 1002
         link = .down
@@ -403,7 +435,7 @@ public struct Talk: Equatable, Sendable {
         server = .idle
         sessionReady = false
         waking = false
-        thinking = press == .queued
+        clearsOwed = 0
         streamId = nil
         streamLabel = nil
         live = false
@@ -415,9 +447,16 @@ public struct Talk: Equatable, Sendable {
         case .holding(let c, true):
             press = .holding(committed: c, started: false)
             backlog = pressFrames
-        case .releasing(true): press = .none
+        case .releasing(true):
+            press = .releasing(started: false)
+            backlog = pressFrames
+        case .none where thinking && unsentStop:
+            press = .queued
+            backlog = pressFrames
         default: break
         }
+        thinking = press == .queued
+        unsentStop = false
         var fx: [Effect] = [.clearPlayback]
         if awaitingReply, !terminal {
             lost = true
@@ -473,6 +512,7 @@ public struct Talk: Equatable, Sendable {
             sessionReady = h.sessionReady
             failures = 0
             buzzed = nil
+            if problem == .incompatible { problem = nil }  // the version checked out this time
             if case .serverDown = problem { problem = nil }
             return [.send(.clientEvent("device", ["shell": "watch_app", "audio": "pcm"]))]
         case .state(let s):
@@ -492,14 +532,21 @@ public struct Talk: Equatable, Sendable {
                 // socket: a session that fails to start isn't retried in a loop.
                 autoWoke = true
                 wokeSinceIdle = true
+                clearsOwed += 1
                 fx.append(.send(.wakeWord))
             }
             return fx + startIfReady()
         case .audio:
             return []  // played by the app; doesn't end "thinking" (the wait blips are audio)
         case .audioClear:
-            // Only playback. The server sends it when a press interrupts and when a wake
-            // starts, so it can land after our own ptt_stop: the wait for the reply goes on.
+            // The answer to our own wake or interrupting press only clears playback; any other
+            // means no answer is coming for the last press (coordinator: too short, silent,
+            // refused), so the wait ends.
+            if clearsOwed > 0 {
+                clearsOwed -= 1
+            } else {
+                thinking = false
+            }
             voice = false
             playing = false
             return [.clearPlayback]
@@ -509,6 +556,7 @@ public struct Talk: Equatable, Sendable {
                 let first = !voice
                 voice = true
                 thinking = false
+                clearsOwed = 0  // the reply is here: anything owed came before it
                 return first ? [.haptic(.click)] : []
             }
             if !playing { voice = false }
