@@ -132,13 +132,25 @@ So the app can be fixed and read while the phone stays with him (2026-12-11):
   internet never depends on it), and exempt from battery limits. Turn off
   "Use Tailscale DNS" in its settings: his lookups then never depend on it
   either.
+- **`./remote.sh`** does it all: connects and shows the battery, the app's
+  version, who has the power button, the network and the app's last log
+  lines; `./remote.sh screen` opens the screen (scrcpy); `./remote.sh
+  <command>` runs any command or script here against his phone (`./remote.sh
+  ./handback.sh --check`, `./remote.sh adb install -r build/hotspot-keeper.apk`).
+  When the phone doesn't answer it says which case it is.
 - **adb over the network**: `adb tcpip 5555` once over USB, then from the
-  Mac `adb connect <phone 100.x>:5555`. The Mac's key never expires
+  Mac `adb connect <phone 100.x>:5555`. Measured over LTE alone (Wi-Fi off,
+  -118 dBm, 2026-12-11): a direct path, 0.1 s a command, his 126 KB log
+  pulled in 2 s. The Mac's key never expires
   (`adb_allowed_connection_time 0`). Every script here then works from afar
   with `ANDROID_SERIAL=<phone 100.x>:5555` (the cable and the network are
   two devices to adb). The screen: `scrcpy -s <phone 100.x>:5555`.
-- **The weak spot**: Android forgets `adb tcpip` at every restart (a flat
-  battery, an update). Tailscale comes back by itself, adb does not: it
+- **Restarts are the weak spot**: Android forgets `adb tcpip` at every
+  restart (a flat battery, an update). Wi-Fi is left off on his phone (his
+  home has none), and Xiaomi's updater downloads only over Wi-Fi by default,
+  so an update shouldn't come; the updater itself can't be disabled (a
+  system package). Tailscale should come back at a restart as the always-on
+  VPN (not yet seen: a restart test costs the remote access). Tailscale comes back by itself, adb does not: it
   needs the cable once more. Nothing in the app can turn it back on (no
   root; wireless debugging needs Wi-Fi, which his home doesn't have).
 
