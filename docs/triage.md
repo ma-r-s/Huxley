@@ -6503,7 +6503,7 @@ Kept: the route on `walkie.ma-r-s.com/events/phone.status` (Cloudflare passes th
 
 ## T1.67: Huxley on the button he already uses: his phone's power button (2026-12-09)
 
-**Status**: `in_progress` (2026-12-10: the phone trial is live on the production server, walkie off; keeper v18 speaks Opus; 2026-12-11: keeper v20 keeps the hotspot off for the trial, `hotspot.sh on` brings it back) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
+**Status**: `in_progress` (2026-12-10: the phone trial is live on the production server, walkie off; keeper v18 speaks Opus; 2026-12-11: keeper v20 keeps the hotspot off for the trial, `hotspot.sh on` brings it back; v21 and remote access over Tailscale) · **Effort**: L (an assistant mode in the keeper app, a phone-call tool, a fallback to Gemini)
 
 **Validated**: Mario, 2026-12-09, asked whether he should hack the Android phone instead of building custom hardware. He also set the bar for any answer: "My grandpa is 90 years old and never had any education ... He forgets things. He has trouble with motor skills." So the solution can only be built on something he already does, with one hand, one object and nothing new to remember.
 
@@ -6730,6 +6730,7 @@ Measured on his phone the same day (call log, usage stats):
      - the protocol's "Frames" line no longer says client packets are 60 ms.
 
   Not taken: batching writes (listed under later).
+- **Remote access and a volume floor (v21, 2026-12-11; Mario: fix the app from home while he keeps the phone).** Tailscale on his phone with Mario's account (`redmi-14c`), always-on VPN without lockdown, battery-exempt; `adb tcpip 5555`, so the Mac reaches it at its tailnet address:5555 (`ANDROID_SERIAL=...`, keeper README "Remote access"). Measured: a shell over Tailscale in 0.26 s, and `handback.sh --check` and the screen-timeout setting run that way. Weak spot: a restart (flat battery, update) drops adb's network mode and only the cable restores it. v21: every press starts with the media volume at the 20 % floor at least, unmuted (`talk.volume_floor`), since the volume keys could leave his answers silent; not yet seen on a real press.
 - **Left**:
   - The first real presses at his home, on his mobile data: read from the server log (`talk.done` and `talk.no_ack` in the keeper log need the phone back on the cable). Mobile data at Mario's can't carry it.
   - Then `clients/hotspot-keeper/handback.sh --huxley build/hotspot-keeper.apk` with a production build (wss, no injected speech). It turns the sound back on and removes the test files.

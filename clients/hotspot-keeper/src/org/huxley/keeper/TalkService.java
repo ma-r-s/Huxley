@@ -339,6 +339,7 @@ public final class TalkService extends Service {
         sessionAt = SystemClock.elapsedRealtime();
         lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
+        volumeFloor();
         upBytes = downBytes = 0;
         decodeFails = 0;
         breakOpus = false;
@@ -1094,6 +1095,26 @@ public final class TalkService extends Service {
         if (idleSince == 0) idleSince = now;
         if (ws != null && now - idleSince < IDLE_GRACE_MS) return;
         finishSession("idle");
+    }
+
+    /**
+     * The volume keys can take the media volume (what the tones and answers
+     * play at) to nothing, and he can't see it: every press starts at the
+     * floor at least, unmuted.
+     */
+    private void volumeFloor() {
+        try {
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int floor = Volume.index(0, max);
+            boolean muted = audio.isStreamMute(AudioManager.STREAM_MUSIC);
+            if (cur >= floor && !muted) return;
+            if (muted) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+            if (cur < floor) audio.setStreamVolume(AudioManager.STREAM_MUSIC, floor, 0);
+            log.i("talk.volume_floor was=" + cur + " muted=" + muted + " now=" + Math.max(cur, floor) + " max=" + max);
+        } catch (RuntimeException e) {
+            log.w("talk.volume_floor_failed err=" + e.getClass().getSimpleName());
+        }
     }
 
     /** The server's set_volume: the media volume Huxley plays at, never below the floor. */

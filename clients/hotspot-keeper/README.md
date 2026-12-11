@@ -121,6 +121,27 @@ by hand goes off again 30 s later, and the report says `hotspot=disabled`
 it is kept. Going back to the walkie also needs the server's persona back
 on the walkie (T1.67).
 
+## Remote access (from Mario's Mac, anywhere)
+
+So the app can be fixed and read while the phone stays with him (2026-12-11):
+
+- **Tailscale** on the phone, signed in with Mario's account, so the phone
+  has a fixed `100.x` address in his tailnet over mobile data. It is the
+  phone's always-on VPN (`always_on_vpn_app`, the system starts it at boot
+  and restarts it), without lockdown (`always_on_vpn_lockdown 0`: his
+  internet never depends on it), and exempt from battery limits. Turn off
+  "Use Tailscale DNS" in its settings: his lookups then never depend on it
+  either.
+- **adb over the network**: `adb tcpip 5555` once over USB, then from the
+  Mac `adb connect <phone 100.x>:5555`. The Mac's key never expires
+  (`adb_allowed_connection_time 0`). Every script here then works from afar
+  with `ANDROID_SERIAL=<phone 100.x>:5555` (the cable and the network are
+  two devices to adb). The screen: `scrcpy -s <phone 100.x>:5555`.
+- **The weak spot**: Android forgets `adb tcpip` at every restart (a flat
+  battery, an update). Tailscale comes back by itself, adb does not: it
+  needs the cable once more. Nothing in the app can turn it back on (no
+  root; wireless debugging needs Wi-Fi, which his home doesn't have).
+
 ## The phone itself
 
 Set up on 2026-12-09 for someone who is blind and has never used a
