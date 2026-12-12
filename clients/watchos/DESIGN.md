@@ -44,7 +44,9 @@ watch speaker. Seconds, not minutes.
 
 The ring is large at rest and small while you talk, it thinks or it speaks (and whenever
 words are under it): one shrink at the press, one grow when it's over. The words' room
-stays while it's small, so the ring never bobs. In Always On the field goes nearly black, the
+stays while it's small, so the ring never bobs. On a small watch (40 or 41 mm) the small ring
+is smaller still, so two lines of words clear the rounded bottom corners (about 15 pt, as on
+the Ultra; measured on screenshots). In Always On the field goes nearly black, the
 ring freezes, Huxley's words hide (their room stays, so nothing jumps) and the
 system dims the corner button.
 

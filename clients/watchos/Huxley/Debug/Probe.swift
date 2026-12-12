@@ -259,11 +259,13 @@
                 MarkLetter(size: 30)
                 MarkRow()
                     .padding(10)
-                    .frame(width: 176, height: 66)
+                    .frame(maxWidth: 176)
+                    .frame(height: 66)
                     .background(
                         LinearGradient(colors: [Theme.coral, Theme.coralEdge], startPoint: .top, endPoint: .bottom),
                         in: RoundedRectangle(cornerRadius: 16))
             }
+            .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.black)
         }

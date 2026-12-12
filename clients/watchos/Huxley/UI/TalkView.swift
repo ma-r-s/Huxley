@@ -23,10 +23,13 @@ struct TalkView: View {
                 // speaking share the small ring, as does anything written under it.
                 let compact = text != nil || [.listening, .thinking, .speaking].contains(phase)
                 let small = geo.size.width < 180
+                // Smaller still on a small watch: at 0.62 the 40 mm's two lines of words ran
+                // into its rounded bottom corners (3.5 pt from the glass, measured).
+                let ringSide = side * (compact ? (small ? 0.55 : 0.62) : 0.8)
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     ring(side: side)
-                        .frame(width: side * (compact ? 0.62 : 0.8), height: side * (compact ? 0.62 : 0.8))
+                        .frame(width: ringSide, height: ringSide)
                     Spacer(minLength: 2)
                     // The words' room stays while the ring is small, written in or not, so the
                     // ring doesn't bob between listening, thinking and the first caption.
