@@ -90,10 +90,8 @@ struct TalkView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        Text(verbatim: personaInitial)
-                            .font(Theme.serif(24))
+                        InkCentredLetter(letter: personaInitial, size: 24)
                             .foregroundStyle(Theme.cream)
-                            .offset(y: -1)
                     }
                     .tint(.clear)
                     .accessibilityLabel("Persona: \(personaLabel)")

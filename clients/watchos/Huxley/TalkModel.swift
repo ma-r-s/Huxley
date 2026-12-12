@@ -165,6 +165,7 @@ final class TalkModel {
     // MARK: Input
 
     func touchDown() {
+        log.notice("talk.touch down phase=\(String(describing: self.talk.phase), privacy: .public)")
         dispatch(.touchDown)
         tasks["commit"] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Talk.commitDelay))
@@ -174,6 +175,7 @@ final class TalkModel {
     }
 
     func touchUp() {
+        log.notice("talk.touch up press=\(String(describing: self.talk.press), privacy: .public)")
         tasks["commit"]?.cancel()
         latchedUntil = nil
         dispatch(.touchUp)

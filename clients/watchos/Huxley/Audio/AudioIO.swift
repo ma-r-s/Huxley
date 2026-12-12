@@ -219,7 +219,7 @@ final class AudioIO: @unchecked Sendable {
         }
     }
 
-    private func openMic(_ gen: Int) {
+    private func openMic(_ gen: Int, attempt: Int = 1) {
         guard lock.withLock({ gen == micGeneration }) else {
             log.notice("audio.mic.start_skipped (stopped before the session was up)")
             return
@@ -265,9 +265,40 @@ final class AudioIO: @unchecked Sendable {
             log.notice("audio.mic.started rate=\(hw.sampleRate) channels=\(hw.channelCount)")
         } catch {
             input.removeTap(onBus: 0)
-            log.error("audio.mic.start_failed \(error.localizedDescription, privacy: .public)")
-            onMicFailed?("start_failed")
+            let code = (error as NSError).code
+            log.error(
+                "audio.mic.start_failed attempt=\(attempt) code=\(code) \(self.sessionState(), privacy: .public)"
+            )
+            guard attempt == 1 else {
+                onMicFailed?("start_failed")
+                return
+            }
+            // Once more, on a session asserted again: the hardware can refuse the first start
+            // (seen on the watch as 'what' right after a launch) and take the next.
+            queue.asyncAfter(deadline: .now() + 0.25) { [self] in
+                guard lock.withLock({ gen == micGeneration }) else { return }
+                let session = AVAudioSession.sharedInstance()
+                do {
+                    try session.setCategory(.playAndRecord, mode: .default, policy: .default, options: [])
+                    try session.setActive(true)
+                } catch {
+                    log.error("audio.mic.reactivate_failed \(error.localizedDescription, privacy: .public)")
+                }
+                openMic(gen, attempt: 2)
+            }
         }
+    }
+
+    /// Everything that decides whether recording can start, for the failure's log line.
+    private func sessionState() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let route = session.currentRoute
+        let inputs = route.inputs.map(\.portType.rawValue).joined(separator: ",")
+        let outputs = route.outputs.map(\.portType.rawValue).joined(separator: ",")
+        return "category=\(session.category.rawValue) mode=\(session.mode.rawValue) "
+            + "input_available=\(session.isInputAvailable) in=[\(inputs)] out=[\(outputs)] "
+            + "rate=\(session.sampleRate) other_audio=\(session.isOtherAudioPlaying) "
+            + "activated=\(activatedAt != nil) out_running=\(outEngine?.isRunning ?? false)"
     }
 
     /// Closes the mic. `keepTail` sends what's left of the last frame, zero-padded; then

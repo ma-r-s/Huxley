@@ -20,7 +20,9 @@ watch speaker. Seconds, not minutes.
 ## One screen
 
 ```
-  (C)                     corner glass button: the persona's initial; opens the persona list
+  (C)                     corner glass button: the persona's initial, centred by its ink
+                          (an italic capital sits high and leans right in its type box);
+                          opens the persona list
         ( ring )          the whole screen is the talk button
         Listening         one line: what is happening, only when it needs saying
    Because he was         or Huxley's words: two rolling lines in step with the voice,

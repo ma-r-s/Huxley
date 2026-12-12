@@ -48,10 +48,8 @@ struct MarkLetter: View {
     var size: CGFloat
 
     var body: some View {
-        Text(verbatim: "h")
-            .font(.custom("InstrumentSerif-Italic", fixedSize: size))
+        InkCentredLetter(letter: "h", size: size)
             .foregroundStyle(Theme.cream)
-            .offset(x: -1, y: -1)
             .widgetAccentable()
             .accessibilityLabel("Huxley")
     }

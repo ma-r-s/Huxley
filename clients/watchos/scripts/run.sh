@@ -76,8 +76,9 @@ shots)
     done
     ;;
 watch)
-    WATCH=$(xcrun devicectl list devices 2>/dev/null | grep -i "Watch" | grep -iv "unavailable" \
-        | head -1 | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]+' | head -1 || true)
+    # devicectl lists simulators too (Reality "simulated"): only a physical watch counts.
+    WATCH=$(xcrun devicectl list devices 2>/dev/null | grep -i "Watch" | grep -i "physical" \
+        | grep -iv "unavailable" | head -1 | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]+' | head -1 || true)
     if [[ -z "$WATCH" ]]; then
         log "no reachable Apple Watch: unlock it, keep the iPhone nearby, Developer Mode on"
         xcrun devicectl list devices >&2 || true
