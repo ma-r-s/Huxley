@@ -15,8 +15,14 @@ command -v tailscale >/dev/null || TS=/Applications/Tailscale.app/Contents/MacOS
 ip=$("$TS" ip -4 "$NAME" 2>/dev/null) || ip=100.100.1.1
 export ANDROID_SERIAL=$ip:5555
 
-adb connect "$ANDROID_SERIAL" >/dev/null 2>&1
-if ! adb shell true >/dev/null 2>&1; then
+# Mobile data stalls for a few seconds now and then: 4 tries before "NO".
+ok=0
+for try in 1 2 3 4; do
+  adb connect "$ANDROID_SERIAL" >/dev/null 2>&1
+  if adb shell true >/dev/null 2>&1; then ok=1; break; fi
+  [ "$try" -lt 4 ] && sleep 5
+done
+if [ "$ok" = 0 ]; then
   echo "NO: his phone doesn't answer at $ANDROID_SERIAL" >&2
   echo "  in Tailscale: $("$TS" status 2>/dev/null | grep -w "$NAME" || echo 'not listed')" >&2
   echo "  offline: no signal or flat battery; the server log shows its last report." >&2
