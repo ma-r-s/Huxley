@@ -7,7 +7,7 @@ struct TalkView: View {
     @Environment(\.isLuminanceReduced) private var dimmed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var pressing = false
-    @State private var showSettings = false
+    @State private var showConversation = false
     @State private var crown: Double = 1
     @State private var crownShown = false
     @State private var crownHide: Task<Void, Never>?
@@ -67,7 +67,7 @@ struct TalkView: View {
             .onAppear {
                 crown = model.volume
                 #if DEBUG
-                    if UserDefaults.standard.bool(forKey: "sheet") { showSettings = true }
+                    if UserDefaults.standard.bool(forKey: "sheet") { showConversation = true }
                 #endif
             }
             .onChange(of: crown) { _, value in
@@ -88,20 +88,34 @@ struct TalkView: View {
             .accessibilityAddTraits(.allowsDirectInteraction)
             .accessibilityAction { model.toggle() }
             .accessibilityAction(.magicTap) { model.toggle() }
+            // What was said, once something has been: nothing to read, no button. Its place
+            // is kept from the start (a toolbar appearing would push the ring down), and it
+            // fades in with the first words.
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        InkCentredLetter(letter: personaInitial, size: 24)
-                            .foregroundStyle(Theme.cream)
+                    let said = !model.conversation.lines.isEmpty
+                    ZStack {
+                    if said {
+                        Button {
+                            showConversation = true
+                        } label: {
+                            Image(systemName: "text.bubble")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(Theme.cream)
+                        }
+                        .tint(.clear)
+                        .accessibilityLabel("What was said")
+                        .transition(.opacity)
+                    } else {
+                        // Holds the toolbar (and so the ring) where it will be, with no glass.
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
                     }
-                    .tint(.clear)
-                    .accessibilityLabel("Persona: \(personaLabel)")
+                    }
+                    .animation(.easeOut(duration: 0.35), value: said)
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView()
+            .sheet(isPresented: $showConversation) {
+                ConversationView()
             }
         }
     }
@@ -184,13 +198,10 @@ struct TalkView: View {
         switch phase {
         case .connecting:
             if model.talk.lost { return "Didn't go through" }
-            // A persona switch reconnects: say which one while it does.
-            if let notice = model.notice { return notice }
             if model.talk.waking { return "Waking up" }
             return model.slowConnect ? "Connecting" : nil
         case .idle:
             if model.talk.lost { return "Didn't go through" }
-            if let notice = model.notice { return notice }
             if model.talk.tooShort { return "Hold to talk" }
             if !model.caption.isEmpty { return model.caption }
             return model.hasTalked ? nil : "Hold to talk"
@@ -238,64 +249,65 @@ struct TalkView: View {
         }
     }
 
-    private var personaLabel: String {
-        model.personas.first { $0.name == model.persona }?.label ?? model.persona?.capitalized ?? "Huxley"
-    }
-
-    private var personaInitial: String { String(personaLabel.prefix(1)).uppercased() }
 }
 
-/// Persona choice and who you are. Nothing else lives here.
-struct SettingsView: View {
+/// What was said since the app opened: the one place for more than two lines, because it's
+/// for reading what you missed (noise, the volume down, a number). Newest at the bottom.
+struct ConversationView: View {
     @Environment(TalkModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(model.personas) { p in
-                        Button {
-                            model.choose(persona: p.name)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Text(verbatim: p.label)
-                                    .font(Theme.serif(22))
-                                Spacer()
-                                if p.name == model.persona {
-                                    Image(systemName: "checkmark")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(Theme.cream)
-                                }
-                            }
+            ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(model.conversation.lines) { line in
+                        if line.role == .user {
+                            Text(verbatim: line.text)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(Theme.cream)
+                                .multilineTextAlignment(.trailing)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Theme.cream.opacity(0.16), in: .rect(cornerRadius: 14, style: .continuous))
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .padding(.leading, 18)
+                                .accessibilityLabel("You: \(line.text)")
+                        } else {
+                            Text(verbatim: line.text)
+                                .font(Theme.serif(20))
+                                .foregroundStyle(Theme.cream)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityLabel("\(personaLabel): \(line.text)")
                         }
-                        .listRowBackground(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(Theme.cream.opacity(p.name == model.persona ? 0.22 : 0.1))
-                        )
-                        .accessibilityAddTraits(p.name == model.persona ? .isSelected : [])
-                    }
-                } footer: {
-                    if let name = model.me?.name, !name.isEmpty {
-                        Text(verbatim: name)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.creamDim)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 6)
                     }
                 }
+                .padding(.horizontal, 2)
+                .padding(.bottom, 8)
+                .privacySensitive()
             }
-            .listStyle(.carousel)
-            .scrollContentBackground(.hidden)
+            // Opens on the last exchange from its start: the question, then the reply. The
+            // Crown scrolls back through the rest.
+            .onAppear { if let start = lastExchangeStart { reader.scrollTo(start, anchor: .top) } }
+            }
             .navigationTitle {
-                Text("Persona")
+                Text(verbatim: personaLabel)
                     .font(Theme.serif(20))
                     .foregroundStyle(Theme.cream)
             }
             .containerBackground(for: .navigation) { CoralField() }
         }
         .foregroundStyle(Theme.cream)
+    }
+
+    /// The last thing they asked (what came after it is its reply).
+    private var lastExchangeStart: Int? {
+        let lines = model.conversation.lines
+        return (lines.last { $0.role == .user } ?? lines.last)?.id
+    }
+
+    private var personaLabel: String {
+        model.me?.personas.first { $0.name == model.persona }?.label ?? model.persona?.capitalized ?? "Huxley"
     }
 }
 

@@ -50,6 +50,61 @@ import Testing
         #expect(obj?["type"] as? String == "client_event")
         #expect(obj?["event"] as? String == "front.watch")
     }
+
+    @Test func reportsTheVolumeAsTheSystemSkillReadsIt() throws {
+        let data = try #require(
+            try JSONSerialization.jsonObject(with: Data(ClientMessage.volume(40).json.utf8)) as? [String: Any])
+        #expect(data["event"] as? String == "system.volume")
+        // An integer level, 0-100: the skill refuses anything else.
+        #expect((data["data"] as? [String: Any])?["level"] as? Int == 40)
+        #expect(ClientMessage.volume(140).json.hasSuffix(#""level":100}}"#))
+    }
+}
+
+@Suite struct ConversationTests {
+    @Test func theirWordsGoBeforeTheReplyTheyArrivedAfter() {
+        var c = Conversation()
+        c.pressed()
+        c.add(.assistant, "It's 21 degrees.")
+        c.add(.user, " What's the weather? ")
+        c.pressed()
+        c.add(.user, "And tomorrow?")
+        c.add(.assistant, "Rain.")
+        #expect(c.lines.map(\.text) == ["What's the weather?", "It's 21 degrees.", "And tomorrow?", "Rain."])
+        #expect(c.lines.map(\.role) == [.user, .assistant, .user, .assistant])
+    }
+
+    @Test func whatArrivesWhileTheNextPressIsHeldBelongsToTheOneBefore() {
+        var c = Conversation()
+        c.pressed()
+        c.released()
+        c.add(.assistant, "A1")
+        c.pressed()  // pressed again before their first words came back
+        c.add(.user, "U1")
+        c.released()
+        c.add(.user, "U2")
+        c.add(.assistant, "A2")
+        #expect(c.lines.map(\.text) == ["U1", "A1", "U2", "A2"])
+        // A reply still being written when they pressed again, then their words.
+        var d = Conversation()
+        d.pressed()
+        d.released()
+        d.add(.user, "U1")
+        d.pressed()
+        d.add(.assistant, "A1")
+        d.released()
+        d.add(.user, "U2")
+        d.add(.assistant, "A2")
+        #expect(d.lines.map(\.text) == ["U1", "A1", "U2", "A2"])
+    }
+
+    @Test func keepsTheLastLinesAndSkipsEmptyOnes() {
+        var c = Conversation(limit: 3)
+        c.add(.assistant, "   ")
+        for i in 1...5 { c.add(.assistant, "line \(i)") }
+        #expect(c.lines.map(\.text) == ["line 3", "line 4", "line 5"])
+        #expect(Set(c.lines.map(\.id)).count == 3)
+    }
 }
 
 @Suite struct PCMTests {

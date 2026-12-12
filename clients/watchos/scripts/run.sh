@@ -13,7 +13,8 @@
 # sample content (connecting idle hint listening thinking speaking ended playing live
 # signedout quota mic); -server dev:HOST:PORT talks to a Huxley server directly; -inject time|joke
 # replaces the mic with a spoken clip; -mute 1 plays nothing; -autopress <s> holds the
-# screen for the clip's length after <s> seconds; -probe 1 runs the connectivity probe.
+# screen for the clip's length after <s> seconds; -probe 1 runs the connectivity probe;
+# -sheet 1 opens what was said; -quiet 1 leaves a demo with nothing said yet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

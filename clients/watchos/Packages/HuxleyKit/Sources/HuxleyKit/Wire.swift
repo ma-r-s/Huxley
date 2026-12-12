@@ -137,6 +137,8 @@ public enum ClientMessage: Sendable {
     case audio(Data)
     case ping(ts: Double)
     case clientEvent(String, [String: String])
+    /// The device's volume, 0-100: the system skill steps "louder" from it.
+    case volume(Int)
 
     public var json: String {
         switch self {
@@ -147,6 +149,9 @@ public enum ClientMessage: Sendable {
             return #"{"type":"audio","data":""# + pcm.base64EncodedString() + #""}"#
         case .ping(let ts):
             return #"{"type":"ping","ts":"# + String(Int64(ts)) + "}"
+        case .volume(let level):
+            let clamped = max(0, min(100, level))
+            return #"{"type":"client_event","event":"system.volume","data":{"level":"# + String(clamped) + "}}"
         case .clientEvent(let name, let data):
             let payload: [String: Any] = ["type": "client_event", "event": name, "data": data]
             let bytes = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])) ?? Data()

@@ -29,14 +29,14 @@ struct ServerConfig: Equatable {
         return ServerConfig(host: raw, direct: false, invite: invite)
     }
 
-    func socketURL(persona: String?) -> URL {
+    /// No persona: the front picks the person's own, the same on all their devices.
+    func socketURL() -> URL {
         var c = URLComponents()
         c.scheme = direct ? "ws" : "wss"
         let parts = host.split(separator: ":")
         c.host = String(parts[0])
         if parts.count > 1 { c.port = Int(parts[1]) }
         c.path = direct ? "/" : "/ws"
-        if let persona { c.queryItems = [URLQueryItem(name: "persona", value: persona)] }
         return c.url!
     }
 }
@@ -51,7 +51,8 @@ struct Me: Equatable, Sendable {
 
     var name: String
     var personas: [Persona]
-    var defaultPersona: String?
+    /// Theirs, chosen on the phone.
+    var persona: String?
 }
 
 /// huxley-front's HTTP side: spend an invite once, then keep the sign-in fresh.
@@ -126,7 +127,7 @@ struct Front: Sendable {
         return Me(
             name: person?["name"] as? String ?? "",
             personas: personas,
-            defaultPersona: obj["default_persona"] as? String)
+            persona: obj["persona"] as? String ?? obj["default_persona"] as? String)
     }
 
     private func call(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {

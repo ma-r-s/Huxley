@@ -15,14 +15,12 @@ final class TalkModel {
     /// "Connecting" appears only if it takes a while; a quick connect shows just a dim ring.
     private(set) var slowConnect = false
     private(set) var me: Me?
-    private(set) var personas: [Me.Persona] = []
+    /// Theirs, the same on every device (chosen on the phone; the front picks it).
+    private(set) var persona: String?
+    /// What was said since the app opened, for reading back.
+    private(set) var conversation = Conversation()
     /// A Double Tap started this hold; it ends with the next Double Tap or after `latchLimit`.
     private(set) var latchedUntil: Date?
-    /// A word or two for a moment (the persona just chosen).
-    private(set) var notice: String?
-    var persona: String? {
-        didSet { if !demo { UserDefaults.standard.set(persona, forKey: "persona") } }
-    }
     /// Huxley's voice, 0.1...1: the Digital Crown, or Huxley itself ("speak louder"). Never
     /// silent: a brushed Crown would make every reply mute with nothing on screen to say why.
     static let minVolume = 0.1
@@ -32,6 +30,7 @@ final class TalkModel {
             if v != volume { volume = v; return }
             UserDefaults.standard.set(v, forKey: "volume")
             applyVolume()
+            reportVolumeSoon()
         }
     }
     /// Once the user has had a reply, the idle screen stops saying "Hold to talk".
@@ -58,11 +57,14 @@ final class TalkModel {
     @ObservationIgnored private var openedAt: Date?
     @ObservationIgnored private var releasedAt: Date?
     @ObservationIgnored private var demo = false
+    /// The level the server last heard from us (or sent us): "louder" steps from it.
+    @ObservationIgnored private var reportedVolume: Int?
     @ObservationIgnored private let log = Logger(subsystem: "com.marioruiz.huxley", category: "talk")
 
     init() {
         audio = AudioIO(feed: feed)
-        persona = UserDefaults.standard.string(forKey: "persona")
+        // The watch's own persona choice, from before the person's was the front's.
+        UserDefaults.standard.removeObject(forKey: "persona")
         audio.onMicFrame = { data in Self.onMain { $0.dispatch(.micFrame(data)) } }
         audio.onMicEnded = { Self.onMain { $0.dispatch(.micEnded) } }
         audio.onMicFailed = { why in
@@ -76,6 +78,27 @@ final class TalkModel {
         audio.onPlayingChanged = { on in Self.onMain { $0.dispatch(.playback(on)) } }
         Self.shared = self
         applyVolume()
+    }
+
+    /// The Crown settles before the level goes out (one message, not one per detent).
+    private func reportVolumeSoon() {
+        guard !demo, socket != nil else { return }
+        tasks["volume"]?.cancel()
+        tasks["volume"] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, !Task.isCancelled else { return }
+            self.tasks["volume"] = nil
+            self.reportVolume()
+        }
+    }
+
+    private func reportVolume() {
+        let level = Int((volume * 100).rounded())
+        guard !demo, level != reportedVolume, talk.link == .ready else { return }
+        reportedVolume = level
+        log.notice("talk.volume_reported level=\(level)")
+        outbox.append(.volume(level))
+        flushOutbox()
     }
 
     private func applyVolume() {
@@ -219,23 +242,6 @@ final class TalkModel {
         toggle()
     }
 
-    func choose(persona name: String) {
-        guard name != persona else { return }
-        persona = name
-        log.notice("talk.persona \(name, privacy: .public)")
-        notice = personas.first { $0.name == name }?.label ?? name.capitalized
-        tasks["notice"]?.cancel()
-        tasks["notice"] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
-            if !Task.isCancelled { self?.notice = nil }
-        }
-        socket?.close(code: 1000)
-        tasks["reconnect"] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
-            self?.connect()
-        }
-    }
-
     // MARK: Reducer plumbing
 
     func dispatch(_ event: Talk.Event) {
@@ -304,6 +310,8 @@ final class TalkModel {
     private func run(_ effect: Talk.Effect) {
         switch effect {
         case .send(let message):
+            if case .pttStart = message { conversation.pressed() }
+            if case .pttStop = message { conversation.released() }
             outbox.append(message)
             flushOutbox()
         case .startMic:
@@ -336,6 +344,7 @@ final class TalkModel {
             }
         case .setVolume(let v):
             log.notice("talk.volume_from_server v=\(v)")
+            reportedVolume = Int((v * 100).rounded())
             volume = v
         }
     }
@@ -458,7 +467,7 @@ final class TalkModel {
             }
             self.socket = socket
             self.openedAt = Date()
-            socket.connect(url: self.config.socketURL(persona: self.persona), headers: headers)
+            socket.connect(url: self.config.socketURL(), headers: headers)
             // Bounded: no hello within 12 s (a socket stuck opening) closes it and retries.
             self.armHelloWatchdog(seconds: 12)
             if !self.config.direct, let token = self.sessionToken { self.refreshMe(token) }
@@ -473,8 +482,7 @@ final class TalkModel {
             do {
                 let me = try await self.front.me(session: token)
                 self.me = me
-                self.personas = me.personas
-                if self.persona == nil { self.persona = me.defaultPersona }
+                if self.persona == nil { self.persona = me.persona }
             } catch {
                 self.log.notice("talk.me_failed")
                 self.tasks["me"] = nil
@@ -510,6 +518,7 @@ final class TalkModel {
         // Unsent words die with the socket; the talk state puts a press back in its backlog.
         outbox.removeAll()
         pingSent.removeAll()
+        conversation.released()
         dispatch(.socketClosed(code: code))
     }
 
@@ -530,11 +539,9 @@ final class TalkModel {
             tasks["hello"]?.cancel()
             let ms = openedAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? -1
             log.notice("talk.hello persona=\(h.currentPersona ?? "-", privacy: .public) ready=\(h.sessionReady) ms=\(ms)")
-            if persona == nil { persona = h.currentPersona }
-            if config.direct, personas.isEmpty, let p = h.currentPersona {
-                personas = [Me.Persona(name: p, label: p.capitalized)]
-            }
+            if let p = h.currentPersona { persona = p }
         case .transcript(let role, let text):
+            conversation.add(role, text)
             if role == .assistant {
                 captionText.set(text)
                 if talk.phase == .speaking { startCaptionClock() } else { caption = captionText.text }
@@ -548,6 +555,11 @@ final class TalkModel {
             break
         }
         dispatch(.message(message))
+        if case .hello = message {
+            // A new socket, ready now: tell this Huxley the Crown's level.
+            reportedVolume = nil
+            reportVolume()
+        }
     }
 
     private func flushOutbox() {
@@ -688,12 +700,26 @@ final class TalkModel {
             let hello = ServerMessage.hello(.init(protocolVersion: 2, sessionReady: true))
             func go(_ events: [Talk.Event]) { for e in events { dispatch(e) } }
             let ready: [Talk.Event] = [.socketOpened, .message(hello), .message(.state(.conversing))]
-            personas = [
+            let personas: [Me.Persona] = [
                 .init(name: "chief", label: "Chief"), .init(name: "librarian", label: "Librarian"),
                 .init(name: "buddy", label: "Buddy"),
             ]
             persona = "chief"
-            me = Me(name: "Mario", personas: personas, defaultPersona: "chief")
+            me = Me(name: "Mario", personas: personas, persona: "chief")
+            // What the conversation sheet shows (`-sheet 1`). Nothing said yet: none
+            // (`-quiet 1` too, for the screen without its corner button).
+            let quiet = ["connecting", "hint"].contains(name) || UserDefaults.standard.bool(forKey: "quiet")
+            for (asked, answer) in quiet ? [] : [
+                ("What's it like this afternoon?", "Twenty one degrees and sunny until about five, then clouds. No rain."),
+                ("Set a timer for twelve minutes", "Done. Twelve minutes, so it ends at 4:42."),
+                ("Where's the bakery on Prince Street?", "It's at 214 Bowery, on the corner of Prince. It closes at eight tonight."),
+                ("Tell me a joke", "Okay, here's a quick one: Why did the scarecrow win an award? Because he was outstanding in his field."),
+            ] {
+                conversation.pressed()
+                conversation.released()
+                conversation.add(.user, asked)
+                conversation.add(.assistant, answer)
+            }
             let level = Task { [feed] in
                 var t = 0.0
                 while !Task.isCancelled {

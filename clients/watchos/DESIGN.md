@@ -20,9 +20,9 @@ watch speaker. Seconds, not minutes.
 ## One screen
 
 ```
-  (C)                     corner glass button: the persona's initial, centred by its ink
-                          (an italic capital sits high and leans right in its type box);
-                          opens the persona list
+  (bubble)                corner glass button, once something has been said: what was said
+                          (the persona is the person's, chosen on the phone; the watch has
+                          no settings)
         ( ring )          the whole screen is the talk button
         Listening         one line: what is happening, only when it needs saying
    Because he was         or Huxley's words: two rolling lines in step with the voice,
@@ -50,6 +50,21 @@ the Ultra; measured on screenshots). In Always On the field goes nearly black, t
 ring freezes, Huxley's words hide (their room stays, so nothing jumps) and the
 system dims the corner button.
 
+**What was said.** The one place with more than two lines, because it is for reading what
+you missed (noise, the volume down, a number or an address). The corner button appears,
+fading in, with the first words of the app's session; its place in the toolbar is held from
+the start (an empty, glassless placeholder), so the ring doesn't move when it does
+(measured: the same centre within 1 px). It opens what was said since the app opened, in
+memory only: their words small in a glass bubble on the right, Huxley's in the serif on the
+left, opened on the last thing they asked; the Crown scrolls back. The person's words come
+from transcription, often after the reply has begun, so they're placed before that press's
+reply; whatever arrives while the next press is still held belongs to the press before it. Hidden in Always On and when the wrist is down (`privacySensitive`).
+
+**Not here, on purpose.** Swiping to a second page: the whole screen is the talk button, so
+every touch is a press. Crown paging: the Crown is the volume. Settings: the persona, the
+name and everything else are the person's, set once on the phone; the watch follows (the
+front picks their persona at connect; the watch asks for none).
+
 Captions roll up like Live Captions: lines are wrapped with the real font's widths, the
 newest two are shown, and when a third begins the top one slides away. No ellipsis, ever.
 When Huxley finishes, the closing sentence stays (balanced over two lines, a little smaller
@@ -75,7 +90,9 @@ buzz is the only way to know.
 - **Complications** (circular, corner, inline): open Huxley. The rectangular one (Smart
   Stack, Modular faces) opens it listening.
 - **Digital Crown**: Huxley's volume, a slim level beside the Crown while it turns. It stops
-  at 10 %: a brushed Crown must never leave every reply silent.
+  at 10 %: a brushed Crown must never leave every reply silent. The level goes to the server
+  (`client_event system.volume`) after each hello and once the Crown settles, so "louder"
+  steps from it, not from whatever another device left there.
 
 ## How it connects
 

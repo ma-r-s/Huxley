@@ -16,7 +16,8 @@ screen, speak, let go, hear the answer from the watch. Same server, same persona
 - **Complications**: circular, corner and inline open the app; the rectangular one (Smart
   Stack, Modular faces) opens it listening.
 - **Digital Crown**: Huxley's volume.
-- The corner button picks the persona (the people's page decides which you may use).
+- The corner button, once something has been said, shows what was said. No settings: the
+  persona is yours, chosen on the phone, and the watch follows.
 - Replies show as captions, two lines at most, in step with the voice.
 - A question that doesn't go through buzzes and says so.
 
@@ -50,7 +51,7 @@ Debug launch arguments: `-demo <state>` (connecting hint idle listening thinking
 ended playing live signedout quota mic), `-server dev:HOST:PORT` (a Huxley server directly,
 no sign-in), `-inject time|joke|silence` (a spoken clip, or 1.5 s of nothing, instead of the mic), `-mute 1`,
 `-autopress <seconds>`, `-handsfree <seconds>` (the Talk control twice: start, then send),
-`-dim 1` (Always On look), `-sheet 1` (the persona sheet), `-probe 1` (the connectivity probe
+`-dim 1` (Always On look), `-sheet 1` (what was said), `-quiet 1` (a demo with nothing said yet), `-probe 1` (the connectivity probe
 in `Huxley/Debug/Probe.swift`); `-demo widgets` shows the complication marks.
 
 ## Signing in
