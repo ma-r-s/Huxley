@@ -84,7 +84,9 @@ buzz is the only way to know.
   session (TN3135): the app activates `.playAndRecord` asynchronously first (bounded at
   5 s), and renews it once 20 s old, as soon as nothing is being recorded or played, at
   the start of a press when older than 6 s, and right after each release (the ~36 s path
-  revocation seen on watchOS 26).
+  revocation seen on watchOS 26). In Always On the app can't renew, so the socket dies
+  silently; a wrist raise past 36 s at rest starts a fresh one at once (seen on the watch:
+  otherwise ready for 0.7 s, then Connecting, then a 2 s wait).
 - Replaced by another client (the phone app; close 1001), it does not reconnect on its own,
   or the two would evict each other forever: the next press or wrist raise does. Meanwhile
   the screen shows ready, not "Connecting".

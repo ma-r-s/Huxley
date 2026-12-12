@@ -140,6 +140,7 @@ final class TalkModel {
         if active {
             tasks["leave"]?.cancel()
             dispatch(.becameActive)
+            replaceSocketIfCut()
             connect()
             consumeTalkRequest()
         } else {
@@ -496,16 +497,20 @@ final class TalkModel {
             handle(message)
         case .closed(let code, let reason):
             log.notice("talk.closed code=\(code) reason=\(reason, privacy: .public)")
-            socket = nil
-            for key in ["hello", "ping", "keepalive", "outbox"] {
-                tasks[key]?.cancel()
-                tasks[key] = nil
-            }
-            // Unsent words die with the socket; the talk state puts a press back in its backlog.
-            outbox.removeAll()
-            pingSent.removeAll()
-            dispatch(.socketClosed(code: code))
+            socketGone(code: code)
         }
+    }
+
+    private func socketGone(code: Int) {
+        socket = nil
+        for key in ["hello", "ping", "keepalive", "outbox"] {
+            tasks[key]?.cancel()
+            tasks[key] = nil
+        }
+        // Unsent words die with the socket; the talk state puts a press back in its backlog.
+        outbox.removeAll()
+        pingSent.removeAll()
+        dispatch(.socketClosed(code: code))
     }
 
     private func handle(_ message: ServerMessage) {
@@ -621,6 +626,21 @@ final class TalkModel {
                     }
                 }
             }
+        #endif
+    }
+
+    /// Back after watchOS's cut (~36 s past the last session activation, while the app sat in
+    /// Always On and couldn't renew): the socket is dead but hasn't said so. Its first read
+    /// would fail ~0.7 s from now, the screen flipping from ready to Connecting, then 2 s more
+    /// before a retry. At rest only: a press, a reply or a stream keeps its socket.
+    private func replaceSocketIfCut() {
+        #if !targetEnvironment(simulator)
+            guard let old = socket, talk.phase == .idle, talk.press == .none,
+                let at = audio.activatedAt, Date().timeIntervalSince(at) > 36
+            else { return }
+            log.notice("talk.socket_cut age_s=\(Int(Date().timeIntervalSince(at)))")
+            socketGone(code: 1006)  // its events are ignored from here (not `self.socket`)
+            old.close(code: 1000)
         #endif
     }
 
