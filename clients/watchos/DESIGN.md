@@ -69,7 +69,9 @@ buzz is the only way to know.
   by itself after 30 s.
 - **Talk to Huxley**: a Control (Control Center, Smart Stack, the Ultra's Action button) and
   an App Shortcut (Siri, Shortcuts) that open Huxley already listening; run again, it sends
-  (press to start, press to send: the Action button as a walkie-talkie).
+  (press to start, press to send: the Action button as a walkie-talkie). watchOS lists it
+  under no app's name: Settings, Action Button, Choose Action, **Control**; then back, the
+  new Control row, **Talk to Huxley**.
 - **Complications** (circular, corner, inline): open Huxley. The rectangular one (Smart
   Stack, Modular faces) opens it listening.
 - **Digital Crown**: Huxley's volume, a slim level beside the Crown while it turns. It stops
