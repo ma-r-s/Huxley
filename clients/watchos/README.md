@@ -48,7 +48,7 @@ scripts/run.sh watch                       # build, install and open on your wat
 
 Debug launch arguments: `-demo <state>` (connecting hint idle listening thinking speaking
 ended playing live signedout quota mic), `-server dev:HOST:PORT` (a Huxley server directly,
-no sign-in), `-inject time|joke` (a spoken clip instead of the mic), `-mute 1`,
+no sign-in), `-inject time|joke|silence` (a spoken clip, or 1.5 s of nothing, instead of the mic), `-mute 1`,
 `-autopress <seconds>`, `-handsfree <seconds>` (the Talk control twice: start, then send),
 `-dim 1` (Always On look), `-sheet 1` (the persona sheet), `-probe 1` (the connectivity probe
 in `Huxley/Debug/Probe.swift`); `-demo widgets` shows the complication marks.

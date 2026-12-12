@@ -652,6 +652,8 @@ final class TalkModel {
         }
 
         private static func loadClip(_ name: String) -> [Float]? {
+            // `-inject silence`: a 1.5 s press with nothing said (the server's "no answer" path).
+            if name == "silence" { return Array(repeating: 0, count: PCM.sampleRate * 3 / 2) }
             guard let url = Bundle.main.url(forResource: name, withExtension: "pcm"),
                 let data = try? Data(contentsOf: url)
             else { return nil }

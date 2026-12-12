@@ -92,8 +92,11 @@ buzz is the only way to know.
   a second so a network stall can't clump it over. The 25 s reply timer starts when the
   release is actually sent.
 - `audio_clear` from the server is its "no answer is coming" (too short, silent, refused)
-  and ends the wait, except the ones it owes our own wake or interrupting press, which only
-  clear playback (they always arrive first: the server answers in order).
+  and ends the wait, unless it can't be about the release: the finger is still down, the
+  release hasn't left the watch, or it's the clear of the press's own interrupt (it comes
+  before the server's "listening" status). Never counted: the server's turn can be over while
+  its reply still plays here, and a press then interrupts nothing.
+- A press during a call only hangs up (the server starts no turn): no wait after it.
 - A problem buzzes once, when the front first says it (it says why before it closes), and
   not again on the recheck when you come back, until things work again.
 - Sign-in: a personal link's token, spent once by a POST to `/join/{token}` with the front's

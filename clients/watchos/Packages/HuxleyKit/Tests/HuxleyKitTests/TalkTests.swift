@@ -457,9 +457,10 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         #expect(t.press == .none)
     }
 
-    /// Talking over Huxley: the server owes a clear for the interrupt, and it can land after
-    /// a quick release. That one doesn't end the wait; the next one (no answer) does.
-    @Test func onlyTheClearOwedForAnInterruptKeepsTheWait() {
+    /// Talking over Huxley with a quick press: the interrupt's clear can land after the release.
+    /// It doesn't end the wait; once the server's "listening" is in, the next clear (no answer)
+    /// does.
+    @Test func theInterruptsOwnClearKeepsTheWait() {
         var t = ready()
         _ = t.handle(.message(.modelSpeaking(true)))
         _ = t.handle(.touchDown)
@@ -468,12 +469,62 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         _ = t.handle(.touchUp)
         _ = t.handle(.micEnded)
         _ = t.handle(.stopSent)
+        _ = t.handle(.message(.audioClear))  // the interrupt's
         #expect(t.thinking)
-        _ = t.handle(.message(.audioClear))
-        #expect(t.thinking)
-        _ = t.handle(.message(.audioClear))
+        _ = t.handle(.message(.status("Listening")))
+        _ = t.handle(.message(.audioClear))  // too short: no answer
         #expect(!t.thinking)
         #expect(!t.lost)
+    }
+
+    /// The reply's tail still playing here after the server's turn ended: a press to silence it
+    /// interrupts nothing on the server, which sends no clear for it. The silent press's own
+    /// clear must still end the wait (a counted, owed clear would have swallowed it).
+    @Test func silencingTheReplysTailThenSayingNothingEndsTheWait() {
+        var t = ready()
+        _ = t.handle(.message(.modelSpeaking(true)))
+        _ = t.handle(.message(.modelSpeaking(false)))
+        _ = t.handle(.playback(true))
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.message(.status("Listening")))
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        _ = t.handle(.micEnded)
+        _ = t.handle(.stopSent)
+        _ = t.handle(.message(.audioClear))
+        #expect(!t.thinking)
+        #expect(t.phase == .idle)
+    }
+
+    /// A clear while the release is still behind paced audio can't be about it.
+    @Test func aClearBeforeTheReleaseLeavesKeepsTheWait() {
+        var t = ready()
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.message(.status("Listening")))
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        _ = t.handle(.micEnded)
+        _ = t.handle(.message(.audioClear))
+        #expect(t.thinking)
+        // And a drop now still resends it.
+        _ = t.handle(.socketClosed(code: 1006))
+        #expect(t.press == .queued)
+    }
+
+    /// During a call a press only hangs up: no turn, no answer, nothing to wait for.
+    @Test func aPressDuringACallHangsUpWithoutWaiting() {
+        var t = ready()
+        _ = t.handle(.message(.inputMode(skillContinuous: true)))
+        #expect(t.phase == .live)
+        _ = t.handle(.touchDown)
+        _ = t.handle(.commitElapsed)
+        _ = t.handle(.micFrame(frame))
+        _ = t.handle(.touchUp)
+        let fx = t.handle(.micEnded)
+        #expect(fx.contains(.send(.pttStop)))
+        #expect(!t.thinking)
     }
 
     /// Too short or silent for the server: status + audio_clear, and nothing else comes.

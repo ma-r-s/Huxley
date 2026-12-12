@@ -110,14 +110,16 @@ public struct Talk: Equatable, Sendable {
     /// The problem last buzzed for, until things work again: the front announces one before
     /// closing, and a recheck on coming back finds it again; one buzz for all of that.
     private var buzzed: String?
-    /// `audio_clear`s the server owes our own messages: one for an accepted `wake_word`, one
-    /// for a `ptt_start` that interrupts something. Any other clear means no answer is coming
-    /// (too short, silent, refused) and ends the wait. The server answers in order, so the
-    /// owed ones always arrive first.
-    private var clearsOwed = 0
-    /// The press being committed interrupts something the server is doing (a reply, a
-    /// stream, a call, a turn in flight): its `ptt_start` will be answered with a clear.
+    /// The press being committed may interrupt something (a reply still playing, a stream, a
+    /// turn in flight). Only a guess: the server's turn can be over while its reply still plays
+    /// here, and then it interrupts nothing.
     private var pressInterrupts = false
+    /// Our `ptt_start` may be answered with the interrupt's `audio_clear`, until the server's
+    /// "listening" status (always sent after it) shows it has been. Such a clear isn't "no
+    /// answer is coming". Never counted: a clear owed but never sent would swallow the real one.
+    private var mayInterrupt = false
+    /// The press only ends a call: the server hangs up and starts no turn, so no answer comes.
+    private var pressHangsUp = false
     /// A `ptt_stop` handed to the app but not yet on the wire (the outbox paces audio ahead
     /// of it): the reply can't be late yet, and a drop now resends the press.
     public private(set) var unsentStop = false
@@ -227,7 +229,7 @@ public struct Talk: Equatable, Sendable {
         case .socketOpened:
             link = .opening
             parked = false
-            clearsOwed = 0
+            mayInterrupt = false
             autoWoke = false
             wokeSinceIdle = false
             return []
@@ -287,6 +289,9 @@ public struct Talk: Equatable, Sendable {
     private mutating func commit() -> [Effect] {
         guard case .holding(false, _) = press else { return [] }
         pressInterrupts = thinking || voice || playing || streamId != nil || live
+        // The server's rule (coordinator `on_ptt_start`): a press during a call, with no turn
+        // or media going, is a hang-up only.
+        pressHangsUp = live && streamId == nil && !thinking && !voice
         press = .holding(committed: true, started: false)
         thinking = false
         var fx: [Effect] = [.haptic(.start)]
@@ -300,7 +305,6 @@ public struct Talk: Equatable, Sendable {
         // The session is asleep (never woken, or its start failed): every press wakes it.
         if !canStart, link == .ready, sessionReady, server == .idle, !wokeSinceIdle {
             wokeSinceIdle = true
-            clearsOwed += 1
             fx.append(.send(.wakeWord))
         }
         return fx
@@ -369,7 +373,8 @@ public struct Talk: Equatable, Sendable {
         switch press {
         case .releasing(true):
             press = .none
-            thinking = true
+            // A hang-up gets no answer: nothing to wait for.
+            thinking = !pressHangsUp
             unsentStop = true
             return [.send(.pttStop)]
         case .releasing(false):
@@ -407,10 +412,8 @@ public struct Talk: Equatable, Sendable {
     }
 
     private mutating func start() -> [Effect] {
-        if pressInterrupts {
-            clearsOwed += 1
-            pressInterrupts = false
-        }
+        mayInterrupt = pressInterrupts
+        pressInterrupts = false
         return [.send(.pttStart)] + drainBacklog()
     }
 
@@ -435,7 +438,7 @@ public struct Talk: Equatable, Sendable {
         server = .idle
         sessionReady = false
         waking = false
-        clearsOwed = 0
+        mayInterrupt = false
         streamId = nil
         streamLabel = nil
         live = false
@@ -532,18 +535,17 @@ public struct Talk: Equatable, Sendable {
                 // socket: a session that fails to start isn't retried in a loop.
                 autoWoke = true
                 wokeSinceIdle = true
-                clearsOwed += 1
                 fx.append(.send(.wakeWord))
             }
             return fx + startIfReady()
         case .audio:
             return []  // played by the app; doesn't end "thinking" (the wait blips are audio)
         case .audioClear:
-            // The answer to our own wake or interrupting press only clears playback; any other
-            // means no answer is coming for the last press (coordinator: too short, silent,
-            // refused), so the wait ends.
-            if clearsOwed > 0 {
-                clearsOwed -= 1
+            // The server's "no answer is coming" (coordinator: too short, silent, refused) ends
+            // the wait, unless it can't be about our release: the finger is still down, the
+            // release hasn't left the watch, or it's the clear of the press's own interrupt.
+            if case .holding = press {
+            } else if unsentStop || mayInterrupt {
             } else {
                 thinking = false
             }
@@ -556,7 +558,7 @@ public struct Talk: Equatable, Sendable {
                 let first = !voice
                 voice = true
                 thinking = false
-                clearsOwed = 0  // the reply is here: anything owed came before it
+                mayInterrupt = false
                 return first ? [.haptic(.click)] : []
             }
             if !playing { voice = false }
@@ -585,7 +587,12 @@ public struct Talk: Equatable, Sendable {
             return []
         case .front(let f):
             return front(f)
-        case .status, .transcript, .pong, .serverEvent, .other:
+        case .status:
+            // The server's "listening" follows its interrupt clear: any clear from here on is
+            // about the press itself.
+            mayInterrupt = false
+            return []
+        case .transcript, .pong, .serverEvent, .other:
             return []
         }
     }
