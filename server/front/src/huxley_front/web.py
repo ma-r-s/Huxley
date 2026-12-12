@@ -5,7 +5,8 @@ Routes (docs/multi-user.md "The front"):
     GET  /join/{token}       a page that signs in with a POST (link previews only GET)
     POST /join/{token}       spends one use of the link (a new person joins with their
                              name and timezone), sets the sign-in cookie, -> /
-    GET  /api/me             who's signed in, their allowance and personas; 401 if nobody
+    GET  /api/me             who's signed in, their allowance, their persona and the others; 401 if nobody
+    POST /api/me/persona     their persona, on every device of theirs
     POST /api/me/timezone    the phone's timezone, once; their Huxley restarts with it
     POST /api/me/name        what Huxley calls them; their Huxley restarts with it
     POST /api/feedback       "Report a problem"
@@ -30,8 +31,11 @@ from aiohttp import web
 
 from huxley_front import pages
 from huxley_front.admin import serve_admin
+from huxley_front.changes import ChangeError, NothingChangesError, apply, parse, plan
+from huxley_front.config import PersonaOffer
 from huxley_front.db import Database, clean_name, now_utc, token_id, valid_timezone
-from huxley_front.people import Units, render_person
+from huxley_front.people import Units, render_person, settings_path, their_personas
+from huxley_front.person_file import PersonFileError, PersonSettings, load_settings
 from huxley_front.proxy import handle_ws
 from huxley_front.spend import read_all
 from huxley_front.state import COOKIE, STATE, FrontState, origin_ok, origin_seen
@@ -224,13 +228,30 @@ async def join_post(request: web.Request) -> web.StreamResponse:
 # -- the app's API --------------------------------------------------------
 
 
+def _offer(cfg: FrontConfig, name: str) -> PersonaOffer:
+    return cfg.persona(name) or PersonaOffer(name, name.replace("_", " ").title(), "")
+
+
+def _their_personas(front: FrontState, person: Person) -> tuple[tuple[str, ...], str]:
+    try:
+        settings = load_settings(settings_path(front.cfg, person.id))
+    except PersonFileError as exc:
+        logger.warning("front.persona.unread", person=person.id, error=str(exc)[:200])
+        return their_personas(front.cfg, PersonSettings())
+    return their_personas(front.cfg, settings)
+
+
 def _me(front: FrontState, person: Person) -> dict[str, Any]:
     cfg = front.cfg
+    names, persona = _their_personas(front, person)
+    offers = [_offer(cfg, name) for name in names]
     return {
         "person": {"id": person.id, "name": person.name},
         "allowance": front.db.allowance(person).as_json(),
-        "personas": [{"name": p.name, "label": p.label, "blurb": p.blurb} for p in cfg.personas],
-        "default_persona": cfg.default_persona,
+        "personas": [{"name": p.name, "label": p.label, "blurb": p.blurb} for p in offers],
+        # Theirs on every device; `default_persona` too, for apps from before it was.
+        "persona": persona,
+        "default_persona": persona,
         "timezone": person.timezone,
         "privacy_url": "/privacy",
     }
@@ -304,6 +325,73 @@ async def api_timezone(request: web.Request) -> web.StreamResponse:
     front.restart_now(person.id)
     logger.info("front.timezone.set", person=person.id, timezone=name)
     return _no_store(web.json_response({"timezone": name, "restarting": True}))
+
+
+def _set_persona(cfg: FrontConfig, person_id: str, sent: object) -> tuple[str, str, bool, str]:
+    """(outcome, was, protected, error) for their pick, in a thread with its own
+    connection: a plan renders every persona of theirs, twice. The person is
+    read here, under the change lock, so a rename just applied isn't undone."""
+    db = Database(cfg.db_path, any_thread=True)
+    try:
+        person = db.person(person_id)
+        if person is None:
+            return "unknown", "", False, ""
+        try:
+            settings = load_settings(settings_path(cfg, person_id))
+        except PersonFileError as exc:
+            return "file", "", False, str(exc)
+        names, current = their_personas(cfg, settings)
+        if not isinstance(sent, str) or sent not in names:
+            return "unknown", current, settings.protected, ""
+        if sent == current:
+            return "same", current, settings.protected, ""
+        try:
+            change = plan(cfg, db, person, parse([f"persona={sent}"]))
+        except NothingChangesError:
+            return "same", current, settings.protected, ""
+        except (ChangeError, PersonFileError) as exc:
+            return "file", current, settings.protected, str(exc)
+        # Theirs to choose, protected or not: no restart, nothing of Mario's changes
+        # (before, any device of theirs could ask for any persona of theirs).
+        person = apply(db, cfg, change, by="them")
+        if person.status == "active":
+            # Their boot persona, for their next start; the running one swaps on connect.
+            try:
+                render_person(cfg, person)
+            except (PersonFileError, OSError) as exc:
+                return "unrendered", current, change.protected, str(exc)
+        return "set", current, change.protected, ""
+    finally:
+        db.close()
+
+
+async def api_persona(request: web.Request) -> web.StreamResponse:
+    """Their persona, from the app: the one every device of theirs talks
+    to. Written to their person file (a change by them, recorded). No
+    restart: each connect asks their Huxley for it and it swaps there."""
+    got = await _api_person(request)
+    if isinstance(got, web.Response):
+        return got
+    front, person = got
+    body = await _json_body(request)
+    sent = body.get("persona") if body else None
+    async with front.change_lock(person.id):
+        outcome, was, protected, error = await asyncio.to_thread(
+            _set_persona, front.cfg, person.id, sent
+        )
+    if outcome == "unknown":
+        logger.info("front.persona.refused", person=person.id, reason="unknown")
+        return _no_store(web.json_response({"error": "bad_persona"}, status=400))
+    if outcome == "file":
+        logger.warning("front.persona.refused", person=person.id, reason="file", error=error[:200])
+        return _no_store(web.json_response({"error": "unchangeable"}, status=409))
+    if outcome == "same":
+        return _no_store(web.json_response({"persona": sent, "changed": False}))
+    if outcome == "unrendered":
+        # Written: the next connect swaps to it; only their next start's default lags.
+        logger.warning("front.persona.unrendered", person=person.id, error=error[:200])
+    logger.info("front.persona.set", person=person.id, persona=sent, was=was, protected=protected)
+    return _no_store(web.json_response({"persona": sent, "changed": True}))
 
 
 async def api_name(request: web.Request) -> web.StreamResponse:
@@ -467,6 +555,7 @@ def build_app(
     app.router.add_get("/api/me", api_me)
     app.router.add_post("/api/me/timezone", api_timezone)
     app.router.add_post("/api/me/name", api_name)
+    app.router.add_post("/api/me/persona", api_persona)
     app.router.add_post("/api/feedback", api_feedback)
     app.router.add_get("/api/health", api_health)
     app.router.add_get("/privacy", privacy)

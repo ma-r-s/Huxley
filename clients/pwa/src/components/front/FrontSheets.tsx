@@ -2,11 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  postFeedback,
-  postName,
-  type FrontPersona,
-} from "../../lib/front.js";
+import { postFeedback, postName, type FrontPersona } from "../../lib/front.js";
 
 function Sheet({
   eyebrow,
@@ -55,6 +51,8 @@ export function PersonaSheet({
   onPick,
   onClose,
   disabled,
+  saving,
+  failed,
   sheetClassName,
 }: {
   personas: FrontPersona[];
@@ -63,6 +61,10 @@ export function PersonaSheet({
   onClose: () => void;
   // A call or a stream is running: switching would cut it off.
   disabled: boolean;
+  // A pick is being saved.
+  saving: boolean;
+  // The front didn't take the last pick.
+  failed: boolean;
   sheetClassName: string;
 }) {
   const { t } = useTranslation();
@@ -74,6 +76,12 @@ export function PersonaSheet({
       className={sheetClassName}
     >
       <h2 className="hux-front-title">{t("front.personas.title")}</h2>
+      <p className="hux-front-text dim">{t("front.personas.everywhere")}</p>
+      {failed && (
+        <p className="hux-front-text" role="alert">
+          {t("front.personas.failed")}
+        </p>
+      )}
       {disabled && (
         <p className="hux-front-text dim">{t("device.persona.disabledHint")}</p>
       )}
@@ -82,9 +90,10 @@ export function PersonaSheet({
           display: "flex",
           flexDirection: "column",
           opacity: disabled ? 0.45 : 1,
-          pointerEvents: disabled ? "none" : "auto",
+          pointerEvents: disabled || saving ? "none" : "auto",
         }}
         aria-disabled={disabled}
+        aria-busy={saving}
       >
         {personas.map((p) => {
           const on = p.name === current;
@@ -92,7 +101,7 @@ export function PersonaSheet({
             <button
               key={p.name}
               className="hux-front-persona"
-              disabled={disabled}
+              disabled={disabled || saving}
               onClick={() => (on ? onClose() : onPick(p.name))}
               aria-pressed={on}
             >

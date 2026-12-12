@@ -105,8 +105,23 @@ async def test_a_call_forwards_only_what_a_person_needs(client: Any, alex: Any) 
     await _eventually(lambda: len(fake.received) >= 3)
     kinds = [json.loads(m)["type"] for m in fake.received]
     assert kinds == ["ptt_start", "ptt_stop", "list_sessions"]
-    assert fake.queries == [{"persona": "librarian", "lang": "en"}]
+    # Their persona (the default here), not the one the device asked for.
+    assert fake.queries == [{"persona": "chief", "lang": "en"}]
     await ws.close()
+
+
+async def test_their_persona_whatever_the_device_asks(
+    client: Any, alex: Any, cfg: FrontConfig
+) -> None:
+    person, fake, session = alex
+    path = cfg.people_root / person.id / "person.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("persona: librarian\n")
+    for asked in ("?persona=buddy", ""):
+        ws = await _open(client, session, asked)
+        await _until(ws, "hello")
+        await ws.close()
+    assert fake.queries == [{"persona": "librarian"}, {"persona": "librarian"}]
 
 
 async def test_unknown_persona_and_bad_lang_are_not_passed_on(client: Any, alex: Any) -> None:
@@ -294,10 +309,12 @@ async def test_only_the_apps_own_events_are_passed_on(client: Any, alex: Any) ->
     for event in ("system.battery", "device.hello", "ui.reload_skills", "mic_acquired"):
         await ws.send_json({"type": "client_event", "event": event, "data": {"pct": 5}})
     await ws.send_json({"type": "client_event", "event": "front.wake_lock", "data": {}})
-    await _eventually(lambda: len(fake.received) >= 2)
+    # A watch's Crown level: "louder" steps from it.
+    await ws.send_json({"type": "client_event", "event": "system.volume", "data": {"level": 40}})
+    await _eventually(lambda: len(fake.received) >= 3)
     await asyncio.sleep(0.2)
     events = [json.loads(m)["event"] for m in fake.received]
-    assert events == ["mic_acquired", "front.wake_lock"]
+    assert events == ["mic_acquired", "front.wake_lock", "system.volume"]
     await ws.close()
 
 

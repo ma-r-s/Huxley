@@ -6,9 +6,9 @@ import {
   FRONT_CLOSE,
   allowanceWarning,
   ensureTimezone,
-  initialPersona,
   parseMe,
   postName,
+  postPersona,
   postTimezone,
   runDetection,
   type FrontMe,
@@ -28,7 +28,7 @@ const ME = {
     { name: "chief", label: "Chief", blurb: "Gets things done." },
     { name: "buddy", label: "Buddy", blurb: "For kids." },
   ],
-  default_persona: "chief",
+  persona: "chief",
   timezone: "America/Los_Angeles",
   privacy_url: "/privacy",
 };
@@ -163,12 +163,35 @@ describe("postName", () => {
   });
 
   test("a refused or failed post is null and never throws", async () => {
-    const refused = fakeFetch({ "/api/me/name": json({ error: "bad_name" }, 400) });
+    const refused = fakeFetch({
+      "/api/me/name": json({ error: "bad_name" }, 400),
+    });
     expect(await postName("", refused.fn)).toBeNull();
     const offline = fakeFetch({});
     expect(await postName("Owen", offline.fn)).toBeNull();
     const odd = fakeFetch({ "/api/me/name": json({ ok: true }) });
     expect(await postName("Owen", odd.fn)).toBeNull();
+  });
+});
+
+describe("postPersona", () => {
+  test("posts the persona and returns the one the front kept", async () => {
+    const { fn, calls } = fakeFetch({
+      "/api/me/persona": json({ persona: "buddy", changed: true }),
+    });
+    expect(await postPersona("buddy", fn)).toBe("buddy");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
+      persona: "buddy",
+    });
+  });
+
+  test("a refused or failed post is null and never throws", async () => {
+    const refused = fakeFetch({
+      "/api/me/persona": json({ error: "bad_persona" }, 400),
+    });
+    expect(await postPersona("abuelos", refused.fn)).toBeNull();
+    expect(await postPersona("buddy", fakeFetch({}).fn)).toBeNull();
   });
 });
 
@@ -180,8 +203,14 @@ describe("parseMe", () => {
     }) as FrontMe;
     expect(me.privacy_url).toBe("/privacy");
     expect(me.personas).toEqual([{ name: "buddy", label: "buddy", blurb: "" }]);
-    expect(me.default_persona).toBe("buddy");
+    expect(me.persona).toBe("buddy");
     expect(me.timezone).toBeNull();
+  });
+
+  test("their persona; an older front's default_persona stands in", () => {
+    expect((parseMe(ME) as FrontMe).persona).toBe("chief");
+    const older = { ...ME, persona: undefined, default_persona: "buddy" };
+    expect((parseMe(older) as FrontMe).persona).toBe("buddy");
   });
 });
 
@@ -209,15 +238,6 @@ describe("allowanceWarning", () => {
         total_limit_usd: 0,
       }),
     ).toBeNull();
-  });
-});
-
-describe("initialPersona", () => {
-  const me = parseMe(ME) as FrontMe;
-  test("the last pick if still offered, else the front's default", () => {
-    expect(initialPersona(me, "buddy")).toBe("buddy");
-    expect(initialPersona(me, "librarian")).toBe("chief");
-    expect(initialPersona(me, null)).toBe("chief");
   });
 });
 

@@ -33,7 +33,9 @@ export interface FrontMe {
   person: { id: string; name: string };
   allowance: FrontAllowance;
   personas: FrontPersona[];
-  default_persona: string;
+  // Theirs, on every device: the front picks it at connect, whatever the
+  // app asks for. Changed with postPersona.
+  persona: string;
   timezone: string | null;
   privacy_url: string;
 }
@@ -154,10 +156,11 @@ export function parseMe(body: unknown): FrontMe | null {
           : [],
       )
     : [];
-  const defaultPersona =
-    typeof body.default_persona === "string" && body.default_persona !== ""
-      ? body.default_persona
-      : (personas[0]?.name ?? "");
+  // `default_persona`: a front from before a persona was the person's.
+  const theirs = [body.persona, body.default_persona].find(
+    (p): p is string => typeof p === "string" && p !== "",
+  );
+  const persona = theirs ?? personas[0]?.name ?? "";
   return {
     person: { id: typeof id === "string" ? id : "", name },
     allowance: parseAllowance(body.allowance) ?? {
@@ -167,7 +170,7 @@ export function parseMe(body: unknown): FrontMe | null {
       total_limit_usd: 0,
     },
     personas,
-    default_persona: defaultPersona,
+    persona,
     timezone:
       typeof body.timezone === "string" && body.timezone !== ""
         ? body.timezone
@@ -247,6 +250,36 @@ export async function postName(
     if (!res.ok) return null;
     const body: unknown = await res.json();
     return isObj(body) && typeof body.name === "string" ? body.name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Their persona, on every device of theirs (the socket then reconnects
+ * to get it). The persona the front kept, or null. Never throws.
+ */
+export async function postPersona(
+  persona: string,
+  fetchFn: FetchFn = fetch,
+): Promise<string | null> {
+  try {
+    const res = await withTimeout(
+      fetchFn,
+      "/api/me/persona",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ persona }),
+      },
+      POST_TIMEOUT_MS,
+    );
+    if (!res.ok) return null;
+    const body: unknown = await res.json();
+    return isObj(body) && typeof body.persona === "string"
+      ? body.persona
+      : null;
   } catch {
     return null;
   }
@@ -366,7 +399,6 @@ export function allowanceWarning(
 // -- Per-browser memory --
 
 const KEY_WELCOMED = "huxley-front-welcomed";
-const KEY_PERSONA = "huxley-front-persona";
 const KEY_TRIES_HIDDEN = "huxley-front-tries-hidden";
 const KEY_RELOAD_NOTE = "huxley-front-reload-note";
 
@@ -390,8 +422,6 @@ function write(key: string, value: string | null): void {
 export const frontStore = {
   welcomed: (): boolean => read(KEY_WELCOMED) === "1",
   setWelcomed: (): void => write(KEY_WELCOMED, "1"),
-  persona: (): string | null => read(KEY_PERSONA),
-  setPersona: (name: string): void => write(KEY_PERSONA, name),
   triesHidden: (): string[] => {
     try {
       const v: unknown = JSON.parse(read(KEY_TRIES_HIDDEN) ?? "[]");
@@ -418,11 +448,3 @@ export const frontStore = {
   setReloadNote: (note: Record<string, unknown>): void =>
     write(KEY_RELOAD_NOTE, JSON.stringify(note)),
 };
-
-/** The persona to open with: the last one picked, if still offered. */
-export function initialPersona(me: FrontMe, stored: string | null): string {
-  if (stored !== null && me.personas.some((p) => p.name === stored)) {
-    return stored;
-  }
-  return me.default_persona;
-}

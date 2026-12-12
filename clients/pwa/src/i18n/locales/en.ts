@@ -283,6 +283,8 @@ const en = {
       personas: {
         eyebrow: "Persona",
         title: "Who to talk to",
+        everywhere: "Yours on every device, your watch too.",
+        failed: "Couldn't switch. Try again in a moment.",
         close: "Close",
       },
       about: {

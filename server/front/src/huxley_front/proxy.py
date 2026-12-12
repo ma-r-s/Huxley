@@ -34,6 +34,8 @@ import structlog
 from aiohttp import WSMsgType, web
 from yarl import URL
 
+from huxley_front.people import settings_path, their_personas
+from huxley_front.person_file import PersonFileError, PersonSettings, load_settings
 from huxley_front.state import STATE, origin_ok, origin_seen
 
 if TYPE_CHECKING:
@@ -60,11 +62,12 @@ ALLOWED = frozenset(
 )
 # A press that would start the model talking: refused past the allowance.
 GATED = frozenset({"ptt_start", "wake_word"})
-# The app's own telemetry (clients/pwa). Skill events (`system.battery`
-# makes the model speak) and the hardware contract (`device.hello`) are
-# not the app's to send.
+# The app's own telemetry (clients/pwa), and `system.volume`: a watch's
+# Crown level, so "louder" steps from it (it only records the level).
+# Other skill events (`system.battery` makes the model speak) and the
+# hardware contract (`device.hello`) are not the app's to send.
 CLIENT_EVENT_RE = re.compile(
-    r"^(front\.[a-z_.]{1,40}|mic_[a-z_]{1,40}|playback_[a-z_]{1,40}|device"
+    r"^(front\.[a-z_.]{1,40}|mic_[a-z_]{1,40}|playback_[a-z_]{1,40}|device|system\.volume"
     r"|foreground_reconnect|ptt_press|ptt_released_during_mic_open"
     r"|ptt_hangup_no_silence_timer|silence_timer_cancelled|call_mic_recovered"
     r"|native_play_failed)$"
@@ -552,9 +555,19 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
         await send_front(ws, state, ACCESS_MESSAGES.get(reason))
         await ws.close(code=4401)
         return ws
-    persona = request.query.get("persona") or cfg.default_persona
-    if cfg.persona(persona) is None:
-        persona = cfg.default_persona
+    # Their persona, whatever the device asks for: one person, one Huxley,
+    # one persona (the app changes it with POST /api/me/persona).
+    try:
+        settings = await asyncio.to_thread(load_settings, settings_path(cfg, person.id))
+    except PersonFileError as exc:
+        logger.warning("front.persona.unread", person=person.id, error=str(exc)[:200])
+        settings = PersonSettings()
+    _names, persona = their_personas(cfg, settings)
+    asked = request.query.get("persona")
+    if asked and asked != persona:
+        logger.info(
+            "front.persona.asked_other", person=person.id, asked=asked[:32], persona=persona
+        )
     lang = request.query.get("lang")
     if lang is not None and not LANG_RE.match(lang):
         lang = None

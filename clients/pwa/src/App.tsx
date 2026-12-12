@@ -36,7 +36,7 @@ import {
   detectFront,
   ensureTimezone,
   frontStore,
-  initialPersona,
+  postPersona,
   type FrontDetection,
   type FrontMe,
 } from "./lib/front.js";
@@ -312,11 +312,16 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
   // name (the chip text). Both arrive in every `hello` payload so
   // they refresh on (re)connect; null until the first hello.
   const personas = ws.availablePersonas ?? [];
-  // Front mode: the personas /api/me offers; the first connection asks for
-  // the one picked last time (or the front's default).
-  const [frontStartPersona] = useState(() =>
-    front ? initialPersona(front, frontStore.persona()) : null,
+  // Front mode: the person's persona, the same on all their devices (the
+  // front picks it at connect; the app only names it until the hello).
+  const [frontStartPersona] = useState(() => (front ? front.persona : null));
+  // Front mode: a pick being saved, or one the front didn't take.
+  const [personaPick, setPersonaPick] = useState<"saving" | "failed" | null>(
+    null,
   );
+  // The pick the sheet is waiting on: a later pick, or closing the sheet,
+  // makes an earlier answer stale (it may not touch the sheet).
+  const personaPickSeq = useRef(0);
   // Defensive fallback only matters for the boot window before the
   // first hello arrives. Once connected, `ws.currentPersona` is the
   // canonical answer.
@@ -1025,12 +1030,32 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
   // background teardown of old) runs as part of the new connection's
   // handshake. The earcon bridges the brief silence; status text +
   // chip update on hello arrival confirm the swap landed.
+  // Front mode: the pick is the person's (every device follows), saved by
+  // the front first; the reconnect then lands on it.
   const handlePersonaPick = useCallback(
     (name: string) => {
-      playback.playPersonaSwap();
-      if (isFront) frontStore.setPersona(name);
-      ws.selectPersona(name);
-      setActiveSheet(null);
+      if (!isFront) {
+        playback.playPersonaSwap();
+        ws.selectPersona(name);
+        setActiveSheet(null);
+        return;
+      }
+      const seq = ++personaPickSeq.current;
+      setPersonaPick("saving");
+      void postPersona(name).then((kept) => {
+        const current = seq === personaPickSeq.current;
+        if (kept === null) {
+          ws.sendClientEvent("front.persona_failed", { persona: name });
+          if (current) setPersonaPick("failed");
+          return;
+        }
+        // Saved: the reconnect lands on it, whatever the sheet did meanwhile.
+        playback.playPersonaSwap();
+        ws.selectPersona(kept);
+        if (!current) return;
+        setPersonaPick(null);
+        setActiveSheet(null);
+      });
     },
     [ws, isFront],
   );
@@ -1334,8 +1359,14 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
             personas={front.personas}
             current={selectedPersonaId}
             onPick={handlePersonaPick}
-            onClose={() => setActiveSheet(null)}
+            onClose={() => {
+              personaPickSeq.current += 1;
+              setPersonaPick(null);
+              setActiveSheet(null);
+            }}
             disabled={ws.activeClaimId !== null || ws.activeStream !== null}
+            saving={personaPick === "saving"}
+            failed={personaPick === "failed"}
             sheetClassName={sheetClass}
           />
         )}

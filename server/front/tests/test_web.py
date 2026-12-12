@@ -66,7 +66,7 @@ async def test_joining_signs_in(client: TestClient, db: Database) -> None:  # ty
     assert me.status == 200
     body = await me.json()
     assert body["person"] == {"id": person.id, "name": "Alex Kim"}
-    assert body["default_persona"] == "chief"
+    assert body["persona"] == body["default_persona"] == "chief"
     assert [p["name"] for p in body["personas"]] == ["chief", "librarian", "buddy"]
     assert body["timezone"] == "America/Los_Angeles"
     assert set(body["allowance"]) == {"today_usd", "daily_usd", "total_usd", "total_limit_usd"}
@@ -103,6 +103,55 @@ async def test_bad_links(client: TestClient, db: Database) -> None:  # type: ign
     again = await client.post(f"/join/{token}", headers=GOOD, allow_redirects=False)
     assert again.status == 410
     assert "already been used" in await again.text()
+
+
+async def test_their_persona_from_the_app(
+    client: TestClient,  # type: ignore[type-arg]
+    db: Database,
+    cfg: FrontConfig,
+) -> None:
+    person = add(db)
+    session = sign_in(db, person)
+    headers = {**GOOD, **_cookie(session)}
+    no_origin = await client.post(
+        "/api/me/persona", json={"persona": "librarian"}, headers=_cookie(session)
+    )
+    assert no_origin.status == 403
+    for bad in ({"persona": "abuelos"}, {"persona": 3}, {}):
+        assert (await client.post("/api/me/persona", json=bad, headers=headers)).status == 400
+    same = await client.post("/api/me/persona", json={"persona": "chief"}, headers=headers)
+    assert await same.json() == {"persona": "chief", "changed": False}
+    ok = await client.post("/api/me/persona", json={"persona": "librarian"}, headers=headers)
+    assert ok.status == 200
+    assert await ok.json() == {"persona": "librarian", "changed": True}
+    written = yaml.safe_load((cfg.people_root / person.id / "person.yaml").read_text())
+    assert written == {"persona": "librarian"}
+    me = await (await client.get("/api/me", headers=_cookie(session))).json()
+    assert me["persona"] == me["default_persona"] == "librarian"
+    last = db.changes(person.id, 1)[0]
+    assert (last.by, last.key, last.new) == ("them", "persona", '"librarian"')
+
+
+async def test_a_persona_only_among_theirs_protected_or_not(
+    client: TestClient,  # type: ignore[type-arg]
+    db: Database,
+    cfg: FrontConfig,
+) -> None:
+    person = add(db)
+    session = sign_in(db, person)
+    headers = {**GOOD, **_cookie(session)}
+    path = cfg.people_root / person.id / "person.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("personas: [chief, buddy]\n")
+    me = await (await client.get("/api/me", headers=_cookie(session))).json()
+    assert [p["name"] for p in me["personas"]] == ["chief", "buddy"]
+    refused = await client.post("/api/me/persona", json={"persona": "librarian"}, headers=headers)
+    assert refused.status == 400
+    # Theirs to choose even when protected: no restart, nothing of Mario's changes.
+    path.write_text("protected: true\n")
+    ok = await client.post("/api/me/persona", json={"persona": "buddy"}, headers=headers)
+    assert ok.status == 200
+    assert yaml.safe_load(path.read_text()) == {"protected": True, "persona": "buddy"}
 
 
 async def test_revoked_is_signed_out(client: TestClient, db: Database) -> None:  # type: ignore[type-arg]

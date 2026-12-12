@@ -270,6 +270,15 @@ def settings_path(cfg: FrontConfig, person_id: str) -> Path:
     return person_dir(cfg, person_id) / FILE_NAME
 
 
+def their_personas(cfg: FrontConfig, settings: PersonSettings) -> tuple[tuple[str, ...], str]:
+    """The personas rendered for them, and the one they talk to: theirs,
+    on every device (a phone and a watch asking for different ones would
+    rebuild their Huxley at each handoff)."""
+    names = settings.personas or tuple(offer.name for offer in cfg.personas)
+    current = settings.persona or cfg.default_persona
+    return names, current if current in names else names[0]
+
+
 def render_person(cfg: FrontConfig, person: Person) -> Path:
     """Write (or rewrite) the person's directory from their row and their
     person file. Their data is never touched."""
