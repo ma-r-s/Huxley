@@ -331,6 +331,17 @@ _NO_PAUSE = frozenset(
 )
 
 
+def _is_context(context: str | None, uri: str) -> bool:
+    """Whether what Soloist is playing from is what was asked for. An
+    artist plays from a list Spotify makes of them, with their id at the
+    end: spotify:list:popular-release-segments-main-roles:artist_<id>
+    (since 2026-12-09; before, the artist's own link)."""
+    if context == uri:
+        return True
+    kind, _, ident = uri.removeprefix("spotify:").partition(":")
+    return kind == "artist" and bool(ident) and (context or "").endswith(f"artist_{ident}")
+
+
 def _is_book(uri: str) -> bool:
     """A Spotify audiobook is a show URI; its chapters are episodes."""
     return uri.startswith("spotify:show:")
@@ -2461,11 +2472,15 @@ class SpotifySkill:
                     return True
                 # Soloist reports "playing" for the old context for an
                 # instant before loading a new one; wait for ours.
-                return s.status == "playing" and (start is None or s.context_uri == start.uri)
+                return s.status == "playing" and (
+                    start is None or _is_context(s.context_uri, start.uri)
+                )
 
             await client.wait_until(started, START_TIMEOUT_S)
             state = client.state
-            if state.status != "playing" or (start is not None and state.context_uri != start.uri):
+            if state.status != "playing" or (
+                start is not None and not _is_context(state.context_uri, start.uri)
+            ):
                 reason = "start_failed"
                 await log.awarning(
                     "spotify.start_failed",

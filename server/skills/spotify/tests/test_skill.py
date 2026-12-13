@@ -22,7 +22,7 @@ from huxley_sdk import AudioStream, CancelMedia, ContentType
 from huxley_skill_spotify import skill as skill_module
 from huxley_skill_spotify.capture import CHUNK_BYTES
 from huxley_skill_spotify.search import Match
-from huxley_skill_spotify.skill import SpotifySkill
+from huxley_skill_spotify.skill import SpotifySkill, _is_context
 from huxley_skill_spotify.soloist import SoloistClient
 
 from .conftest import FakeSearch, FakeSoloist, PcmServer, Recorded, make_ctx
@@ -567,8 +567,9 @@ class FakeSoloistServer:
     2026-10-10: a stale "playing" for the old context first, then the
     new context, a track, and only then device_changed(active)."""
 
-    def __init__(self) -> None:
+    def __init__(self, context: str | None = None) -> None:
         self.received: list[dict[str, Any]] = []
+        self.context = context  # what it says it plays from, if not the link asked
 
     async def handler(self, ws: Any) -> None:
         async def emit(event: dict[str, Any]) -> None:
@@ -589,7 +590,12 @@ class FakeSoloistServer:
                     )
                 case "play":
                     await emit({"type": "playback_changed", "status": "playing"})
-                    await emit({"type": "context_changed", "context": {"uri": message.get("uri")}})
+                    await emit(
+                        {
+                            "type": "context_changed",
+                            "context": {"uri": self.context or message.get("uri")},
+                        }
+                    )
                     await emit({"type": "track_changed", "item": SIN_TI})
                     await emit({"type": "playback_changed", "status": "buffering"})
                     await emit(
@@ -603,12 +609,27 @@ class FakeSoloistServer:
         return [m["command"] for m in self.received]
 
 
+# How an artist's context comes since 2026-12-09 (Soloist's own log).
+ARTIST_LIST = "spotify:list:popular-release-segments-main-roles:artist_"
+
+
+def test_an_artist_plays_from_a_list_made_of_them() -> None:
+    assert _is_context("spotify:artist:abc", "spotify:artist:abc")
+    assert _is_context(ARTIST_LIST + "abc", "spotify:artist:abc")
+    assert not _is_context(ARTIST_LIST + "xyz", "spotify:artist:abc")  # the one before
+    assert not _is_context(ARTIST_LIST + "abc", "spotify:album:abc")
+    assert not _is_context(None, "spotify:artist:abc")
+
+
 class TestAgainstRealClient:
+    @pytest.mark.parametrize("context", [None, ARTIST_LIST + "panchos"])
     async def test_play_and_cancel_through_the_real_client(
-        self, tmp_path: Path, pcm_server: PcmServer
+        self, tmp_path: Path, pcm_server: PcmServer, context: str | None
     ) -> None:
+        """With the second context an artist never started: 10 s of nothing,
+        then "no pude poner la música" (his phone, 2026-12-13)."""
         pcm_server.hold_open.set()
-        fake = FakeSoloistServer()
+        fake = FakeSoloistServer(context)
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
             port = next(iter(server.sockets)).getsockname()[1]
             client = SoloistClient(f"ws://127.0.0.1:{port}", make_ctx(tmp_path, Recorded()).logger)
