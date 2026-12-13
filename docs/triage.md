@@ -6744,10 +6744,36 @@ Measured on his phone the same day (call log, usage stats):
 - **Critic on the unattended parts (fresh agent, 12 findings; all fixed, 5 of them reproduced first).** The worst: every press closed the battery alert with "his phone is charging" and raised a false "walkie offline"; three warnings and a flat battery silenced the whole next discharge; a loose cable gave 60 phrases in 2 h; a failed log upload blocked every update; an update could kill his conversation; our own outage raised "phone silent".
 - **Checked on a simulated Android 16 phone (no sound):** battery phrases idle and inside a radio stream, ringer and do-not-disturb put back, self-update with no tap, a crashing build replaced by the next, a mislabelled build refused, an update waiting for the radio and for the screen, each failure phrase, a press and a call in the middle of one. **Never on his phone:** everything after v21. HyperOS may ask for a tap at a self-update (`update.needs_tap`).
 - **Next, with the phone on the cable:** `clients/hotspot-keeper/visit.sh`. The server side (`/companion`, the page's phone items, reminders off in the persona) is on production since 2026-12-13 20:32Z: 3251f478, from c0196fb6; huxley-watch from af08ab0. Checked after: health on the new commit, no errors or warnings, and an offered build downloaded through the public address in 10 pieces (7 s, identical, 401 without the token), then withdrawn.
+- **First evening with him (2026-12-13), on his phone (keeper v35 to v38) and production (353d950, then 5cda7ec).** What the logs showed, and what was done:
+  - Answers took up to 30 s with people around: quiet is now also 16 dB under his own voice, 15 s at most, and a second press means "I'm done" (he used it by himself).
+  - A hold of about 10 s restarted the phone (`reboot,longkey`): hardware, no app can stop it. He holds because the walkie was held. Mario teaches "aprieta, y apenas suene, suelta"; measured holds then 1.8 to 2.6 s. Idea, not built: talk with the volume button (a real hold-to-talk); unknown with the screen off.
+  - Every request for an artist failed (Spotify changed how it names an artist's list since 2026-12-09): cae3b716.
+  - A book that failed left the phone thinking it still played, and a call asked for at 17:06 rang out by itself at 17:11: 9e558d99 (server), 353d9509 (calls expire in 20 s).
+  - One person saved under two names was put to him as a choice: names with one number are one contact.
+  - The mic no longer opens by itself after a question (Mario: annoying): 9e0e1d74.
+  - Audiobooks don't start: the account's book hours ended (Mario). Not a bug; until they are renewed it offers books it can't play, after about 15 s.
+  - Seen working: date, weather, news, Radio Nacional, Caracol, Leo Dan, three calls, the spoken low-battery warning at 21 %.
 - **Left**:
   - The first real presses at his home, on his mobile data: read from the server log (`talk.done` and `talk.no_ack` in the keeper log need the phone back on the cable). Mobile data at Mario's can't carry it.
   - Then `clients/hotspot-keeper/handback.sh --huxley build/hotspot-keeper.apk` with a production build (wss, no injected speech). It turns the sound back on and removes the test files.
   - Calling a real contact: never tried.
+
+## T1.70: His own WhatsApp, messages only (2026-12-13)
+
+**Status**: `in_progress` (live since 2026-12-13 23:23Z, 5cda7ec; no real message sent or received through it yet) · **Effort**: M, calls L
+
+**Validated**: Mario, 2026-12-13: getting the family onto Telegram "is kind of harder than I imagined"; they are all on WhatsApp (14 of his 14 contacts). Then: "no longer send messages via telegram, just whatsapp, and calls only real calls, no internet calls for now".
+
+**Design**: his own account as a linked device (QR scanned by Mario on his phone). `huxley-whatsapp` (server/whatsapp, Go, hypermeow) holds it on the Pi, 127.0.0.1:8775; `huxley-skill-whatsapp` talks to it; helpers shared with Telegram moved to `huxley-messaging`. New messages wait for his next press. Not chosen: the official Business API (another number, templates) and the bridge Mario uses for himself (his own account).
+
+**Critic** (fresh agent, two rounds, 17 findings, the serious ones reproduced): one "sí" answering two questions, two messages in one breath, "sí, cancélelo" sending, "ya se lo mandé" of one that never went. All fixed with a test each. Found on the way: the tool names changed once any page loaded Telegram's module.
+
+**DoD**: [x] nothing sent without a plain yes, in code; [x] real account connected; [x] the real model through yes, no, a change, reading; [x] outages never stop Huxley; [ ] a real message received and read to him; [ ] a real one sent.
+
+**Left**:
+- WhatsApp unlinks a device when the phone's own WhatsApp goes unused for about 14 days. His icon is hidden: open it over adb now and then, or watch `whatsapp.state unlinked`.
+- Unofficial client: the account could be restricted.
+- Calls: incoming audio is broken in the library (meowcaller 22, 24, 36, 37, 40; PR 74 unmerged), and the phone app has no two-way call mode. Unfinished code in the worktree `agent-ad0dcd738aecbd56d`.
 
 ## T1.68: Huxley on Mario's Apple Watch (2026-12-11)
 

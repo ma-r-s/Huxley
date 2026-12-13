@@ -329,3 +329,13 @@ journalctl --user -u huxley-front -o cat       # JSON; events in docs/observabil
 tail -f ~/huxley-people/<id>/logs/huxley.log   # one person's Huxley
 curl -s http://127.0.0.1:8790/api/health
 ```
+
+## A deploy that undoes itself
+
+`safe-deploy.sh <commit> [skill ...]` runs on the Pi, detached, around
+`deploy-remote.sh --when-idle`: 45 s after the restart it checks `/health`
+(commit, every skill that worked before, the ones named), that the server
+didn't restart by itself and that the phone's address answers; if not, it
+puts the previous commit back. For when nobody can look after it. Push
+`main` to the Pi and copy both scripts there first, as `deploy.sh` does;
+the result is in `/tmp/huxley-safe-deploy.result`.
