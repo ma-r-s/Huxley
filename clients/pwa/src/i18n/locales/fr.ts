@@ -21,6 +21,8 @@ const fr = {
       cannotOpen: "Impossible d'ouvrir le microphone pour l'appel",
       accessDenied: "Micro refusé — vérifie les autorisations du navigateur",
       pressAgain: "Micro prêt — relâche et appuie à nouveau",
+      needsHttps:
+        "Pas de micro à cette adresse : les navigateurs ne l'autorisent qu'en https. Ouvrez le lien https de Huxley.",
     },
     header: {
       sessions: "Sessions",
@@ -124,7 +126,9 @@ const fr = {
       back: "Retour",
       enabled: "Active",
       disabled: "Inactive",
-      noConfig: "Cette compétence n'a aucun réglage configurable.",
+      noConfig:
+        "Rien à régler ici. S'il faut un compte ou une clé, son guide explique comment faire.",
+      guide: "Lire le guide",
       dataSchemaVersion: "Version du schéma de données",
       entryPointName: "Nom de l'entry-point",
       secretSet: "Configuré ✓",

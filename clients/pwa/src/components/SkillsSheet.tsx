@@ -223,6 +223,8 @@ interface Props {
   // variant when transitioning sheet → sheet so the user doesn't
   // see the underlying view briefly through the fading-in sheet.
   sheetClassName?: string;
+  // No Marketplace tab: just the skills already on the server.
+  installedOnly?: boolean;
 }
 
 export function SkillsSheet({
@@ -233,6 +235,7 @@ export function SkillsSheet({
   onPickMarketplaceSkill,
   onRequestSkillsState,
   onRequestMarketplace,
+  installedOnly = false,
   sheetClassName = "hux-sheet",
 }: Props) {
   const { t } = useTranslation();
@@ -257,37 +260,41 @@ export function SkillsSheet({
       <div style={S.body}>
         <h2 style={S.title}>{t("skillsSheet.headline", "Your skills")}</h2>
 
-        <div style={S.tabs}>
-          <button
-            style={S.tabBtn(tab === "installed")}
-            onClick={() => setTab("installed")}
-          >
-            <span>{t("skillsSheet.tabs.installed", "Installed")}</span>
-            {skillsState !== null && (
-              <span style={S.tabCount}>{installedCount}</span>
-            )}
-          </button>
-          <button
-            style={S.tabBtn(tab === "marketplace")}
-            onClick={() => {
-              setTab("marketplace");
-              // Phase C: lazy-fetch the feed when the user opens the
-              // tab. Subsequent opens hit the server's 1h cache.
-              // Re-fetch if the previous attempt errored so a
-              // transient network blip doesn't keep the user stuck
-              // on a stale failure UI. Phase C critic finding 8.
-              if (marketplaceState === null || marketplaceState.error) {
-                onRequestMarketplace();
-              }
-            }}
-          >
-            <span>{t("skillsSheet.tabs.marketplace", "Marketplace")}</span>
-            {marketplaceState !== null &&
-              marketplaceState.skills.length > 0 && (
-                <span style={S.tabCount}>{marketplaceState.skills.length}</span>
+        {!installedOnly && (
+          <div style={S.tabs}>
+            <button
+              style={S.tabBtn(tab === "installed")}
+              onClick={() => setTab("installed")}
+            >
+              <span>{t("skillsSheet.tabs.installed", "Installed")}</span>
+              {skillsState !== null && (
+                <span style={S.tabCount}>{installedCount}</span>
               )}
-          </button>
-        </div>
+            </button>
+            <button
+              style={S.tabBtn(tab === "marketplace")}
+              onClick={() => {
+                setTab("marketplace");
+                // Phase C: lazy-fetch the feed when the user opens the
+                // tab. Subsequent opens hit the server's 1h cache.
+                // Re-fetch if the previous attempt errored so a
+                // transient network blip doesn't keep the user stuck
+                // on a stale failure UI. Phase C critic finding 8.
+                if (marketplaceState === null || marketplaceState.error) {
+                  onRequestMarketplace();
+                }
+              }}
+            >
+              <span>{t("skillsSheet.tabs.marketplace", "Marketplace")}</span>
+              {marketplaceState !== null &&
+                marketplaceState.skills.length > 0 && (
+                  <span style={S.tabCount}>
+                    {marketplaceState.skills.length}
+                  </span>
+                )}
+            </button>
+          </div>
+        )}
 
         {tab === "installed" && (
           <InstalledTab skillsState={skillsState} onPickSkill={onPickSkill} />

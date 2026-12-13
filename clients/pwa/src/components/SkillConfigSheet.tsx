@@ -517,6 +517,19 @@ export function SkillConfigSheet({
         {fields.length === 0 && (
           <div style={S.emptyState}>
             {t("skills.noConfig", "This skill has no configurable settings.")}
+            {skill.package?.startsWith("huxley-skill-") && (
+              <>
+                {" "}
+                <a
+                  href="https://github.com/ma-r-s/Huxley/blob/main/docs/skills/index.md"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "inherit" }}
+                >
+                  {t("skills.guide", "Its guide")}
+                </a>
+              </>
+            )}
           </div>
         )}
 

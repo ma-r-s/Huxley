@@ -578,6 +578,7 @@ MEANS = {
     "keep_logs": "Days of logs kept; 0 keeps every log (the console goes to the journal).",
     "connect_secret": "Only the front (or the device door) reaches their Huxley.",
     "persona_at_boot": "Their persona starts when their Huxley does, not at their first connect.",
+    "manage_skills": "The app lets them turn skills on and off, with their settings and keys.",
     "persona": "The persona their Huxley starts with; empty for the front's default.",
     "personas": "The personas rendered for them, comma separated; empty for the front's offer.",
     "lan": "Listen on every address, not only 127.0.0.1 (a walkie at home).",

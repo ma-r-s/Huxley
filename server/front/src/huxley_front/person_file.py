@@ -21,6 +21,8 @@ Mario sets. No file: a guest, every setting at its default.
                                 # not at their first connect (reminders while nobody's there)
     personas: [abuelos]         # rendered for them; default: the front's offered ones
     persona: abuelos            # the one their Huxley starts with
+    manage_skills: true         # default false: the app shows them Skills (turn one on or off,
+                                # its settings and keys); what they change goes in `overlay`
     lan: true                   # listen on every address, not only 127.0.0.1 (a walkie at home)
     spotify: {ws: 9091, pcm: 4713}  # their own Soloist's ports; no block: the skill's
                                 # defaults (9090, 4712), which only one person can have
@@ -58,6 +60,7 @@ STABLE = "stable"
 RINGS = (EDGE, STABLE)
 GUEST = "guest"
 HOUSEHOLD = "household"
+HOME = "home"
 
 # What a preset writes into a new file (a guest is every default).
 PRESETS: dict[str, dict[str, Any]] = {
@@ -71,6 +74,8 @@ PRESETS: dict[str, dict[str, Any]] = {
         "connect_secret": False,
         "persona_at_boot": True,
     },
+    # Someone on their own (or their family's) server (T1.69, install.sh).
+    HOME: {"persona_at_boot": True, "manage_skills": True},
 }
 
 # Settings the front writes itself: a person file can't override them.
@@ -89,7 +94,15 @@ FRONT_KEYS = frozenset(
 _ENV_NAME = re.compile(r"HUXLEY_[A-Z0-9_]+")
 _SECRET_NAME = re.compile(r"(^|_)(TOKEN|SECRET|PASSWORD|PASS|KEY|HASH)(_|$)")
 _PERSONA_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
-_BOOLS = ("protected", "introduce", "record", "connect_secret", "persona_at_boot", "lan")
+_BOOLS = (
+    "protected",
+    "introduce",
+    "record",
+    "connect_secret",
+    "persona_at_boot",
+    "manage_skills",
+    "lan",
+)
 FILE_KEYS = frozenset(
     {"ring", "keep_logs", "personas", "persona", "spotify", "page", "env", "overlay", *_BOOLS}
 )
@@ -108,6 +121,7 @@ class PersonSettings:
     keep_logs: int = 30
     connect_secret: bool = True
     persona_at_boot: bool = False
+    manage_skills: bool = False
     personas: tuple[str, ...] | None = None
     persona: str | None = None
     lan: bool = False
@@ -232,6 +246,7 @@ def load_settings(path: Path) -> PersonSettings:
         keep_logs=keep,
         connect_secret=raw.get("connect_secret", True),
         persona_at_boot=raw.get("persona_at_boot", False),
+        manage_skills=raw.get("manage_skills", False),
         personas=personas,
         persona=persona,
         lan=raw.get("lan", False),

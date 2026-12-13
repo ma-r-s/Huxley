@@ -21,6 +21,8 @@ const es = {
       cannotOpen: "No pude abrir el micrófono para la llamada",
       accessDenied: "Micrófono denegado — revisa los permisos del navegador",
       pressAgain: "Micrófono listo — suelta y vuelve a presionar",
+      needsHttps:
+        "Sin micrófono en esta dirección: los navegadores solo lo permiten con https. Abre el enlace https de Huxley.",
     },
     header: {
       sessions: "Sesiones",
@@ -124,7 +126,9 @@ const es = {
       back: "Atrás",
       enabled: "Activa",
       disabled: "Inactiva",
-      noConfig: "Esta habilidad no tiene ajustes configurables.",
+      noConfig:
+        "Aquí no hay nada que ajustar. Si necesita una cuenta o una clave, su guía explica cómo.",
+      guide: "Leer la guía",
       dataSchemaVersion: "Versión del esquema de datos",
       entryPointName: "Nombre del entry-point",
       secretSet: "Configurado ✓",

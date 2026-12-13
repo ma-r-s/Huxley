@@ -29,6 +29,8 @@ const en = {
       cannotOpen: "Could not open microphone for the call",
       accessDenied: "Mic access denied. Check the browser's permissions.",
       pressAgain: "Mic ready. Let go and press again.",
+      needsHttps:
+        "No microphone on this address: browsers only allow it on https. Open Huxley's https link.",
     },
     header: {
       sessions: "Sessions",
@@ -133,7 +135,9 @@ const en = {
       back: "Back",
       enabled: "Enabled",
       disabled: "Disabled",
-      noConfig: "This skill has no configurable settings.",
+      noConfig:
+        "Nothing to set here. If it needs an account or a key, its guide says how.",
+      guide: "Read the guide",
       dataSchemaVersion: "Data schema version",
       entryPointName: "Entry-point name",
       secretSet: "Set ✓",
@@ -236,6 +240,7 @@ const en = {
       allowanceTotal: "You've used most of your time with Huxley.",
       links: {
         tryThis: "Try this",
+        skills: "Skills",
         about: "About",
         report: "Report a problem",
       },

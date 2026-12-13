@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from huxley_front.person_file import PRESETS
+
 DEFAULT_CONFIG_PATH = Path("~/.config/huxley-front/front.toml")
 
 
@@ -75,6 +77,9 @@ class FrontConfig:
     port_base: int = 8801
     personas: tuple[PersonaOffer, ...] = DEFAULT_PERSONAS
     default_persona: str = "chief"
+    # The preset (person_file.PRESETS) a new person's file starts with:
+    # `guest` writes none; `home` is someone on their own server.
+    new_people: str = "guest"
     # Allowances (US dollars of OpenAI spend). Per person, changeable
     # with `huxley-users set`; the monthly cap is for everyone together.
     daily_usd: float = 1.0
@@ -176,6 +181,9 @@ def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
     if "web_dist" not in known and "repo_root" in known:
         known["web_dist"] = known["repo_root"] / "clients" / "pwa" / "dist"
     cfg = FrontConfig(**known)
+    if cfg.new_people not in PRESETS:
+        msg = f"new_people {cfg.new_people!r} is not one of {', '.join(PRESETS)}"
+        raise ValueError(msg)
     if cfg.persona(cfg.default_persona) is None:
         msg = f"default_persona {cfg.default_persona!r} is not in personas"
         raise ValueError(msg)

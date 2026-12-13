@@ -232,18 +232,18 @@ def _offer(cfg: FrontConfig, name: str) -> PersonaOffer:
     return cfg.persona(name) or PersonaOffer(name, name.replace("_", " ").title(), "")
 
 
-def _their_personas(front: FrontState, person: Person) -> tuple[tuple[str, ...], str]:
+def _their_settings(front: FrontState, person: Person) -> PersonSettings:
     try:
-        settings = load_settings(settings_path(front.cfg, person.id))
+        return load_settings(settings_path(front.cfg, person.id))
     except PersonFileError as exc:
         logger.warning("front.persona.unread", person=person.id, error=str(exc)[:200])
-        return their_personas(front.cfg, PersonSettings())
-    return their_personas(front.cfg, settings)
+        return PersonSettings()
 
 
 def _me(front: FrontState, person: Person) -> dict[str, Any]:
     cfg = front.cfg
-    names, persona = _their_personas(front, person)
+    settings = _their_settings(front, person)
+    names, persona = their_personas(cfg, settings)
     offers = [_offer(cfg, name) for name in names]
     return {
         "person": {"id": person.id, "name": person.name},
@@ -252,6 +252,8 @@ def _me(front: FrontState, person: Person) -> dict[str, Any]:
         # Theirs on every device; `default_persona` too, for apps from before it was.
         "persona": persona,
         "default_persona": persona,
+        # The app shows its Skills screen, and the proxy lets it work.
+        "manage_skills": settings.manage_skills,
         "timezone": person.timezone,
         "privacy_url": "/privacy",
     }

@@ -11,12 +11,16 @@ import aiohttp
 import structlog
 from aiohttp import web
 
+from huxley_front import skills
+from huxley_front.db import Database
+
 if TYPE_CHECKING:
     from collections.abc import Coroutine
+    from pathlib import Path
     from typing import Any
 
     from huxley_front.config import FrontConfig
-    from huxley_front.db import Database
+    from huxley_front.db import Person
     from huxley_front.people import Units
 
 logger = structlog.get_logger()
@@ -24,6 +28,15 @@ logger = structlog.get_logger()
 COOKIE = "hx_session"
 # A person renaming themselves restarts their Huxley: not more often than this.
 RENAME_GAP_SECONDS = 30.0
+# How long their Huxley has to write a skill change from the app.
+SKILL_WRITE_SECONDS = 20.0
+
+
+def _stamp(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
 
 
 @dataclass
@@ -47,6 +60,7 @@ class FrontState:
     # systemctl, docker, /health and a log read in a thread).
     changing: dict[str, asyncio.Lock] = field(default_factory=dict)
     gathering: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    _keeping: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
 
     def _unit_task(self, person_id: str, what: str, work: Coroutine[Any, Any, int]) -> None:
         task = asyncio.create_task(work)
@@ -86,6 +100,41 @@ class FrontState:
             return False
         self.restart_now(person_id)
         return True
+
+    def keep_skills(self, person: Person, persona: str) -> None:
+        """The app is about to change a skill of theirs: once their Huxley
+        has written it, keep it through the next render (skills.py)."""
+        path = skills.rendered_file(self.cfg, person.id, persona)
+        # Before the message goes out: their Huxley may write at once.
+        task = asyncio.create_task(self._keep_skills(person, persona, path, _stamp(path)))
+        self._keeping.add(task)
+        task.add_done_callback(self._keeping.discard)
+
+    async def _keep_skills(self, person: Person, persona: str, path: Path, before: int) -> None:
+        log = logger.bind(person=person.id, persona=persona)
+        deadline = time.monotonic() + SKILL_WRITE_SECONDS
+        while _stamp(path) == before:
+            if time.monotonic() > deadline:
+                log.warning("front.skills.not_written")
+                return
+            await asyncio.sleep(0.1)
+
+        def work() -> list[str]:
+            db = Database(self.cfg.db_path)
+            try:
+                # Read again: a rename may have landed since the call began.
+                now = db.person(person.id) or person
+                return skills.keep(self.cfg, db, now, persona)
+            finally:
+                db.close()
+
+        try:
+            async with self.change_lock(person.id):
+                changed = await asyncio.to_thread(work)
+        except Exception as exc:  # their Huxley has the change; the next render would drop it
+            log.error("front.skills.keep_failed", error=f"{type(exc).__name__}: {exc}"[:200])
+            return
+        log.info("front.skills.kept", skills=changed)
 
     def rename_wait(self, person_id: str) -> float:
         """Seconds until they may rename themselves again (0: now)."""

@@ -15,6 +15,9 @@ repo_root = "~/huxley-front"
 # Each person's Huxley listens on 127.0.0.1, from this port up.
 port_base = 8801
 default_persona = "chief"
+# What a new person's file starts with: "guest" (talk only) or "home"
+# (their own server: the app lets them turn skills on and off).
+new_people = "guest"
 
 # Allowances in US dollars of OpenAI spend (measured: about $0.005 a reply).
 daily_usd = 1.0           # per person, resets at their midnight

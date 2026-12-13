@@ -19,6 +19,7 @@ deploy or a timezone change keeps everything the person made.
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
 import secrets
 import shutil
@@ -26,6 +27,7 @@ import sqlite3
 import subprocess
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -33,6 +35,7 @@ import yaml
 
 from huxley_front.person_file import (
     FILE_NAME,
+    PRESETS,
     PersonFileError,
     PersonSettings,
     load_settings,
@@ -42,7 +45,6 @@ from huxley_front.person_file import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from huxley_front.config import FrontConfig
     from huxley_front.db import Database, Person
@@ -61,8 +63,8 @@ class Place:
     units: str
 
 
-# The usual timezone for a place -> its main city. A timezone missing
-# here keeps the persona's own place (New York) in metric.
+# The usual timezone for a place -> its main city, where the system's
+# table (`place_for`) would name a smaller one or lack the units.
 PLACES: dict[str, Place] = {
     "America/Los_Angeles": Place("San Francisco", 37.77, -122.42, "US", "imperial"),
     "America/Denver": Place("Denver", 39.74, -104.99, "US", "imperial"),
@@ -83,6 +85,47 @@ PLACES: dict[str, Place] = {
     "Asia/Singapore": Place("Singapore", 1.35, 103.82, "SG", "metric"),
     "Australia/Sydney": Place("Sydney", -33.87, 151.21, "AU", "metric"),
 }
+
+
+ZONE_TAB = Path("/usr/share/zoneinfo/zone.tab")
+# Countries whose weather is told in Fahrenheit and miles.
+_IMPERIAL = frozenset({"US", "LR", "PR", "GU", "VI", "AS", "MP", "BS", "KY", "PW", "FM", "MH"})
+_COORDINATES = re.compile(r"([+-])(\d{2})(\d{2})(\d{2})?([+-])(\d{3})(\d{2})(\d{2})?")
+
+
+@functools.cache
+def _zone_places(table: Path) -> dict[str, Place]:
+    """Each timezone's city, from the system's timezone table: country,
+    coordinates (+4154+01229, degrees and minutes) and name."""
+    out: dict[str, Place] = {}
+    try:
+        lines = table.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        country, _, rest = line.partition("\t")
+        coordinates, _, rest = rest.partition("\t")
+        found = _COORDINATES.fullmatch(coordinates)
+        if line.startswith("#") or found is None:
+            continue
+        zone = rest.split("\t")[0]
+        a, b, c, d, e, f, g, h = found.groups(default="0")
+        latitude = (int(b) + int(c) / 60 + int(d) / 3600) * (-1 if a == "-" else 1)
+        longitude = (int(f) + int(g) / 60 + int(h) / 3600) * (-1 if e == "-" else 1)
+        out[zone] = Place(
+            zone.rsplit("/", 1)[-1].replace("_", " "),
+            round(latitude, 2),
+            round(longitude, 2),
+            country,
+            "imperial" if country in _IMPERIAL else "metric",
+        )
+    return out
+
+
+def place_for(timezone: str) -> Place | None:
+    """The main city of a timezone, for the weather and the news. None
+    (an old or made-up name) keeps the persona's own place."""
+    return PLACES.get(timezone) or _zone_places(ZONE_TAB).get(timezone)
 
 
 def slug(name: str) -> str:
@@ -136,6 +179,11 @@ def invite(
             if attempt == tries - 1:
                 raise
             continue
+        preset = PRESETS[cfg.new_people]
+        if preset:
+            root = person_dir(cfg, person.id)
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write(settings_path(cfg, person.id), yaml.safe_dump(preset, sort_keys=False))
         token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
         return person, token
     raise AssertionError  # pragma: no cover - the loop returns or raises
@@ -209,7 +257,7 @@ def _introduce(
         for skill in ("system", "reminders", "search"):
             if skill in skills:
                 skills[skill]["timezone"] = timezone
-        place = PLACES.get(timezone)
+        place = place_for(timezone)
         if place is not None and "news" in skills:
             skills["news"].update(
                 location=place.location,

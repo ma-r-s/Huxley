@@ -3,7 +3,11 @@
     huxley-users add ["Alex"] [--email E] [--daily 1] [--total 5] [--until 2027-01-31] [--timezone TZ]
                                         an invite: they tap it and type their own name (yours is
                                         the hint); their Huxley starts when they do
-    huxley-users link alex              a fresh personal link (the old ones keep working)
+    huxley-users link alex              a fresh personal link (the old ones keep working): another
+                                        phone of theirs, or the same one after losing the sign-in
+                                        (both print a QR code too when qrencode is installed)
+    huxley-users key [--check]          the OpenAI key everyone's Huxley uses: asked for, tried with
+                                        a real answer, saved; --check only tries the one saved
     huxley-users list                   who, last seen, replies and spend
     huxley-users show alex-kim [--json] everything about one person: running, settings, money, problems
     huxley-users restart alex-kim [--now] [--wait MIN]   once they aren't using it (--now: at once)
@@ -44,6 +48,7 @@ The People page (docs/multi-user.md) does add, set and revoke from the owner's p
 from __future__ import annotations
 
 import argparse
+import asyncio
 import getpass
 import json
 import os
@@ -61,6 +66,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
+from huxley_front import openai_key
 from huxley_front.changes import ChangeError, Plan, apply, parse, plan, read_raw, shown
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
@@ -134,11 +140,63 @@ def _person(db: Database, key: str) -> Person:
     return found[0]
 
 
-def _print_link(cfg: FrontConfig, db: Database, person: Person) -> None:
-    token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+def _print_link(cfg: FrontConfig, person: Person, token: str) -> None:
     print("--- message to send ---")
     print(invite_message(cfg, person, token))
     print("-----------------------")
+    _print_qr(f"{cfg.public_origin}/join/{token}")
+
+
+def _print_qr(link: str) -> None:
+    """The link as a QR code, at a terminal with qrencode installed. The
+    link goes in on stdin: a command line is readable by every process."""
+    program = shutil.which("qrencode")
+    if program is None or not sys.stdout.isatty():
+        return
+    print("\nOr point the phone's camera at this:\n", flush=True)
+    subprocess.run([program, "-t", "ANSIUTF8", "-m", "2"], input=link, text=True, check=False)
+
+
+def cmd_key(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """Ask for the OpenAI key, try it with a real answer, save it, and
+    restart everyone who was running on the old one. Never shown."""
+    path = args.config.expanduser().parent / "openai.env"
+    if args.check:
+        saved = [
+            line.partition("=")[2]
+            for line in (path.read_text(encoding="utf-8").splitlines() if path.is_file() else [])
+            if line.startswith(f"{openai_key.NAME}=")
+        ]
+        if not saved or not saved[-1]:
+            print(f"no key saved yet ({path})", file=sys.stderr)
+            return 1
+        verdict = asyncio.run(openai_key.check(saved[-1]))
+        print(verdict.say)
+        return 0 if verdict.ok else 1
+    key = ""
+    ask = "Paste your OpenAI key (it stays hidden), then press Enter: "
+    while True:
+        typed = "".join(getpass.getpass(ask).split())
+        if not typed:
+            if key:
+                print("Kept as it is. Check it later with: huxley-users key --check")
+                break
+            continue
+        if not typed.isascii() or not typed.startswith("sk-"):
+            print("That doesn't look like an OpenAI key: they start with sk-")
+            continue
+        key = typed
+        print("Trying it...", flush=True)
+        verdict = asyncio.run(openai_key.check(key))
+        print(verdict.say)
+        if verdict.ok:
+            break
+        ask = "Paste another key, or press Enter to keep this one for now: "
+    openai_key.save(path, key)
+    people, _failed = _people_on(cfg, db.people(), None, ("active",))
+    if people:
+        _restart(cfg, units, people, when_idle=True, wait_min=args.wait)
+    return 0
 
 
 def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -162,9 +220,7 @@ def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
         f"invited {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
         f"${person.total_usd:g} in all; their Huxley starts when they join"
     )
-    print("--- message to send ---")
-    print(invite_message(cfg, person, token))
-    print("-----------------------")
+    _print_link(cfg, person, token)
 
 
 def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -172,7 +228,8 @@ def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
     if person.status not in ("active", "invited"):
         msg = f"{person.id} is {person.status} (huxley-users restore {person.id})"
         raise CliError(msg)
-    _print_link(cfg, db, person)
+    token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
+    _print_link(cfg, person, token)
 
 
 def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -970,6 +1027,11 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--until", help="last day, YYYY-MM-DD")
     add.add_argument("--timezone", help="IANA name; otherwise their phone's, at first visit")
     add.set_defaults(func=cmd_add)
+
+    ky = sub.add_parser("key", help="the OpenAI key: asked for, tried with a real answer, saved")
+    ky.add_argument("--check", action="store_true", help="only try the one saved")
+    ky.add_argument("--wait", type=float, default=10, metavar="MIN", help="idle wait (10)")
+    ky.set_defaults(func=cmd_key)
 
     for name, func, text in (
         ("link", cmd_link, "a fresh personal link"),

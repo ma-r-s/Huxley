@@ -662,7 +662,15 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
       // Details land in the log as client.mic_acquire_failed.
       const name = (err as { name?: string })?.name;
       setMicError(
-        t(name === "NotAllowedError" ? "mic.pressAgain" : "mic.accessDenied"),
+        t(
+          // A page on plain http has no microphone to ask for: no
+          // permission will fix it (T1.69).
+          !window.isSecureContext
+            ? "mic.needsHttps"
+            : name === "NotAllowedError"
+              ? "mic.pressAgain"
+              : "mic.accessDenied",
+        ),
       );
       return;
     }
@@ -1110,7 +1118,7 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
           )}
           <span className="hux-conn-time">{timeStr}</span>
         </div>
-        {isFront && (
+        {front && (
           <>
             <nav className="hux-front-links">
               <button
@@ -1120,6 +1128,14 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
               >
                 {t("front.links.tryThis")}
               </button>
+              {front.manageSkills && (
+                <button
+                  className="hux-front-link"
+                  onClick={() => setActiveSheet("skills")}
+                >
+                  {t("front.links.skills")}
+                </button>
+              )}
               <button
                 className="hux-front-link"
                 onClick={() => setActiveSheet("front-about")}
@@ -1281,11 +1297,13 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
             sheetClassName={sheetClass}
           />
         )}
-        {!isFront && activeSheet === "skills" && (
+        {(!front || front.manageSkills) && activeSheet === "skills" && (
           <SkillsSheet
             skillsState={ws.skillsState}
+            // Installing a package runs code on the server: never from here.
+            installedOnly={isFront}
             marketplaceState={ws.marketplaceState}
-            onClose={() => setActiveSheet("device")}
+            onClose={() => setActiveSheet(isFront ? null : "device")}
             onPickSkill={(skill) => {
               setActiveSkillName(skill.name);
               setActiveSheet("skill-config");
@@ -1311,7 +1329,7 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
             sheetClassName={sheetClass}
           />
         )}
-        {!isFront &&
+        {(!front || front.manageSkills) &&
           activeSheet === "skill-config" &&
           ws.skillsState &&
           activeSkillName !== null &&

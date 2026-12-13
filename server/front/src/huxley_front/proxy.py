@@ -34,6 +34,7 @@ import structlog
 from aiohttp import WSMsgType, web
 from yarl import URL
 
+from huxley_front import skills
 from huxley_front.people import settings_path, their_personas
 from huxley_front.person_file import PersonFileError, PersonSettings, load_settings
 from huxley_front.state import STATE, origin_ok, origin_seen
@@ -160,6 +161,8 @@ class Call:
         session: str,
         persona: str,
         lang: str | None,
+        *,
+        manage_skills: bool = False,
     ) -> None:
         self.front = front
         self.ws = ws
@@ -167,6 +170,7 @@ class Call:
         self.session = session
         self.persona = persona
         self.lang = lang
+        self.allowed = ALLOWED | skills.ALLOWED if manage_skills else ALLOWED
         self.up: aiohttp.ClientWebSocketResponse | None = None
         self.inbox: asyncio.Queue[str | None] = asyncio.Queue()
         self.inbox_bytes = 0
@@ -435,7 +439,7 @@ class Call:
             self.drop("not_json")
             return True
         kind = obj.get("type") if isinstance(obj, dict) else None
-        if not isinstance(kind, str) or kind not in ALLOWED:
+        if not isinstance(kind, str) or kind not in self.allowed:
             self.drop(str(kind)[:40] if kind is not None else "no_type")
             return True
         if kind == "client_event":
@@ -468,6 +472,8 @@ class Call:
         elif kind == "ptt_stop":
             self.flush_audio()
         assert self.up is not None
+        if kind in skills.WRITES:
+            self.front.keep_skills(self.person, self.persona)
         await self.up.send_str(data)
         self.frames_in += 1
         return True
@@ -571,5 +577,7 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
     lang = request.query.get("lang")
     if lang is not None and not LANG_RE.match(lang):
         lang = None
-    await Call(front, ws, person, session, persona, lang).run()
+    await Call(
+        front, ws, person, session, persona, lang, manage_skills=settings.manage_skills
+    ).run()
     return ws

@@ -36,6 +36,9 @@ export interface FrontMe {
   // Theirs, on every device: the front picks it at connect, whatever the
   // app asks for. Changed with postPersona.
   persona: string;
+  // On their own server (T1.69): the app shows Skills, and the front lets
+  // the skill messages through.
+  manageSkills: boolean;
   timezone: string | null;
   privacy_url: string;
 }
@@ -171,6 +174,7 @@ export function parseMe(body: unknown): FrontMe | null {
     },
     personas,
     persona,
+    manageSkills: body.manage_skills === true,
     timezone:
       typeof body.timezone === "string" && body.timezone !== ""
         ? body.timezone
