@@ -8,6 +8,7 @@ final class TestMain {
         ContactMatchTest.run();
         VolumeTest.run();
         AnswerTest.run();
+        BatteryVoiceTest.run();
         WsClientTest.run();
         System.out.println((T.failures == 0 ? "OK " : "FAILED ") + T.checks + " checks, "
                 + T.failures + " failures");

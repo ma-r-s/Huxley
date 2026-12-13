@@ -57,6 +57,10 @@ cat > "$OUT/res-gen/values/report.xml" <<XML
 </resources>
 XML
 
+# The phone's own phrases, in the persona's voice (PhoneVoice.java).
+mkdir -p "$OUT/res-gen/raw"
+cp ../../server/personas/abuelos/sounds/phone_*.wav "$OUT/res-gen/raw/"
+
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" compile --dir "$OUT/res-gen" -o "$OUT/res-gen.zip"
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o "$OUT/unsigned.apk" "$OUT/res.zip" "$OUT/res-gen.zip" \

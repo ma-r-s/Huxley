@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.os.BatteryManager;
 import android.os.Handler;
@@ -14,7 +15,9 @@ import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -100,12 +103,14 @@ public class KeeperService extends AccessibilityService {
     private int sentPct = -1;
     private String sentPlugged = null;
     private long sentAt = 0;
+    private long lastCharging = 0; // wall clock, for BatteryVoice
     private String version = "?";
 
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             readBattery(intent);
+            batteryVoice();
             long now = SystemClock.elapsedRealtime();
             if (sentPlugged != null && !plugged.equals(sentPlugged)) {
                 log.i("battery.plugged now=" + plugged + " was=" + sentPlugged + " pct=" + batteryPct);
@@ -208,6 +213,7 @@ public class KeeperService extends AccessibilityService {
         boolean want = wantOn();
         log.i("check reason=" + reason + " on=" + on + " want=" + (want ? "on" : "off") + " ap=" + name(apState)
                 + " src=" + src + " busy=" + busy + " failures=" + failures);
+        batteryVoice();
         if (busy) return;
         report(reason);
         AssistMode.check(this, reason, log);
@@ -388,6 +394,36 @@ public class KeeperService extends AccessibilityService {
             }
         }
         return null;
+    }
+
+    // ---- the battery, said out loud ----
+
+    /**
+     * The phone tells him itself (BatteryVoice says when). Not over a call
+     * or a conversation with Huxley: nothing counts as said then, so the next
+     * battery change or check says it.
+     */
+    private void batteryVoice() {
+        if (inCall() || TalkService.inSession) return;
+        SharedPreferences prefs = getSharedPreferences("battery_voice", MODE_PRIVATE);
+        BatteryVoice v = BatteryVoice.load(prefs.getString("state", null), lastCharging);
+        // On the charger but not charging (a dead socket, a bad cable) is off it.
+        boolean charging = "charging".equals(batteryStatus) || "full".equals(batteryStatus);
+        long now = System.currentTimeMillis();
+        BatteryVoice.Say say = v.next(batteryPct, charging, now, Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+        if (charging) lastCharging = now;
+        int clip;
+        switch (say) {
+            case EVENING: clip = R.raw.phone_battery_evening; break;
+            case LOW: clip = R.raw.phone_battery_low; break;
+            case VERY_LOW: clip = R.raw.phone_battery_very_low; break;
+            case CHARGING: clip = R.raw.phone_battery_charging; break;
+            default: return;
+        }
+        log.i("battery.say what=" + say + " pct=" + batteryPct + " plugged=" + plugged + " status=" + batteryStatus);
+        if (PhoneVoice.say(this, clip, say.name().toLowerCase(Locale.ROOT), log)) {
+            prefs.edit().putString("state", v.save()).apply();
+        }
     }
 
     // ---- the report ----

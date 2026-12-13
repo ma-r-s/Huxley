@@ -57,6 +57,29 @@ CLIPS: dict[str, dict[str, tuple[str, str]]] = {
             "Ahora no puedo contestar. Ya avisé para que lo arreglen.",
             "Habla en español, despacio, claro y con calidez.",
         ),
+        # phone_*: what his phone says on its own, with no server and no
+        # signal (T1.67). clients/hotspot-keeper/build.sh packs them into the
+        # app. Each says who is talking: it speaks with nobody asking.
+        "phone_battery_evening": (
+            "Soy tu teléfono. Ponme a cargar esta noche, para que mañana tenga batería.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_battery_low": (
+            "Soy tu teléfono. Me queda poca batería. Ponme a cargar, por favor.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_battery_very_low": (
+            "Soy tu teléfono. Ya casi no tengo batería y me voy a apagar. Ponme a cargar ahora.",
+            "Habla en español, despacio, claro y con calma, sin alarma.",
+        ),
+        "phone_battery_charging": (
+            "Listo. Ya me estoy cargando. Gracias.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_handover": (
+            "Ahora no puedo contestar. Te paso con Google.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
     },
 }
 

@@ -67,6 +67,8 @@ import org.json.JSONObject;
  */
 public final class TalkService extends Service {
     static final String ACTION_PRESS = "org.huxley.keeper.PRESS";
+    /** A conversation is open: the phone's own phrases wait (KeeperService). */
+    static volatile boolean inSession;
 
     private static final int SR = 24_000;
     private static final int FRAME = 480; // 20 ms
@@ -337,6 +339,8 @@ public final class TalkService extends Service {
 
     private void startSession() {
         sessionAt = SystemClock.elapsedRealtime();
+        inSession = true;
+        PhoneVoice.stop();
         lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
         volumeFloor();
@@ -1239,6 +1243,7 @@ public final class TalkService extends Service {
         }
         disarmCall();
         sessionAt = 0;
+        inSession = false;
         press = 0;
         ending = tonePending = false;
         lastAssistant = null;
@@ -1289,6 +1294,7 @@ public final class TalkService extends Service {
             } catch (RuntimeException ignored) {
                 // the session is lost; the next hold starts a new one
                 sessionAt = 0;
+                inSession = false;
             }
         }
     }

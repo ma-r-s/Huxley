@@ -98,6 +98,26 @@ and finding it on counts as success. A `uiautomator dump` (test tooling)
 unbinds every accessibility service for a moment: expect `service.unbound`
 then `service.connected` around one.
 
+## The phone says its battery is low
+
+He can't see the battery, and the server's reminders are heard only at his
+next press: on 2026-12-12 the phone went flat with nobody told. So the app
+says it itself, from recorded phrases (`PhoneVoice`, no server or signal
+needed), when `BatteryVoice` decides:
+
+- 7:00 to 22:00 only, never over a call or a conversation with Huxley;
+- from 20:00 below 80 %, every 45 min ("ponme a cargar esta noche"): it
+  loses 3-4 % an hour, so less doesn't last the next day;
+- at 30 % every hour, at 10 % every 30 min, until it charges;
+- on the charger after a warning, once: "ya me estoy cargando" (any hour).
+  Plugged in but not charging (a dead socket) counts as not charging.
+
+It plays at 60 % volume at least and puts his volume back after. A press
+silences it. Log: `battery.say what= pct=`, `voice.say clip=`,
+`voice.failed`. The phrases are `server/personas/abuelos/sounds/phone_*.wav`
+(`scripts/render_persona_clip.py abuelos phone_battery_low`), packed by
+`build.sh`. Rules tested by `tests/BatteryVoiceTest.java`, that day included.
+
 ## Hotspot off
 
 While the phone is the device (no walkie), the hotspot only costs battery.
