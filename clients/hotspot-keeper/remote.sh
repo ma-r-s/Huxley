@@ -15,6 +15,16 @@ command -v tailscale >/dev/null || TS=/Applications/Tailscale.app/Contents/MacOS
 ip=$("$TS" ip -4 "$NAME" 2>/dev/null) || ip=100.100.1.1
 export ANDROID_SERIAL=$ip:5555
 
+# Tailscale knows at once when the phone is off; adb takes minutes to give up.
+state=$("$TS" status 2>/dev/null | grep -w "$NAME")
+case "$state" in
+  *offline*)
+    echo "NO: his phone is off or has no signal (${state##*offline, })" >&2
+    echo "  its last battery reports are in the server log (phone.status)" >&2
+    exit 1
+    ;;
+esac
+
 # Mobile data stalls for a few seconds now and then: 4 tries before "NO".
 ok=0
 for try in 1 2 3 4; do
