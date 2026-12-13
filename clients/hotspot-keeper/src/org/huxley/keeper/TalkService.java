@@ -113,6 +113,12 @@ public final class TalkService extends Service {
     // the same tone) for this long, so he can just answer it.
     private static final long FOLLOW_NO_SPEECH_MS = 6_000;
     private static final int MAX_FOLLOW_UPS = 3;
+    // Armed but not dialled by then: never.
+    private static final long CALL_EXPIRES_MS = 20_000;
+    // A stream with no sound this long is over (a new song has up to 10 s).
+    private static final long STREAM_SILENT_MS = 15_000;
+    // With a call to place it waits no longer than for a pause in speech.
+    private static final long CALL_STREAM_WAIT_MS = 4_000;
     // The mic runs from the press (he talks straight away), but the tone
     // itself is in the recording: no speech detection over it.
     private static final long TONE_GUARD_MS = 350;
@@ -254,6 +260,7 @@ public final class TalkService extends Service {
     private boolean modelSpeaking;
     private long speakingAt;
     private boolean streamActive;
+    private long streamAt; // when it started
     private long lastAudioAt;
     private long idleSince;
     private String lastAssistant;
@@ -789,6 +796,7 @@ public final class TalkService extends Service {
                 break;
             case "stream_started":
                 streamActive = true;
+                streamAt = SystemClock.elapsedRealtime();
                 awaitingAnswer = false;
                 lastAssistant = null; // a question before a stream is not asked after it
                 log.i("talk.stream_started");
@@ -1103,6 +1111,23 @@ public final class TalkService extends Service {
 
     /** Ends the session once nothing is listening, waiting, speaking or playing. */
     private void checkIdle(long now) {
+        if (callNumber != null && now - callArmedAt > CALL_EXPIRES_MS) {
+            // He isn't waiting for it any more. On 2026-12-13 one was held
+            // back by a stream that never ended, and rang out by itself
+            // five minutes later.
+            log.w("talk.call_expired s=" + (now - callArmedAt) / 1000);
+            disarmCall();
+            say(R.raw.phone_call_failed, "call_failed");
+            return;
+        }
+        if (streamActive && !listening && !awaitingAnswer && !modelSpeaking
+                && now - Math.max(Math.max(lastAudioAt, speakingAt), streamAt) > (callNumber != null ? CALL_STREAM_WAIT_MS : STREAM_SILENT_MS)
+                && player.drained()) {
+            // The server never said it ended. Nothing plays: a call must
+            // not wait for it, nor the session stay open.
+            streamActive = false;
+            log.w("talk.stream_silent");
+        }
         if (listening || awaitingAnswer || modelSpeaking || streamActive || stopPending || tonePending) {
             idleSince = 0;
             return;

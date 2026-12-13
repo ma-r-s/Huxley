@@ -22,6 +22,9 @@ final class ContactMatch {
     private ContactMatch() {}
 
     static final int SURE = 4;
+    // How much nearer than the next name, and how near at all.
+    private static final double CLEARLY = 0.1;
+    private static final double NEAR = 0.3;
 
     /** One phone number of a contact. `rank`: 2 default, 1 mobile, 0 other. */
     static final class Number {
@@ -75,9 +78,85 @@ final class ContactMatch {
             Number had = best.get(key);
             if (had == null || n.rank > had.rank) best.put(key, n);
         }
+        if (best.size() > 1) onePerNumber(qt, best);
+        if (bestScore == 1 && best.size() > 1) closest(qt, best);
         Map<String, String> out = new LinkedHashMap<>();
         for (Number n : best.values()) out.put(n.name, n.number);
         return new Result(out, bestScore);
+    }
+
+    /**
+     * Only one word matched, in several names: "Ana hera" is "Ana Hija"
+     * misheard, not "Ana Gómez". Keeps the one clearly nearest by the rest
+     * of what he said; he is asked before it dials all the same.
+     */
+    private static void closest(String[] qt, Map<String, Number> names) {
+        String top = null;
+        double first = -1;
+        double second = -1;
+        for (String name : names.keySet()) {
+            double near = nearness(qt, name);
+            if (near > first) {
+                second = first;
+                first = near;
+                top = name;
+            } else {
+                second = Math.max(second, near);
+            }
+        }
+        if (first >= NEAR && first - second >= CLEARLY) {
+            final String keep = top;
+            names.keySet().removeIf(n -> !n.equals(keep));
+        }
+    }
+
+    /**
+     * One person saved under two names ("Ana Hija", "Ana Gómez", the same
+     * number) is not a choice to put to him. Keeps the name nearest to what
+     * he said.
+     */
+    private static void onePerNumber(String[] qt, Map<String, Number> names) {
+        Map<String, String> keep = new LinkedHashMap<>(); // number -> name
+        for (Map.Entry<String, Number> e : names.entrySet()) {
+            String digits = e.getValue().number.replaceAll("\\D", "");
+            if (digits.length() > 10) digits = digits.substring(digits.length() - 10); // +57 or not
+            String had = keep.get(digits);
+            if (had == null || nearness(qt, e.getKey()) > nearness(qt, had)) keep.put(digits, e.getKey());
+        }
+        names.keySet().retainAll(new java.util.HashSet<>(keep.values()));
+    }
+
+    /** How near the least near spoken word is to a word of the name, each word of it used once. */
+    private static double nearness(String[] qt, String name) {
+        java.util.List<String> left = new java.util.ArrayList<>(java.util.Arrays.asList(name.split(" ")));
+        java.util.List<String> rest = new java.util.ArrayList<>();
+        for (String t : qt) if (!left.remove(t)) rest.add(t);
+        double least = 1;
+        for (String t : rest) {
+            double near = 0;
+            for (String w : left) near = Math.max(near, likeness(sound(t), sound(w)));
+            least = Math.min(least, near);
+        }
+        return least;
+    }
+
+    /** 1 the same, 0 nothing in common: letters to change over the longer length. */
+    static double likeness(String a, String b) {
+        int la = a.length();
+        int lb = b.length();
+        if (la == 0 || lb == 0) return 0;
+        int[] row = new int[lb + 1];
+        for (int j = 0; j <= lb; j++) row[j] = j;
+        for (int i = 1; i <= la; i++) {
+            int diag = row[0];
+            row[0] = i;
+            for (int j = 1; j <= lb; j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(up, row[j - 1]) + 1, diag + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diag = up;
+            }
+        }
+        return 1 - row[lb] / (double) Math.max(la, lb);
     }
 
     static int score(String[] qt, String q, String name) {

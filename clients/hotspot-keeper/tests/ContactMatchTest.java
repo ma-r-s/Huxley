@@ -46,6 +46,19 @@ final class ContactMatchTest {
         m = ContactMatch.best(BOOK, "Mar");
         T.eq(m.size(), 2, "a 3-letter start matches both María and Marco");
 
+        // Misheard: one word right, the other close to only one of them.
+        List<ContactMatch.Number> anas = Arrays.asList(n("Ana Hija", "700", 0), n("Ana Gómez", "300", 0));
+        ContactMatch.Result r = ContactMatch.match(anas, "Ana hera");
+        T.eq(r.names.keySet().toString(), "[Ana Hija]", "\"Ana hera\" is Ana Hija, not Ana Gómez");
+        T.check(!r.sure(), "and he is asked before it dials");
+        List<ContactMatch.Number> one = Arrays.asList(n("Ana Hija", "+57 300 000 0001", 0), n("Ana Gómez", "3000000001", 1));
+        T.eq(ContactMatch.best(one, "Ana").size(), 1, "one person saved twice is no choice");
+        r = ContactMatch.match(one, "Ana hija");
+        T.eq(r.names.keySet().toString(), "[Ana Hija]", "by the name he used");
+        T.check(r.sure(), "and it dials at once");
+        T.eq(ContactMatch.best(one, "Ana hera").keySet().toString(), "[Ana Hija]", "misheard too");
+        T.eq(ContactMatch.best(anas, "Ana tulipán").size(), 2, "close to neither: he chooses");
+
         m = ContactMatch.best(BOOK, "Pedro");
         T.eq(m.size(), 0, "nobody");
 
