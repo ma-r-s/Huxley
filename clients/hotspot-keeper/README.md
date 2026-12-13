@@ -108,7 +108,10 @@ needed), when `BatteryVoice` decides:
 - 7:00 to 22:00 only, never over a call or a conversation with Huxley;
 - from 20:00 below 80 %, every 45 min ("ponme a cargar esta noche"): it
   loses 3-4 % an hour, so less doesn't last the next day;
-- at 30 % every hour, at 10 % every 30 min, until it charges;
+- at 30 % every hour, at 10 % every 30 min;
+- three times at each level, then it stops: if he couldn't charge it by
+  then, more is nagging, and someone else has to help;
+- not for 2 min after it leaves the charger (a plug that slips);
 - on the charger after a warning, once: "ya me estoy cargando" (any hour).
   Plugged in but not charging (a dead socket) counts as not charging.
 
@@ -117,6 +120,15 @@ silences it. Log: `battery.say what= pct=`, `voice.say clip=`,
 `voice.failed`. The phrases are `server/personas/abuelos/sounds/phone_*.wav`
 (`scripts/render_persona_clip.py abuelos phone_battery_low`), packed by
 `build.sh`. Rules tested by `tests/BatteryVoiceTest.java`, that day included.
+
+## Sound he can't lose
+
+- **Ringer:** every check (15 min at most) puts the ringer back to the
+  maximum if the volume keys took it under 60 % or to silent
+  (`ringer.restored`). Never while it rings or in a call.
+- **After a restart** it says "ya estoy listo" (7:00 to 22:00, within
+  10 min of the boot): he can't tell the phone is back (`voice.say clip=ready`).
+- **A short buzz** with the listening tone: it is listening, felt in the hand.
 
 ## Hotspot off
 

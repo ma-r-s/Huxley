@@ -50,6 +50,12 @@ final class BatteryVoiceTest {
             T.eq(at(BatteryVoice.load(bad, 0), 25, false, 10), Say.LOW, "unreadable state '" + bad + "' still warns");
         }
         v = new BatteryVoice();
+        int said = 0;
+        for (double h = 8; h < 20; h += 0.25) if (at(v, 25, false, h) != Say.NOTHING) said++;
+        T.eq(said, 3, "three times, then it stops nagging");
+        T.eq(at(v, 9, false, 20), Say.VERY_LOW, "worse starts over");
+
+        v = new BatteryVoice();
         at(v, 25, false, 18);
         T.eq(at(v, 25, false, 9), Say.LOW, "a clock set back doesn't silence it");
     }
@@ -71,6 +77,7 @@ final class BatteryVoiceTest {
         }
         T.eq(first, 20.0, "that Friday: first told at 20:00, 16 hours before it died");
         T.check(evening >= 2, "more than once that evening: " + evening);
-        T.check(low + veryLow >= 5, "and through the next morning: " + low + "+" + veryLow);
+        T.eq(low, 3, "three times when low, the next morning");
+        T.check(veryLow >= 1 && veryLow <= 3, "and at the end: " + veryLow);
     }
 }

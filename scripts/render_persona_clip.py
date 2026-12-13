@@ -76,6 +76,10 @@ CLIPS: dict[str, dict[str, tuple[str, str]]] = {
             "Listo. Ya me estoy cargando. Gracias.",
             "Habla en español, despacio, claro y con calidez.",
         ),
+        "phone_ready": (
+            "Soy tu teléfono. Ya estoy listo.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
         "phone_handover": (
             "Ahora no puedo contestar. Te paso con Google.",
             "Habla en español, despacio, claro y con calidez.",

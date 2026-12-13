@@ -9,7 +9,7 @@ package org.huxley.keeper;
  *
  * In waking hours only. Off the charger it speaks in the evening when the
  * phone wouldn't last the next day (it lost 3-4 % an hour), and at any hour
- * once it is low, again and again until it charges. Back on the charger
+ * once it is low, three times at each level. Back on the charger
  * after a warning, it says so once: he can't see the charging light.
  *
  * Plain Java: tests/BatteryVoiceTest.java runs it on the Mac.
@@ -30,9 +30,12 @@ final class BatteryVoice {
     static final long VERY_LOW_EVERY_MS = 30 * MIN;
     /** A plug that slips while he is still fitting it: don't scold him at once. */
     static final long AFTER_PLUG_MS = 2 * MIN;
+    /** Said this often and still not charging, he can't do it: more is only nagging. */
+    static final int MAX_TIMES = 3;
 
     private long saidAt; // wall clock of the last warning, 0: none since it last charged
     private Say said = Say.NOTHING;
+    private int times; // how often `said` was said
     private long chargedAt; // when it was last seen charging; not saved
 
     /** What to say now. A warning returned counts as said: the caller says it. */
@@ -42,6 +45,7 @@ final class BatteryVoice {
             boolean warned = saidAt != 0;
             saidAt = 0;
             said = Say.NOTHING;
+            times = 0;
             chargedAt = nowMs;
             // He plugged it in because of us: answer him, whatever the hour.
             return warned ? Say.CHARGING : Say.NOTHING;
@@ -64,17 +68,20 @@ final class BatteryVoice {
             return Say.NOTHING;
         }
         boolean worse = now.ordinal() > said.ordinal();
+        if (worse) times = 0;
+        if (times >= MAX_TIMES) return Say.NOTHING;
         long since = nowMs - saidAt;
         // since < 0: the clock was set back; don't go silent until it catches up.
         if (saidAt != 0 && !worse && since >= 0 && since < every) return Say.NOTHING;
         saidAt = nowMs;
         said = now;
+        times++;
         return now;
     }
 
     /** For the app's preferences: a restart must not repeat or forget a warning. */
     String save() {
-        return saidAt + " " + said;
+        return saidAt + " " + said + " " + times;
     }
 
     static BatteryVoice load(String saved, long chargedAt) {
@@ -85,8 +92,10 @@ final class BatteryVoice {
         try {
             long at = Long.parseLong(p[0]);
             Say say = Say.valueOf(p[1]);
+            int n = Integer.parseInt(p[2]);
             v.saidAt = at;
             v.said = say;
+            v.times = n;
         } catch (RuntimeException ignored) {
             // unreadable: as if nothing had been said
         }

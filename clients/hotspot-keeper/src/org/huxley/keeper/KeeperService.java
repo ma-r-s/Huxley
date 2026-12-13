@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
@@ -78,6 +79,10 @@ public class KeeperService extends AccessibilityService {
     private static final long REPORT_PCT_MS = 60_000;
     /** While this file exists in the app's files dir, the hotspot is kept off. */
     static final String HOTSPOT_OFF = "hotspot_off";
+    /** Under this share of the maximum the ringer goes back to the maximum, his level. */
+    private static final int RING_AT_LEAST_PERCENT = 60;
+    /** "I'm ready" only this soon after a restart: later he has already used it. */
+    private static final long READY_WITHIN_MS = 10 * 60_000;
 
     /** The hotspot row's title on the settings page, per language. */
     private static final String[] TITLES = {
@@ -173,6 +178,7 @@ public class KeeperService extends AccessibilityService {
                 + " uptime_s=" + SystemClock.elapsedRealtime() / 1000);
         Guard.ensure(this, "connected"); // no-op unless the setting was rewritten meanwhile
         report("connected");
+        sayReady();
         schedule("connected", FIRST_CHECK_MS);
         // Backup for the first check: a Handler delay only counts awake time.
         setTick(FIRST_CHECK_MS + 15_000);
@@ -214,6 +220,7 @@ public class KeeperService extends AccessibilityService {
         log.i("check reason=" + reason + " on=" + on + " want=" + (want ? "on" : "off") + " ap=" + name(apState)
                 + " src=" + src + " busy=" + busy + " failures=" + failures);
         batteryVoice();
+        ringerFloor();
         if (busy) return;
         report(reason);
         AssistMode.check(this, reason, log);
@@ -394,6 +401,47 @@ public class KeeperService extends AccessibilityService {
             }
         }
         return null;
+    }
+
+    /**
+     * The volume keys can take the ringer down, and he can't see it: he
+     * would miss every call. Every check puts it back. Not while it rings
+     * (a key then silences that call, on purpose) nor in a call.
+     */
+    private void ringerFloor() {
+        if (inCall()) return;
+        AudioManager am = getSystemService(AudioManager.class);
+        try {
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_RING);
+            int cur = am.getStreamVolume(AudioManager.STREAM_RING);
+            int mode = am.getRingerMode();
+            int least = Volume.index(RING_AT_LEAST_PERCENT, max);
+            if (mode == AudioManager.RINGER_MODE_NORMAL && cur >= least) return;
+            if (mode != AudioManager.RINGER_MODE_NORMAL) am.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+            am.setStreamVolume(AudioManager.STREAM_RING, max, 0);
+            log.i("ringer.restored was=" + cur + "/" + max + " mode=" + mode
+                    + " now=" + am.getStreamVolume(AudioManager.STREAM_RING) + " mode_now=" + am.getRingerMode());
+        } catch (RuntimeException e) {
+            log.w("ringer.failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+    }
+
+    /** After a restart he can't tell the phone is back: it says so, in waking hours. */
+    private void sayReady() {
+        long up = SystemClock.elapsedRealtime();
+        SharedPreferences prefs = getSharedPreferences("battery_voice", MODE_PRIVATE);
+        int boot = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        if (boot == -1 || prefs.getInt("boot", boot) == boot || up > READY_WITHIN_MS) {
+            prefs.edit().putInt("boot", boot).apply();
+            return;
+        }
+        prefs.edit().putInt("boot", boot).apply();
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (hour < BatteryVoice.WAKE_HOUR || hour >= BatteryVoice.QUIET_HOUR || inCall() || TalkService.inSession) {
+            log.i("ready.skipped hour=" + hour);
+            return;
+        }
+        PhoneVoice.say(this, R.raw.phone_ready, "ready", log);
     }
 
     // ---- the battery, said out loud ----

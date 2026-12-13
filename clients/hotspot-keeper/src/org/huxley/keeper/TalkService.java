@@ -26,6 +26,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.ContactsContract;
 import android.telecom.TelecomManager;
 import java.io.File;
@@ -371,6 +373,7 @@ public final class TalkService extends Service {
         toneAt = SystemClock.elapsedRealtime();
         guardUntil = toneAt + Tones.LISTEN.length / 2 * 1000L / SR + TONE_GUARD_MS;
         player.write(Tones.LISTEN);
+        buzz();
     }
 
     private void startListening(boolean follow) {
@@ -1099,6 +1102,16 @@ public final class TalkService extends Service {
         if (idleSince == 0) idleSince = now;
         if (ws != null && now - idleSince < IDLE_GRACE_MS) return;
         finishSession("idle");
+    }
+
+    /** Felt in his hand with the tone: it is listening, even with a TV on. */
+    private void buzz() {
+        try {
+            getSystemService(Vibrator.class).vibrate(
+                    VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (RuntimeException e) {
+            log.w("talk.buzz_failed err=" + e.getClass().getSimpleName());
+        }
     }
 
     /**
