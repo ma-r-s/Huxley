@@ -53,8 +53,8 @@ import org.json.JSONObject;
  * energy detector: the power button's release never reaches an app, so
  * silence ends the turn, as with Gemini). It talks over the Huxley voice
  * socket (docs/protocol.md): `ptt_start`, the audio, `ptt_stop`, then plays
- * the answer on the loudspeaker. An answer that asks him something opens
- * the mic again (Answer.asks). A `phone.call` request is matched against the phone's own
+ * the answer on the loudspeaker. It listens only on a press, after a
+ * question too. A `phone.call` request is matched against the phone's own
  * contacts and dialled once the answer has been said.
  *
  * When Huxley can't take the press (no server, no voice session, an account
@@ -109,10 +109,6 @@ public final class TalkService extends Service {
     private static final double SPEECH_OVER_FLOOR_DB = 12;
     private static final double SILENCE_OVER_FLOOR_DB = 8;
     private static final double MIN_SPEECH_DB = -55;
-    // After an answer that asks him something: the mic opens again (with
-    // the same tone) for this long, so he can just answer it.
-    private static final long FOLLOW_NO_SPEECH_MS = 6_000;
-    private static final int MAX_FOLLOW_UPS = 3;
     // Armed but not dialled by then: never.
     private static final long CALL_EXPIRES_MS = 20_000;
     // A stream with no sound this long is over (a new song has up to 10 s).
@@ -147,7 +143,7 @@ public final class TalkService extends Service {
     // Nothing playing this long after an answer: the session ends. Long
     // enough for a waiting reminder that fires at the turn's end to start.
     private static final long IDLE_GRACE_MS = 3_000;
-    private static final long FOLLOW_GRACE_MS = 300;
+    private static final long AFTER_SOUND_MS = 300;
     // model_speaking stayed true with nothing playing this long: the
     // provider stalled mid-answer.
     private static final long SPEAKING_STUCK_MS = 20_000;
@@ -239,9 +235,6 @@ public final class TalkService extends Service {
     private double floorDb = -60;
     private double peakDb = -120;
     private boolean heardSignal;
-    private boolean followUp;
-    private int followUps;
-    private long noSpeechMs = NO_SPEECH_MS;
     private long guardUntil;
     private long toneAt;
     private boolean tonePending;
@@ -263,7 +256,6 @@ public final class TalkService extends Service {
     private long streamAt; // when it started
     private long lastAudioAt;
     private long idleSince;
-    private String lastAssistant;
 
     // A call the server asked for, dialled once the answer has been said.
     private String callId;
@@ -362,14 +354,13 @@ public final class TalkService extends Service {
         awaitingAnswer = false;
         clearedAt = sideAudioAt = idleSince = 0;
         disarmCall();
-        followUps = 0;
         toneAt = 0;
         if (ws == null && !connecting) {
             connect();
         } else if (!ready && readyDeadline == 0) {
             readyDeadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS;
         }
-        startListening(false);
+        startListening();
         // The tone means "Huxley hears you": it waits for the server (at most
         // TONE_WAIT_MS), so in an outage he hears only Gemini's.
         if (ws != null) {
@@ -421,12 +412,9 @@ public final class TalkService extends Service {
         buzz();
     }
 
-    private void startListening(boolean follow) {
+    private void startListening() {
         listening = true;
-        followUp = follow;
-        noSpeechMs = follow ? FOLLOW_NO_SPEECH_MS : NO_SPEECH_MS;
         guardUntil = 0;
-        lastAssistant = null;
         idleSince = 0;
         peakDb = -120;
         heardSignal = false;
@@ -444,7 +432,7 @@ public final class TalkService extends Service {
         if (ready) sendPttStart();
         mic = new Mic();
         mic.start();
-        log.i("talk.listen n=" + press + " follow=" + follow + " source=" + mic.source
+        log.i("talk.listen n=" + press + " source=" + mic.source
                 + " floor_db=" + Math.round(floorDb));
     }
 
@@ -478,7 +466,7 @@ public final class TalkService extends Service {
                 log.i("talk.speech_start at_ms=" + t + " floor_db=" + Math.round(floorDb));
                 getSharedPreferences("talk", MODE_PRIVATE).edit()
                         .putFloat("floor_db", (float) Math.max(-75, Math.min(-35, floorDb))).apply();
-            } else if (t >= noSpeechMs) {
+            } else if (t >= NO_SPEECH_MS) {
                 endListening("no_speech");
             }
             return;
@@ -496,7 +484,7 @@ public final class TalkService extends Service {
         tonePending = false; // nothing listens any more: no "I hear you" after this
         long t = SystemClock.elapsedRealtime() - micAt;
         stopMic();
-        log.i("talk.end n=" + press + " why=" + why + " follow=" + followUp + " ms=" + t
+        log.i("talk.end n=" + press + " why=" + why + " ms=" + t
                 + " speech_ms=" + speechMs + " voice_db=" + (speech ? Math.round(quiet.voiceDb()) : 0) + " floor_db=" + Math.round(floorDb)
                 + " peak_db=" + Math.round(peakDb) + " connected=" + ready);
         if ("mic_silenced".equals(why) || "mic_failed".equals(why)) {
@@ -517,7 +505,7 @@ public final class TalkService extends Service {
             // silent-press check would commit it).
             preHello.clear();
             dropUplink();
-            // A follow-up too: he heard "I'm listening", so he must hear it end.
+            // He heard "I'm listening", so he must hear it end.
             player.write(Tones.BYE);
             closeSocket();
             return;
@@ -791,22 +779,17 @@ public final class TalkService extends Service {
                     awaitingAnswer = false;
                     idleSince = 0;
                     speakingAt = SystemClock.elapsedRealtime();
-                    lastAssistant = null; // its own transcript comes at its end
                 }
                 break;
             case "stream_started":
                 streamActive = true;
                 streamAt = SystemClock.elapsedRealtime();
                 awaitingAnswer = false;
-                lastAssistant = null; // a question before a stream is not asked after it
                 log.i("talk.stream_started");
                 break;
             case "stream_ended":
                 streamActive = false;
                 log.i("talk.stream_ended reason=" + m.optString("end_reason"));
-                break;
-            case "transcript":
-                if ("assistant".equals(m.optString("role"))) lastAssistant = m.optString("text");
                 break;
             case "status":
                 statusSinceStart++;
@@ -1132,7 +1115,7 @@ public final class TalkService extends Service {
             idleSince = 0;
             return;
         }
-        if (!player.drained() || now - lastAudioAt < FOLLOW_GRACE_MS) {
+        if (!player.drained() || now - lastAudioAt < AFTER_SOUND_MS) {
             idleSince = 0;
             return;
         }
@@ -1150,22 +1133,8 @@ public final class TalkService extends Service {
             }
             return;
         }
-        if (Answer.asks(lastAssistant)) {
-            if (ws != null && ready && followUps < MAX_FOLLOW_UPS) {
-                followUps++;
-                log.i("talk.follow_up n=" + followUps);
-                startListening(true);
-                playListenTone();
-                return;
-            }
-            // Asked, but nothing will listen (the link is gone, or he was
-            // asked too many times): the closing sound, so he doesn't answer
-            // into nothing.
-            log.i("talk.follow_up_skipped connected=" + (ws != null && ready) + " n=" + followUps);
-            lastAssistant = null;
-            player.write(Tones.BYE);
-            return;
-        }
+        // After a question too: it listens only when he presses (Mario,
+        // 2026-12-13). Opening the mic by itself heard the room, not him.
         if (idleSince == 0) idleSince = now;
         if (ws != null && now - idleSince < IDLE_GRACE_MS) return;
         finishSession("idle");
@@ -1358,7 +1327,6 @@ public final class TalkService extends Service {
         press = 0;
         ending = tonePending = false;
         leave = null;
-        lastAssistant = null;
         if (player != null) player.release();
         player = null;
         if (focus != null) audio.abandonAudioFocusRequest(focus);

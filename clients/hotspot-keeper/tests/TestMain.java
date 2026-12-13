@@ -7,7 +7,6 @@ final class TestMain {
     public static void main(String[] args) throws Exception {
         ContactMatchTest.run();
         VolumeTest.run();
-        AnswerTest.run();
         BatteryVoiceTest.run();
         CompanionTest.run();
         QuietTest.run();
