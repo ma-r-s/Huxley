@@ -10,6 +10,7 @@ final class TestMain {
         AnswerTest.run();
         BatteryVoiceTest.run();
         CompanionTest.run();
+        QuietTest.run();
         WavTest.run();
         WsClientTest.run();
         System.out.println((T.failures == 0 ? "OK " : "FAILED ") + T.checks + " checks, "

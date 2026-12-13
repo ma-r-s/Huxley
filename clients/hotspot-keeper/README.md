@@ -293,7 +293,9 @@ he stops talking.
   in an outage he never hears it. The release of the button never reaches an
   app, so the phone decides when he has finished: an energy detector over a
   noise floor it remembers between presses, 2 s of quiet after speech ends
-  the turn, 30 s at most, nothing heard in 7 s drops the press (falling
+  the turn (quiet is near the floor, or 16 dB under his own voice, so a
+  TV doesn't hold it open: `Quiet.java`), 15 s at most, a second press once
+  he has spoken means "I'm done" (`why=press`), nothing heard in 7 s drops the press (falling
   tone). An all-zero mic (the system silencing us: a call, another app) is
   a spoken phrase, never a silent wait. The 2 s was checked against his own
   speech: run over his 716 walkie presses (Oct 1 to Dec 9), it would have

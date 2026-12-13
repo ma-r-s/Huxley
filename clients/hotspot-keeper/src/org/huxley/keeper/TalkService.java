@@ -99,7 +99,11 @@ public final class TalkService extends Service {
     private static final long SPEECH_START_MS = 160;
     private static final long END_SILENCE_MS = 2_000;
     private static final long NO_SPEECH_MS = 7_000;
-    private static final long MAX_TURN_MS = 30_000;
+    // A press this long into his words sends them; sooner, it starts over.
+    private static final long PRESS_ENDS_MS = 1_500;
+    // 99 % of his 679 walkie presses were under 11 s. In a room that never
+    // goes quiet this is how long he waits for an answer.
+    private static final long MAX_TURN_MS = 15_000;
     // No frames from the mic this long past the cap: it died under us.
     private static final long MIC_STUCK_MS = MAX_TURN_MS + 3_000;
     private static final double SPEECH_OVER_FLOOR_DB = 12;
@@ -236,7 +240,7 @@ public final class TalkService extends Service {
     private long toneAt;
     private boolean tonePending;
     private long loudMs;
-    private long quietMs;
+    private Quiet quiet; // once he has started talking
     private boolean speech;
     private long speechMs;
 
@@ -340,6 +344,12 @@ public final class TalkService extends Service {
             if (leave != null) leave.run();
             return;
         }
+        if (listening && speech && speechMs >= PRESS_ENDS_MS) {
+            // He has spoken and presses again, unsure he was heard: that is
+            // "I'm done". Starting over threw his question away.
+            endListening("press");
+            return;
+        }
         if (listening) stopMic();
         player.clear();
         awaitingAnswer = false;
@@ -421,7 +431,7 @@ public final class TalkService extends Service {
         dropUplink();
         encFailed = false;
         speech = false;
-        loudMs = quietMs = speechMs = 0;
+        loudMs = speechMs = 0;
         floorDb = getSharedPreferences("talk", MODE_PRIVATE).getFloat("floor_db", -60f);
         micAt = lastFrameAt = SystemClock.elapsedRealtime();
         if (ready) sendPttStart();
@@ -456,6 +466,8 @@ public final class TalkService extends Service {
             loudMs = db > on ? loudMs + 20 : 0;
             if (loudMs >= SPEECH_START_MS) {
                 speech = true;
+                quiet = new Quiet(Math.max(floorDb + SILENCE_OVER_FLOOR_DB, MIN_SPEECH_DB - 4),
+                        db, END_SILENCE_MS, 20);
                 log.i("talk.speech_start at_ms=" + t + " floor_db=" + Math.round(floorDb));
                 getSharedPreferences("talk", MODE_PRIVATE).edit()
                         .putFloat("floor_db", (float) Math.max(-75, Math.min(-35, floorDb))).apply();
@@ -465,9 +477,7 @@ public final class TalkService extends Service {
             return;
         }
         speechMs += 20;
-        double off = Math.max(floorDb + SILENCE_OVER_FLOOR_DB, MIN_SPEECH_DB - 4);
-        quietMs = db < off ? quietMs + 20 : 0;
-        if (quietMs >= END_SILENCE_MS) {
+        if (quiet.done(db)) {
             endListening("silence");
         } else if (t >= MAX_TURN_MS) {
             endListening("max_length");
@@ -480,7 +490,7 @@ public final class TalkService extends Service {
         long t = SystemClock.elapsedRealtime() - micAt;
         stopMic();
         log.i("talk.end n=" + press + " why=" + why + " follow=" + followUp + " ms=" + t
-                + " speech_ms=" + speechMs + " floor_db=" + Math.round(floorDb)
+                + " speech_ms=" + speechMs + " voice_db=" + (speech ? Math.round(quiet.voiceDb()) : 0) + " floor_db=" + Math.round(floorDb)
                 + " peak_db=" + Math.round(peakDb) + " connected=" + ready);
         if ("mic_silenced".equals(why) || "mic_failed".equals(why)) {
             // No usable mic (a call, another app, audioserver trouble). The
