@@ -121,9 +121,12 @@ def plan(
     tz: ZoneInfo,
     quiet: bool,
     log: WatchLog,
+    page_only: frozenset[str] = frozenset(),
 ) -> AlertState:
     """Diff the open items against the state; queue what to say. Logs
-    every decision. Returns the new state (the input is not modified)."""
+    every decision. Returns the new state (the input is not modified).
+    `page_only` items are kept in the state like any other, and sent to
+    nobody."""
     at = now.isoformat()
     opened = dict(state.open)
     pending = list(state.pending)
@@ -135,6 +138,8 @@ def plan(
             continue
         opened[item_id] = OpenItem(opened_at=at, sentence=item.sentence, cleared=item.cleared)
         log.info("watch.item_opened", id=item_id, sentence=item.sentence)
+        if item_id in page_only:
+            continue
         unsaid = [m for m in pending if m.id == item_id and m.kind == "cleared"]
         if unsaid:
             # It cleared and came back before the clearing was sent: for
@@ -149,6 +154,8 @@ def plan(
     for item_id in [k for k in opened if k not in current]:
         was = opened.pop(item_id)
         log.info("watch.item_cleared", id=item_id, opened_at=was.opened_at)
+        if item_id in page_only:
+            continue
         unsent = [m for m in pending if m.id == item_id and m.kind == "opened"]
         if unsent:
             pending = [m for m in pending if m not in unsent]

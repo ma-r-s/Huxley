@@ -116,6 +116,9 @@ class Config:
     # billing day); None: calendar months, as the skill's own counter.
     book_renews_day: int | None = None
     book_since: date | None = None  # when the allowance began (first cycle only)
+    # His phone's battery and silence are on the page; a push only if asked
+    # for (Mario, 2026-12-09: "alert to me is not important").
+    phone_alerts: bool = False
     telegram_token: str | None = None
     telegram_chat_id: str | None = None
     # ntfy (phone push): the topic is a secret (anyone who knows it can
@@ -437,6 +440,7 @@ def _load(path: Path | None) -> Config:
         book_hours_per_month=hours,
         book_renews_day=renews_day,
         book_since=book_since,
+        phone_alerts=watch.get("phone_alerts") is True,
         telegram_token=_secret(secrets, "telegram_bot_token"),
         telegram_chat_id=_secret(secrets, "telegram_chat_id"),
         ntfy_topic=_secret(secrets, "ntfy_topic"),

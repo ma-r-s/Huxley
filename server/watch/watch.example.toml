@@ -32,6 +32,7 @@
 # bind = "127.0.0.1:8780"          # the box's Tailscale address (100.x.y.z:8780 or [fd7a:...]:8780) to reach it from the tailnet
 # allow_any_address = false        # needed for 0.0.0.0 or ::, which shows his calls to anyone who reaches the box
 # quiet_hours = "22:00-07:00"      # alerts wait until the end of these, local time
+# phone_alerts = true              # also push his phone's low battery or silence (else page only)
 # secrets = "~/.config/huxley-watch/secrets.toml"   # must be chmod 600
 
 [openai]

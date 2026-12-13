@@ -453,6 +453,8 @@ watcher's log (`watch.alert_sent channel=log`). An ntfy push is titled
 "Walkie: needs you" (high priority) when something opened, "Walkie:
 fixed" otherwise, and tapping it opens this page (over Tailscale). The
 texts name skills and states, never people.
+`phone.battery` and `phone.silent` stay on the page and are sent only with
+`phone_alerts = true` under `[watch]`.
 Once when an item appears ("Needs you: ..."), once when it clears
 ("Cleared: ..."), never repeated. Between 22:00 and 07:00 (`quiet_hours`)
 they wait and go out together in the morning; something that appeared and

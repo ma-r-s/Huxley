@@ -964,6 +964,9 @@ def rule_battery(i: Inputs) -> Item | list[Item] | None:
     return low(crit=b.pct < i.th.battery_crit_pct)
 
 
+PHONE_ITEMS = frozenset({"phone.battery", "phone.silent"})
+
+
 def phone_in_use(i: Inputs) -> Event | None:
     """His phone's last report, while the phone is what he talks to
     instead of the walkie: its button is Huxley's, or Gemini's for a moment

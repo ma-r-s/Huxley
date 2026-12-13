@@ -40,7 +40,7 @@ from huxley_watch.events import LogReader
 from huxley_watch.facts import server_alive, server_health_ok
 from huxley_watch.openai_admin import AdminReader
 from huxley_watch.page import render, render_fallback
-from huxley_watch.rules import evaluate, make_inputs
+from huxley_watch.rules import PHONE_ITEMS, evaluate, make_inputs
 from huxley_watch.views import build, fallback_status, mark_stale
 
 if TYPE_CHECKING:
@@ -261,7 +261,8 @@ class Watcher:
         items = evaluate(inputs)
         quiet = in_range(now.astimezone(cfg.timezone).time(), cfg.quiet_start, cfg.quiet_end)
 
-        state = plan(self.state, items, now, cfg.timezone, quiet, self.log)
+        page_only = frozenset() if cfg.phone_alerts else PHONE_ITEMS
+        state = plan(self.state, items, now, cfg.timezone, quiet, self.log, page_only)
         state = self._fenced(
             "deliver", lambda: deliver(state, self.sender, quiet, self.log), state
         )

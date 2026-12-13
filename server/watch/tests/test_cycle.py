@@ -24,6 +24,7 @@ from .logs import (
     bench_line,
     disconnected,
     flat,
+    line,
     press,
     ptt_stop,
     starting,
@@ -117,6 +118,37 @@ def test_cycle_alerts_once_across_a_restart_and_clears(tmp_path: Path) -> None:
     assert names.count("watch.item_cleared") == 1
     assert names.count("watch.alert_sent") == 2
     assert names.count("watch.cycle") == 3
+
+
+def test_his_phone_is_on_the_page_and_pushed_only_if_asked(tmp_path: Path) -> None:
+    """Mario, 2026-12-09: "alert to me is not important"."""
+    flat = line(
+        "client.phone.status",
+        NOW - timedelta(minutes=5),
+        pct=12,
+        battery="discharging",
+        plugged="none",
+        assistant="huxley",
+    )
+    charged = line(
+        "client.phone.status",
+        NOW + timedelta(minutes=2),
+        pct=20,
+        battery="charging",
+        plugged="ac",
+        assistant="huxley",
+    )
+    for asked in (False, True):
+        base = tmp_path / str(asked)
+        base.mkdir()
+        cfg = setup(base, [*OFFLINE_LOG, flat], watch="phone_alerts = true\n" if asked else "")
+        s = FakeSender()
+        assert "phone.battery" in ids(watcher(cfg, s).cycle(NOW))
+        log = base / "runtime" / "logs" / "huxley.log"
+        with log.open("a") as f:
+            f.write(charged + "\n")
+        assert "phone.battery" not in ids(watcher(cfg, s).cycle(NOW + timedelta(minutes=5)))
+        assert len([t for t in s.sent if "phone" in t]) == (2 if asked else 0), s.sent
 
 
 def test_quiet_hours_hold_until_morning(tmp_path: Path) -> None:
