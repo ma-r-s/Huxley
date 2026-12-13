@@ -49,7 +49,7 @@ When the claim ends — grandpa presses PTT, a medication reminder preempts, the
 
 The framework's `inject_turn(dedup_key=...)` collapses pending duplicates in the queue (last-writer-wins) but **silently drops** same-key calls that arrive while one with that key is already firing (`coordinator._current_injected_dedup_key`). For burst-y messaging this means the user hears the first message and silently loses the rest — a real safety gap.
 
-The `InboxBuffer` solves this at the skill layer:
+The `InboxBuffer` (in `server/messaging`, shared with the [WhatsApp skill](whatsapp.md)) solves this at the skill layer:
 
 - **Per-sender state stays resident through the flush**, not popped before the task is spawned. Messages arriving during a flush append into the same state.
 - **Post-flush hook**: when the in-flight flush completes, if any messages accumulated during it, a fresh debounce timer schedules a follow-up burst.
@@ -209,6 +209,7 @@ dependencies = [
     "py-tgcalls==2.2.11",
     "ntgcalls>=2.2.1b2",   # earlier versions have ntgcalls#44 (PacedSender bug)
     "tgcrypto",            # speeds up MTProto; optional but recommended
+    "huxley-messaging",    # contacts, phone numbers, InboxBuffer; shared with the WhatsApp skill
 ]
 ```
 

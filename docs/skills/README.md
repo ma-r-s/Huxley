@@ -623,12 +623,13 @@ Integration tests that hit real subprocess (ffmpeg) or real provider APIs live i
 
 ## Distribution — making your skill installable
 
-Built-in skills (audiobooks, news, radio, reminders, spotify, system, telegram, timers) live in `server/skills/<name>/` in this repo. Community skills are independent Python packages published on PyPI under the convention `huxley-skill-<name>`.
+Built-in skills (audiobooks, news, radio, reminders, spotify, system, telegram, timers, whatsapp) live in `server/skills/<name>/` in this repo. Community skills are independent Python packages published on PyPI under the convention `huxley-skill-<name>`.
 
 Skill-specific docs:
 
 - [`audiobooks.md`](audiobooks.md) — long-form spoken audio playback with bookmark resume.
 - [`telegram.md`](telegram.md) — full-duplex p2p Telegram voice calls AND text messages over a single Pyrogram userbot session. Outbound `call_contact` + `send_message`; inbound calls auto-answered, inbound messages debounced + coalesced into proactive announcements.
+- [`whatsapp.md`](whatsapp.md): WhatsApp messages both ways and voice notes, through a local service. Takes Telegram's place in a persona; everything unheard is one announcement.
 - [`news.md`](news.md) — Open-Meteo weather + Google News RSS summarization.
 - [`radio.md`](radio.md) — HTTP/Icecast streams via ffmpeg.
 - [`spotify.md`](spotify.md) — Spotify through Spotify Soloist, streamed like radio.

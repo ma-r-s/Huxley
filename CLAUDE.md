@@ -34,7 +34,9 @@ Huxley/                              # repo root
 │   │   ├── stocks/                  #   huxley-skill-stocks (Alpha Vantage; reference third-party-shape skill)
 │   │   ├── system/                  #   huxley-skill-system (volume, time)
 │   │   ├── telegram/                #   huxley-skill-telegram (MTProto comms)
-│   │   └── timers/                  #   huxley-skill-timers (one-shot relative reminders)
+│   │   ├── timers/                  #   huxley-skill-timers (one-shot relative reminders)
+│   │   └── whatsapp/                #   huxley-skill-whatsapp (messages + voice notes through a local service; instead of telegram)
+│   ├── messaging/                   # huxley-messaging: what telegram and whatsapp share (contacts, phone numbers, InboxBuffer); not a skill
 │   ├── watch/                       # huxley-watch: the caregiver's page + alerts (T1.42) + phone app /app/ (T1.46), its own process; reads logs + DB, never writes
 │   ├── front/                       # huxley-front: invite links, the app for testers, one always-on Huxley per person, allowances (T1.60); its own process
 │   └── personas/                    # Persona configs + assets the runtime loads
@@ -74,7 +76,7 @@ Huxley/                              # repo root
 │   ├── multi-user.md                # T1.60: other people on their phones, one Huxley per person behind huxley-front
 │   ├── self-hosting.md              # T1.69 plan: a regular person with a Raspberry Pi and a phone
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
-│   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders}.md
+│   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders,whatsapp}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
 │   └── research/sonic-ux.md
 ├── scripts/                         # One-off ops + synth_sounds.py + smoke_t114.py + launchd plist
@@ -112,6 +114,8 @@ uv run --package huxley-skill-reminders pytest server/skills/reminders/tests    
 uv run --package huxley-skill-stocks pytest server/skills/stocks/tests           # stocks skill
 uv run --package huxley-skill-spotify pytest server/skills/spotify/tests         # spotify skill
 uv run --package huxley-skill-phone pytest server/skills/phone/tests             # phone skill
+uv run --package huxley-skill-whatsapp pytest server/skills/whatsapp/tests       # whatsapp skill
+uv run --package huxley-messaging pytest server/messaging/tests                  # shared by telegram + whatsapp
 uv run --package huxley-watch pytest server/watch/tests                          # huxley-watch
 uv run --package huxley-watch huxley-watch [--once] [--config FILE]              # the caregiver's page (127.0.0.1:8780) + alerts; server/watch/README.md
 uv run --package huxley-front pytest server/front/tests                          # huxley-front

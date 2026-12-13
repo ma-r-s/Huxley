@@ -1,9 +1,11 @@
 [tool.uv.workspace]
 members = [
     "server/sdk",
+    "server/messaging",
     "server/runtime",
     "server/skills/audiobooks",
     "server/skills/telegram",
+    "server/skills/whatsapp",
     "server/skills/news",
     "server/skills/radio",
     "server/skills/search",
@@ -21,8 +23,10 @@ exclude = ["clients/firmware/enclosure"]
 
 [tool.uv.sources]
 huxley-sdk = { workspace = true }
+huxley-messaging = { workspace = true }
 huxley-skill-audiobooks = { workspace = true }
 huxley-skill-telegram = { workspace = true }
+huxley-skill-whatsapp = { workspace = true }
 huxley-skill-news = { workspace = true }
 huxley-skill-radio = { workspace = true }
 huxley-skill-search = { workspace = true }
@@ -63,8 +67,10 @@ ignore = [
 known-first-party = [
     "huxley",
     "huxley_sdk",
+    "huxley_messaging",
     "huxley_skill_audiobooks",
     "huxley_skill_telegram",
+    "huxley_skill_whatsapp",
     "huxley_skill_news",
     "huxley_skill_radio",
     "huxley_skill_search",
