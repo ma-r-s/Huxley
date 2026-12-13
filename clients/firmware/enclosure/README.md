@@ -674,6 +674,7 @@ huxcase/export.py        build all, refuse on collision, write out/
 huxcase/fits.py          every clearance (P2S, PLA, 0.4 nozzle); huxcase/coupon.py prints a test of them
 huxcase/printability.py  print pose per piece + what still needs support
 huxcase/site.py          the HX-1 build page: per-part glTF + assembly steps (site/index.html is the page)
+huxcase/device_shapes.py the four shape proposals for the custom board (docs/device-shape.md); render/device_shapes.py draws them
 render/render.py         Blender Cycles renders from out/*.glb: hero, back, x-ray, plus section views (switch, open back)
 tests/                   fit check per concept + board model vs the official STEP
 MEASUREMENTS.md          every dimension with its source

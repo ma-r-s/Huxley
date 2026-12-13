@@ -492,6 +492,11 @@ A7670SA-LASC sourced.
 
 ## Rough floorplan
 
+**Parked 2026-12-13.** It assumes the HX-1 case, which Mario doesn't want
+to keep. The shape is chosen first ([`device-shape.md`](./device-shape.md)),
+then the board is laid out again to fit it, with a headset jack. What
+follows stays as the record of part sizes and antenna rules.
+
 Drawn 2026-12-09 in the HX-1 model (`../enclosure/huxcase/board_floorplan.py`;
 `tests/test_board_floorplan.py` fits it to the case) and redrawn the same
 day (v2) with every part's real courtyard, from a parts sketch that cites
