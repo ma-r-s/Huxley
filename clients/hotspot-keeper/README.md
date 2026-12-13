@@ -330,7 +330,11 @@ he stops talking.
   model speaks since the phone said yes (or 8 s after the last sound if it
   says nothing), unless the server cancelled it (`phone.call_cancel`: the
   app answered after the server had given up waiting) or a new hold came
-  first.
+  first. A call not dialled in 20 s is dropped and he is told
+  (`talk.call_expired`): one held back by a stream that never ended rang
+  out by itself 5 min later (2026-12-13). One person saved under two names
+  with the same number is one contact, and when a name is misheard the
+  nearest one is offered ("¿Llamo a ...?") instead of a list.
 - **No server: Gemini.** Only the system's own hold can open Gemini over the
   lock screen (an app starting it gets no window, or Google's "choose an
   assistant" page while it isn't the assistant: both measured). So the app
