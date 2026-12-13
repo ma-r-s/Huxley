@@ -117,7 +117,7 @@ def privacy_page(owner: str) -> str:
     o = escape(owner)
     body = f"""
 <h1 class=title>Privacy</h1>
-<p class=lede>Huxley is a personal project of {o}'s, open to a few invited people.
+<p class=lede>This Huxley is run by {o}, for the people invited to it.
 This is everything that happens to what you say.</p>
 <h2>Your voice</h2>
 <p>While you hold the button, your voice goes to {o}'s server and on to
@@ -130,7 +130,7 @@ The server's logs (they include that text) are deleted after 30 days.
 Your timers and reminders stay until they're done.
 Huxley knows the name you gave it and uses it when it talks to you.</p>
 <h2>Who sees it</h2>
-<p>{o}, to fix what breaks. Nothing is sold or shared with anyone else.
+<p>Only {o}, to fix what breaks. Nothing is sold or shared with anyone else.
 Web search goes out to search engines; the news and weather to
 Google News and Open-Meteo.</p>
 <h2>Deleting it</h2>

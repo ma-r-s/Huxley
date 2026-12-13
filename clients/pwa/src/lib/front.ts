@@ -1,5 +1,5 @@
-// Front mode: this app as served by huxley-front (try.ma-r-s.com) to
-// invited testers. The front signs people in with a personal link (an
+// Front mode: this app as served by huxley-front to
+// invited people. The front signs people in with a personal link (an
 // HttpOnly cookie the app never sees), starts that person's own Huxley on
 // demand and proxies `/ws` to it.
 //

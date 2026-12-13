@@ -18,6 +18,7 @@ Single source of truth for what Huxley is, what it does, and how it's built. Cod
 12. [**review-notes.md**](./review-notes.md) — honest self-assessment for a third-party reviewer: known rough edges, non-issues, how to handle feedback
 13. [**remote-operation.md**](./remote-operation.md): running a device nobody can touch: production server, reach across the internet, remote firmware updates, recording, alerts (the plan for grandpa's walkie)
 14. [**multi-user.md**](./multi-user.md): letting other people use Huxley from their phones: one always-on Huxley per person behind huxley-front, personal invite links, allowances, what they see, how to run it (T1.60)
+    - [**self-hosting.md**](./self-hosting.md): the plan for a regular person with a Raspberry Pi and a phone (T1.69; not built yet)
 
 ## Worked examples
 

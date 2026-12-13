@@ -853,6 +853,16 @@ Alternatives: make a user turn acquire DIALOG in the FocusManager (the AVS way, 
 
 **Consequences**: The walkie's speaker stream drops to about a sixteenth of the bytes. The PWA is untouched (it never asks). Clients that opt in must handle a hello without `audio_params` (PCM fallback), and should reset their decoder on `audio_clear` and their encoder on `ptt_start`. The server needs the system libopus (`brew install opus`, `apt install libopus0`). Up to 60 ms of padding ends each sound (`server.tx.opus_flush`). Audio for an opus connection before its hello is dropped, and the coordinator still counts it as played.
 
+## 2026-12-13: Huxley at home is the front with one person, reached over Tailscale Funnel (T1.69)
+
+**Context**: Mario wants a regular person with a Raspberry Pi and a phone to install Huxley and add phones easily. Today only his Mac can install the front, onto his Pi, behind his domain. Phones give a page the microphone only over https.
+
+**Decision**: no separate single-user mode: the install is huxley-front with one person in it. Tailscale Funnel is the default address. People are managed from the terminal at first; the People page stays off the public address. Monitoring (huxley-watch) is Mario's own and leaves this repo. Nothing shipped names him or his servers. The plan: [self-hosting.md](./self-hosting.md).
+
+**Alternatives**: Tailscale Serve (the app on every phone), a Cloudflare tunnel (needs a domain), a local certificate (trusted by hand on every phone), the People page inside the owner's signed-in app (it can change any setting, behind a 180-day cookie on a public address).
+
+**Consequences**: the owner needs a free Tailscale account and one approval in a browser, and Funnel is in beta. One set of people code serves Mario and everyone else. To revisit if Funnel's unstated bandwidth limits cut audio.
+
 ## 2026-12-12: A persona is the person's, not the device's; the watch has no settings (T1.68)
 
 **Context**: Each device chose its own persona (the phone in its browser, the watch on the watch) and sent it as `?persona=`. A person's Huxley runs one persona at a time, so a phone and a watch with different choices rebuilt their whole app (storage, skills, coordinator) at each handoff, and a device with no choice got the front-wide default even when the person file named another. The watch's only control was that persona picker, the one thing Mario never changes. Alternatives: keep it per device (two assistants with split memory); store the person's choice in the database beside name and timezone (two sources for one setting next to `person.yaml`'s `persona`); page to a settings screen on the watch (the whole screen is the talk button and the Crown is the volume).

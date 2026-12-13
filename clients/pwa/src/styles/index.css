@@ -626,7 +626,7 @@ body {
   border-color: #fff;
 }
 
-/* -- Front mode (try.ma-r-s.com testers; components/front/) -- */
+/* -- Front mode (served by huxley-front; components/front/) -- */
 /* Full-screen pages: welcome, invite-only, out of time. */
 .hux-front-screen {
   position: fixed;

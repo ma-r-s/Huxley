@@ -1,7 +1,9 @@
 # huxley-front settings (~/.config/huxley-front/front.toml). Every key is
 # optional; these are the defaults unless marked. docs/multi-user.md.
 
-public_origin = "https://try.ma-r-s.com"
+# The address people open, as their browser sees it. Phones only allow the
+# microphone on https, so anything but a local test needs a real one.
+public_origin = "http://127.0.0.1:8790"
 bind_host = "127.0.0.1"
 bind_port = 8790
 db_path = "~/.local/share/huxley-front/front.db"
@@ -22,12 +24,13 @@ invite_days = 14          # how long a link works
 invite_uses = 3           # how many devices one link can sign in
 session_days = 180        # how long a sign-in lasts (pushed out by use)
 
-owner_name = "Mario"
+# Your name: who people are told to ask for a link or more time.
+owner_name = "the owner"
 
 # The owner's People page (admin.py): its own listener, off unless set.
 # Bind it to the box's Tailscale address; only the owner's own devices'
 # tailnet addresses get an answer (never the box's own: containers on the
-# host network share it). docs/multi-user.md "What Mario does".
+# host network share it). docs/multi-user.md.
 # admin_bind = "100.x.y.z"
 # admin_port = 8791
 # admin_peers = ["100.a.b.c", "100.d.e.f"]

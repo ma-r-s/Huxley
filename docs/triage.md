@@ -6769,3 +6769,17 @@ Measured on his phone the same day (call log, usage stats):
 - On Mario's watch: signed in to his Huxley, a press gets a spoken reply, wrist-down keeps the reply going, the socket survives more than 36 s idle.
 - Only the watch can show: the socket under the audio session and the ~36 s revocation (including during a reply or stream longer than ~16 s, which isn't renewed mid-play), the mic and the speaker route, whether the Talk control's intent runs in the app (else it opens idle), Double Tap reaching the hidden button.
 - Docs: clients/watchos/README.md, DESIGN.md, docs/clients.md.
+
+## T1.69: Huxley at home: a Raspberry Pi and a phone (2026-12-13)
+
+**Status**: `in_progress` (2026-12-13: plan written; the author's name and servers out of the front and the app) · **Effort**: L (names out, a small package, the address, an installer, a second phone, updates)
+
+**Validated**: Mario, 2026-12-13: "we do need a way for like people to just have a Raspberry and a phone and to be able to install it and add a phone easily. So that needs to happen. Not for my grandpa ... But for a regular person to be able to do these things. And monitoring is a private thing of mine. It shouldn't be shipped with Huxley itself." Checked the same day: the only installer is `deploy-front.sh`, from Mario's Mac to his Pi; a Pi at home has no https address, so a phone gives no microphone; the app told people to "ask Mario", the front's defaults were his name and domain, and the shared `never_say_no` rule is Spanish and offers to tell Mario, for every persona that uses it.
+
+**Design and critic**: [`docs/self-hosting.md`](./self-hosting.md). A fresh critic read the draft against the code. Taken: the owner's $5 lifetime allowance, Funnel only to the front and in http mode, a small package without Telegram (`tgcrypto` has no prebuilt wheel), terminal-only management instead of a People page on the public address, `huxley` already being the server's command, memory limits in percentages, the key tested with a real session, a virtual machine and a real Pi instead of a container, and moving the Pi's monitor checkout before deleting it here.
+
+**DoD**: a stranger's path on a clean Pi (one command, a QR code, talking from a phone on cellular; a second phone; an update) with no file edited; nothing shipped names Mario or his servers; monitoring out of this repo with his alerts confirmed first; the production Spanish prompt unchanged but for the one example.
+
+**Tests**: `server/front/tests/test_nobodys_name.py`.
+
+**Docs**: `docs/self-hosting.md`, `docs/decisions.md`, `docs/multi-user.md`, `docs/README.md`, `CLAUDE.md`, `front.example.toml`.

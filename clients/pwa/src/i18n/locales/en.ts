@@ -209,12 +209,12 @@ const en = {
         tierExperimental: "Experimental",
       },
     },
-    // Front mode (try.ma-r-s.com, invited testers). English only: the
+    // Front mode (served by huxley-front, invited people). English only: the
     // other catalogs fall back to these.
     front: {
       inviteOnly: {
         title: "Invite only",
-        body: "Huxley is invite-only for now. Open the personal link you were sent, or ask Mario for one.",
+        body: "Huxley is invite-only for now. Open the personal link you were sent, or ask whoever runs it for one.",
       },
       unreachable: {
         title: "Can't reach Huxley",
@@ -313,7 +313,7 @@ const en = {
         label: "Describe the problem",
         send: "Send",
         sending: "Sending…",
-        thanks: "Thanks, Mario will see it.",
+        thanks: "Thanks, it's been sent.",
         failed: "Couldn't send it. Try again in a moment.",
         close: "Close",
       },

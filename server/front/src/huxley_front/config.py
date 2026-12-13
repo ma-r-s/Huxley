@@ -51,8 +51,9 @@ _HOME = Path.home()
 class FrontConfig:
     # Where the app is served from, as the browser sees it. Cookies are
     # `Secure` when it is https; every POST and the socket must come from
-    # this origin (or one of `extra_origins`, for local tests).
-    public_origin: str = "https://try.ma-r-s.com"
+    # this origin (or one of `extra_origins`, for local tests). The default
+    # is this machine only: a phone needs an https address set here.
+    public_origin: str = "http://127.0.0.1:8790"
     extra_origins: tuple[str, ...] = ()
     bind_host: str = "127.0.0.1"
     bind_port: int = 8790
@@ -92,7 +93,9 @@ class FrontConfig:
     # Where a person's unit drop-in goes (person_file.unit_dropin), as
     # `<unit_prefix><id>.service.d/person.conf`; only when `systemctl` is on.
     units_dir: Path = _HOME / ".config/systemd/user"
-    owner_name: str = "Mario"
+    # Who people are told to ask for a link or more time, and who the
+    # privacy page says runs this server. Read mid-sentence.
+    owner_name: str = "the owner"
     # How often each open call re-reads its person (revoked? allowance?).
     watch_seconds: float = 5.0
     # How often the spend reader reads every person's log.

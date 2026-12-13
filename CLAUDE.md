@@ -72,6 +72,7 @@ Huxley/                              # repo root
 │   ├── skill-marketplace.md         # T1.14 spec: v1/v2 split, secrets layout, schema versioning
 │   ├── remote-operation.md          # T1.43 plan: grandpa's walkie run from afar (prod server, reach, OTA, recording, alerts)
 │   ├── multi-user.md                # T1.60: other people on their phones, one Huxley per person behind huxley-front
+│   ├── self-hosting.md              # T1.69 plan: a regular person with a Raspberry Pi and a phone
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
 │   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
