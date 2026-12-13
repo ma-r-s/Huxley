@@ -93,9 +93,11 @@ def test_prompts_name_no_tool_of_a_skill_they_do_not_enable(path: Path) -> None:
     enabled = set((persona.get("skills") or {}).keys())
     tools = _tools_by_skill()
     assert "audiobooks" in tools  # the check below is live, not vacuous
+    # WhatsApp and Telegram share names; a persona has one of them.
+    offered = set().union(*(tools[s] for s in enabled if s in tools))
     for lang, prompt in _prompts(persona).items():
         for skill, names in tools.items():
             if skill in enabled:
                 continue
-            for name in names:
+            for name in names - offered:
                 assert f"`{name}`" not in prompt, (path.parent.name, lang, skill, name)

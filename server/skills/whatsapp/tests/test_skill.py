@@ -69,31 +69,27 @@ async def test_every_language_has_every_text(house: House, language: str) -> Non
     assert (await house.call("add_contact", name="ana", phone="300"))["then"]
 
 
-async def test_with_telegram_in_the_persona_the_names_dont_clash(
-    house: House, monkeypatch: pytest.MonkeyPatch
+def test_its_names_never_change_and_telegram_beside_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The names used to get a prefix once Telegram's module was loaded, and
+    the app's skills page loads every skill there is: his instructions then
+    named tools that were gone."""
+    names = [t.name for t in WhatsAppSkill().tools]
     monkeypatch.setitem(sys.modules, "huxley_skill_telegram", ModuleType("huxley_skill_telegram"))
+    assert [t.name for t in WhatsAppSkill().tools] == names
     registry = SkillRegistry()
-    names = ("send_message", "read_messages", "add_contact", "remove_contact", "list_contacts")
-    registry.register(
-        FakeSkill("telegram", tools=[ToolDefinition(n, "telegram's") for n in names])
-    )
-    registry.register(WhatsAppSkill())  # raises on a clash
-    assert "whatsapp_send_message" in registry.tool_names
-    await house.boot()
-    out = await send(house, "pablo", "SECRET", prefix="whatsapp_")
-    assert out["ok"] and house.service.sent == [{"to": PABLO, "text": "SECRET"}]
-    # What he is told names the tools as the model has them.
-    out = await house.call("whatsapp_add_contact", name="ana", phone="3001234567")
-    assert "whatsapp_add_contact" in out["then"]
+    registry.register(FakeSkill("telegram", tools=[ToolDefinition("send_message", "telegram's")]))
+    with pytest.raises(ValueError, match="send_message"):
+        registry.register(WhatsAppSkill())
 
 
-async def send(house: House, name: str, text: str, prefix: str = "") -> dict[str, Any]:
+async def send(house: House, name: str, text: str) -> dict[str, Any]:
     """Ask, and his yes."""
-    asked = await house.call(f"{prefix}send_message", name=name, text=text)
+    asked = await house.call("send_message", name=name, text=text)
     if not asked.get("on_yes"):
         return asked
-    return await confirm(house, name, "sí", prefix)
+    return await confirm(house, name, "sí")
 
 
 async def test_send_message(house: House) -> None:
@@ -112,11 +108,11 @@ async def test_send_message(house: House) -> None:
     assert house.service.sent == [{"to": MARTA, "text": "SECRET ya almorcé"}]
 
 
-async def confirm(house: House, name: str, answer: str, prefix: str = "") -> dict[str, Any]:
+async def confirm(house: House, name: str, answer: str) -> dict[str, Any]:
     """His answer, after the question has been said."""
     if house.skill._draft is not None:
         house.skill._draft = dataclasses.replace(house.skill._draft, wait=0.0)
-    return await house.call(f"{prefix}confirm_send", name=name, answer=answer)
+    return await house.call("confirm_send", name=name, answer=answer)
 
 
 NOTHING = "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?"

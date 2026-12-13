@@ -25,7 +25,7 @@ Only saved contacts are announced or read. A stranger's message is logged (the l
 | `remove_contact(name)` | Removes a contact. |
 | `list_contacts()` | The saved names. |
 
-If a persona runs both messaging skills, these get the prefix `whatsapp_` (`whatsapp_send_message`), since two skills can't offer one tool name. The skill knows because the runtime imports every enabled skill before it builds any; the prefix in use is in the log (`whatsapp.setup_complete tool_prefix=`).
+A persona runs this skill or Telegram's, never both: they offer the same tool names, and the registry refuses the second.
 
 ## Incoming messages
 

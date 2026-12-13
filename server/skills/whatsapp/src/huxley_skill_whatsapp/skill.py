@@ -33,7 +33,6 @@ import asyncio
 import contextlib
 import json
 import re
-import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -80,10 +79,6 @@ _PAGE = 50
 _MAX_CHARS = 4096
 # Read aloud whole up to here: one message must not be minutes of reading.
 _READ_CHARS = 1500
-
-# A skill enabled in the same persona is imported before any is built
-# (huxley.loader), so this says whether Telegram's tools are offered too.
-_TELEGRAM = "huxley_skill_telegram"
 
 _CONFIG_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -230,10 +225,6 @@ class WhatsAppSkill:
         self, *, client_factory: Callable[[str], WhatsAppClient] = WhatsAppClient
     ) -> None:
         self._client_factory = client_factory
-        # Two skills can't offer one tool name. A persona runs Telegram or
-        # WhatsApp, with the same names; one that runs both gets these with
-        # a prefix.
-        self._prefix = "whatsapp_" if _TELEGRAM in sys.modules else ""
         self._ctx: SkillContext | None = None
         self._logger: SkillLogger | None = None
         self._client: WhatsAppClient | None = None
@@ -281,7 +272,7 @@ class WhatsAppSkill:
         def tool(name: str, required: list[str], params: dict[str, str]) -> ToolDefinition:
             description = words[name].format(contacts=contacts)
             return ToolDefinition(
-                name=self._prefix + name,
+                name=name,
                 description=description + (hint if name == "add_contact" else ""),
                 parameters={
                     "type": "object",
@@ -327,7 +318,6 @@ class WhatsAppSkill:
             token=self._client.token is not None,
             backfill_hours=self._backfill_hours,
             already_announced=len(self._announced),
-            tool_prefix=self._prefix,
         )
         self._events_task = ctx.background_task("whatsapp-events", self._run_events)
 
@@ -615,7 +605,7 @@ class WhatsAppSkill:
         self._announcing += 1  # no await since the quiet moment: nothing got in between
         news = asyncio.ensure_future(
             self._ctx.inject_turn_and_wait(
-                came_prompt(list(senders.values()), self._language, self._prefix),
+                came_prompt(list(senders.values()), self._language),
                 dedup_key="whatsapp.messages",
                 priority=InjectPriority.NORMAL,
                 expires_after=None,
@@ -727,7 +717,7 @@ class WhatsAppSkill:
             return value.strip() if isinstance(value, str) else ""
 
         name = arg("name")
-        tool = tool_name.removeprefix("whatsapp_")
+        tool = tool_name
         if tool in ("send_message", "confirm_send", "add_contact", "remove_contact") and not name:
             return _error(f"{tool_name} requires a non-empty `name` argument")
         match tool:
@@ -884,7 +874,6 @@ class WhatsAppSkill:
                     self._language,
                     first=spoken_name(first.contact),
                     second=spoken_name(key),
-                    p=self._prefix,
                 )
             )
         return await self._ask_to_send(key, body)
@@ -913,7 +902,7 @@ class WhatsAppSkill:
                 "ok": False,
                 "sent": False,
                 "then": ask,
-                "on_yes": f"{self._prefix}confirm_send",
+                "on_yes": "confirm_send",
                 "name": key,
             }
         )
@@ -1035,7 +1024,6 @@ class WhatsAppSkill:
                 self._language,
                 name=spoken_name(note),
                 key=note,
-                p=self._prefix,
             )
         return _result({"ok": True, "messages": messages, "then": then})
 
@@ -1137,7 +1125,7 @@ class WhatsAppSkill:
         assert self._logger is not None
         phone = complete_number(phone_raw, self._country_code)
         digits = spoken_number(phone, self._country_code, lang_bucket(self._language))
-        fmt = {"name": spoken_name(name), "digits": digits, "p": self._prefix}
+        fmt = {"name": spoken_name(name), "digits": digits}
         if not real_number(phone):
             heard = sum(c.isdecimal() for c in phone_raw)
             await self._logger.ainfo("whatsapp.contact_unclear", name=name, digits=heard)

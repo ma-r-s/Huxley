@@ -2,8 +2,7 @@
 announcements of what came in. Spanish, English and French, worded like the
 Telegram skill's so a persona can swap one for the other.
 
-`{p}` is the skill's tool-name prefix, empty unless the persona also runs
-Telegram (skill.py). A line in `LINES` is said as it is: `say()` wraps it.
+A line in `LINES` is said as it is: `say()` wraps it.
 """
 
 from __future__ import annotations
@@ -286,12 +285,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "[Aviso del sistema: estos son sus mensajes de WhatsApp, del más reciente al más "
             "antiguo.] Léeselos al usuario tal cual, en ese orden: de quién es cada uno, cuándo "
             "llegó y lo que dice, sin resumir ni agregar nada. Al final pregúntale si quiere oír "
-            "el mensaje de voz de {name}; solo si dice que sí, llama a {p}play_voice_message con "
+            "el mensaje de voz de {name}; solo si dice que sí, llama a play_voice_message con "
             'name "{key}".'
         ),
         "one_at_a_time": (
             "Un mensaje a la vez. Haz ahora solo la pregunta del mensaje para {first}. Cuando "
-            "conteste, llama a `{p}send_message` con el de {second}."
+            "conteste, llama a `send_message` con el de {second}."
         ),
         "empty_message": "El mensaje está vacío. Dime qué quieres decirle a esa persona.",
         "too_long": (
@@ -306,7 +305,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "[Aviso del sistema: {name} quedó guardado con este número.] Di en voz alta "
             "exactamente «Guardé a {name} con el número {digits}. ¿Está bien?» No llames a "
             "ninguna herramienta hasta que responda; si dice que no, pídele el número otra vez y "
-            "vuelve a llamar a {p}add_contact con el mismo nombre."
+            "vuelve a llamar a add_contact con el mismo nombre."
         ),
         "phone_unclear": (
             "[Aviso del sistema: ese número no puede existir (le falta o le sobra un dígito); no "
@@ -332,12 +331,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "[System notice: these are their WhatsApp messages, newest first.] Read them to the "
             "user as they are, in that order: who sent each one, when it arrived and what it "
             "says, without summarizing or adding anything. At the end ask if they want to hear "
-            "{name}'s voice message; only if they say yes, call {p}play_voice_message with name "
+            "{name}'s voice message; only if they say yes, call play_voice_message with name "
             '"{key}".'
         ),
         "one_at_a_time": (
             "One message at a time. Ask now only about the one for {first}. Once they answer, "
-            "call `{p}send_message` with the one for {second}."
+            "call `send_message` with the one for {second}."
         ),
         "empty_message": "The message is empty. Tell me what you want to say.",
         "too_long": (
@@ -349,7 +348,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "contact_saved": (
             '[System notice: {name} is saved with this number.] Say out loud exactly "I saved '
             "{name} with the number {digits}. Is that right?\" Don't call any tool until they "
-            "answer; if they say no, ask for the number again and call {p}add_contact again with "
+            "answer; if they say no, ask for the number again and call add_contact again with "
             "the same name."
         ),
         "phone_unclear": (
@@ -375,12 +374,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "[Avis du système : voici ses messages WhatsApp, du plus récent au plus ancien.] "
             "Lis-les-lui tels quels, dans cet ordre : de qui est chacun, quand il est arrivé et "
             "ce qu'il dit, sans résumer ni rien ajouter. À la fin demande-lui s'il veut écouter "
-            "le message vocal de {name} ; seulement s'il dit oui, appelle {p}play_voice_message "
+            "le message vocal de {name} ; seulement s'il dit oui, appelle play_voice_message "
             'avec name "{key}".'
         ),
         "one_at_a_time": (
             "Un message à la fois. Pose maintenant seulement la question du message pour "
-            "{first}. Quand il aura répondu, appelle `{p}send_message` avec celui pour {second}."
+            "{first}. Quand il aura répondu, appelle `send_message` avec celui pour {second}."
         ),
         "empty_message": "Le message est vide. Dis-moi ce que tu veux lui dire.",
         "too_long": (
@@ -395,7 +394,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "[Avis du système : {name} est enregistré avec ce numéro.] Dis à voix haute "
             "exactement « J'ai enregistré {name} avec le numéro {digits}. C'est bien ça ? » "
             "N'appelle aucun outil avant qu'il réponde ; s'il dit non, redemande-lui le numéro et "
-            "rappelle {p}add_contact avec le même nom."
+            "rappelle add_contact avec le même nom."
         ),
         "phone_unclear": (
             "[Avis du système : ce numéro ne peut pas exister (un chiffre manque ou est en "
@@ -479,11 +478,11 @@ _CAME = {
             "contienen los que no son texto: {joined}."
         ),
         "play": (
-            " Para ponerle un mensaje de voz, si dice que sí, llama a {p}play_voice_message con "
+            " Para ponerle un mensaje de voz, si dice que sí, llama a play_voice_message con "
             "name {keys}."
         ),
         "cut": (
-            " Lo que termina en «…» está cortado: si quiere oírlo completo, usa {p}read_messages."
+            " Lo que termina en «…» está cortado: si quiere oírlo completo, usa read_messages."
         ),
         "from": "de {name}, {items}",
         "from_more": "de {name}, los últimos de {n}: {items}",
@@ -506,10 +505,9 @@ _CAME = {
             "making up what the ones that aren't text contain: {joined}."
         ),
         "play": (
-            " To play a voice message, if they say yes, call {p}play_voice_message with name "
-            "{keys}."
+            " To play a voice message, if they say yes, call play_voice_message with name {keys}."
         ),
-        "cut": (' What ends in "…" is cut: if they want to hear it whole, use {p}read_messages.'),
+        "cut": (' What ends in "…" is cut: if they want to hear it whole, use read_messages.'),
         "from": "from {name}, {items}",
         "from_more": "from {name}, the last of {n}: {items}",
         "at": "{item} ({when})",
@@ -531,12 +529,12 @@ _CAME = {
             "contiennent ceux qui ne sont pas du texte : {joined}."
         ),
         "play": (
-            " Pour lui passer un message vocal, s'il dit oui, appelle {p}play_voice_message avec "
+            " Pour lui passer un message vocal, s'il dit oui, appelle play_voice_message avec "
             "name {keys}."
         ),
         "cut": (
             " Ce qui finit par « … » est coupé : s'il veut l'entendre en entier, utilise "
-            "{p}read_messages."
+            "read_messages."
         ),
         "from": "de {name}, {items}",
         "from_more": "de {name}, les derniers de {n} : {items}",
@@ -598,7 +596,7 @@ class Sender(NamedTuple):
     messages: list[tuple[Message, str]]  # oldest first, with when each came
 
 
-def came_prompt(senders: list[Sender], language: str, prefix: str) -> str:
+def came_prompt(senders: list[Sender], language: str) -> str:
     """The announcement of everything he hasn't heard about yet: one short
     line, however much it is."""
     lang = lang_bucket(language)
@@ -636,7 +634,7 @@ def came_prompt(senders: list[Sender], language: str, prefix: str) -> str:
             )
         prompt += t["read"].format(joined="; ".join(chunks))
         if any(len(m.text) > _PREVIEW_CHARS for m in everything):
-            prompt += t["cut"].format(p=prefix)
+            prompt += t["cut"]
     if voices:
-        prompt += t["play"].format(p=prefix, keys=t["or"].join(f'"{k}"' for k in voices))
+        prompt += t["play"].format(keys=t["or"].join(f'"{k}"' for k in voices))
     return prompt
