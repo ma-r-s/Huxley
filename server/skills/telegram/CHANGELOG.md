@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Contacts, phone-number and burst-buffer helpers moved to `huxley-messaging`, shared with the WhatsApp skill; no change in behaviour. That package has to be on PyPI before the next release of this one.
+
 ## 0.1.0 — 2026-05-01
 
 Initial release. Bundled with Huxley as a workspace member. The most surface-area first-party skill — full-duplex voice + text comms over a single Pyrogram userbot session.

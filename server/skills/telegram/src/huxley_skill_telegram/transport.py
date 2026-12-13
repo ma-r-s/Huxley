@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from huxley_messaging.contacts import normalize_phone as normalize_phone
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
     from pathlib import Path
@@ -1230,13 +1232,3 @@ def _pyro_user_display(user: object) -> str:
     if phone:
         return f"+{str(phone).lstrip('+')}"
     return "desconocido"
-
-
-def normalize_phone(raw: str) -> str:
-    """Strip whitespace + hyphens + parens from a phone number string.
-
-    Persona YAML may have phones in various formats ("+57 300 000 0073",
-    "+573000000073", "+57-300-000-0073"); normalize to the canonical
-    "+NN...". pyrogram is forgiving but normalization helps matching.
-    """
-    return re.sub(r"[\s\-()]", "", raw.strip())

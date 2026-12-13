@@ -1,0 +1,51 @@
+[project]
+name = "huxley-skill-whatsapp"
+version = "0.1.0"
+description = "WhatsApp for Huxley: messages both ways, voice notes played aloud, and optional calls, through a small local service."
+readme = "README.md"
+requires-python = ">=3.13"
+license = { text = "MIT" }
+authors = [{ name = "Mario Ruiz", email = "marioalejandroruizsarmiento@gmail.com" }]
+keywords = ["huxley", "voice-agent", "skill", "whatsapp", "messaging"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+]
+dependencies = [
+    "huxley-sdk>=0.1.1,<0.2",
+    # Contacts by name, phone numbers, the burst buffer: shared with the
+    # Telegram skill.
+    "huxley-messaging>=0.1,<0.2",
+    # HTTP and WebSocket client to the local service; the tests' fake
+    # service is its server half.
+    "aiohttp>=3.10",
+]
+
+[project.entry-points."huxley.skills"]
+whatsapp = "huxley_skill_whatsapp:WhatsAppSkill"
+
+[project.urls]
+Homepage = "https://github.com/ma-r-s/Huxley"
+Source = "https://github.com/ma-r-s/Huxley/tree/main/server/skills/whatsapp"
+Issues = "https://github.com/ma-r-s/Huxley/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/huxley_skill_whatsapp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

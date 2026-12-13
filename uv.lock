@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "huxley",
     "huxley-front",
+    "huxley-messaging",
     "huxley-sdk",
     "huxley-skill-audiobooks",
     "huxley-skill-news",
@@ -22,6 +23,7 @@ members = [
     "huxley-skill-system",
     "huxley-skill-telegram",
     "huxley-skill-timers",
+    "huxley-skill-whatsapp",
     "huxley-watch",
 ]
 
@@ -488,6 +490,31 @@ dev = [
 ]
 
 [[package]]
+name = "huxley-messaging"
+version = "0.1.0"
+source = { editable = "server/messaging" }
+dependencies = [
+    { name = "phonenumbers" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "phonenumbers", specifier = ">=9.0,<10" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.13" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+]
+
+[[package]]
 name = "huxley-sdk"
 version = "0.1.1"
 source = { editable = "server/sdk" }
@@ -774,10 +801,10 @@ name = "huxley-skill-telegram"
 version = "0.1.0"
 source = { editable = "server/skills/telegram" }
 dependencies = [
+    { name = "huxley-messaging" },
     { name = "huxley-sdk" },
     { name = "kurigram" },
     { name = "ntgcalls" },
-    { name = "phonenumbers" },
     { name = "py-tgcalls" },
     { name = "tgcrypto" },
 ]
@@ -791,10 +818,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "huxley-messaging", editable = "server/messaging" },
     { name = "huxley-sdk", editable = "server/sdk" },
     { name = "kurigram", specifier = ">=2.2,<3" },
     { name = "ntgcalls", specifier = ">=2.2.1b2" },
-    { name = "phonenumbers", specifier = ">=9.0,<10" },
     { name = "py-tgcalls", specifier = "==2.2.11" },
     { name = "tgcrypto" },
 ]
@@ -823,6 +850,37 @@ dev = [
 
 [package.metadata]
 requires-dist = [{ name = "huxley-sdk", editable = "server/sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=1.13" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+]
+
+[[package]]
+name = "huxley-skill-whatsapp"
+version = "0.1.0"
+source = { editable = "server/skills/whatsapp" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "huxley-messaging" },
+    { name = "huxley-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.10" },
+    { name = "huxley-messaging", editable = "server/messaging" },
+    { name = "huxley-sdk", editable = "server/sdk" },
+]
 
 [package.metadata.requires-dev]
 dev = [

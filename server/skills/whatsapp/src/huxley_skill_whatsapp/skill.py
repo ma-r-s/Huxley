@@ -1,0 +1,878 @@
+"""WhatsApp skill: messages both ways, and voice notes played aloud.
+
+It talks to a local service that holds the WhatsApp account (client.py;
+docs/skills/whatsapp.md has the contract and the user's side of all this).
+
+- **Out**: `send_message`, `read_messages`, `play_voice_message` and the
+  contact tools.
+- **In**: a message from a saved contact is announced in one short line (who
+  wrote, shall I read it) once someone can hear it; what came while nobody
+  was listening is in that same line. What he heard is written down, so a
+  restart never says it again, and what he did not hear is said after it.
+- **The service down, unlinked or logged out** never disables the skill: the
+  event loop keeps trying, and a tool answers with a line he can be told.
+
+Config (persona.yaml `skills.whatsapp:`), all optional:
+
+    whatsapp:
+      url: http://127.0.0.1:8775
+      timezone: America/Bogota       # when his messages came
+      default_country_code: "+57"    # for numbers he gives without one
+      debounce_seconds: 2.5          # a sender's burst is gathered this long
+      backfill_hours: 168            # how far back unheard messages are said
+      backfill_max: 50
+      calls: false                   # not available yet
+      incoming_calls: false          # not available yet
+
+The token is the secret `token`; contacts are the persona's `contacts.json`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import re
+import sys
+import time
+from collections import Counter
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import TYPE_CHECKING, Any, ClassVar
+from zoneinfo import ZoneInfo
+
+from huxley_messaging.contacts import (
+    complete_number,
+    contact_key,
+    lang_bucket,
+    load_contacts,
+    message_day,
+    message_when,
+    real_number,
+    save_contacts,
+    spoken_name,
+    spoken_number,
+)
+from huxley_messaging.inbox import InboxBuffer
+from huxley_sdk import (
+    AudioStream,
+    BackgroundTaskHandle,
+    InjectOutcome,
+    InjectPriority,
+    SkillContext,
+    SkillLogger,
+    ToolDefinition,
+    ToolResult,
+)
+from huxley_skill_whatsapp.client import Message, ServiceError, WhatsAppClient
+from huxley_skill_whatsapp.texts import TOOLS, Sender, came_prompt, describe, say, text
+from huxley_skill_whatsapp.voice import DecodeError, NotePlayer, decode
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable, Coroutine, Iterable
+    from pathlib import Path
+
+DEFAULT_URL = "http://127.0.0.1:8775"
+_WEEK_HOURS = 168
+_PAGE = 50
+_MAX_CHARS = 4096
+# Read aloud whole up to here: one message must not be minutes of reading.
+_READ_CHARS = 1500
+
+# A skill enabled in the same persona is imported before any is built
+# (huxley.loader), so this says whether Telegram's tools are offered too.
+_TELEGRAM = "huxley_skill_telegram"
+
+_CONFIG_SCHEMA: dict[str, Any] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "required": ["token"],
+    "properties": {
+        "token": {
+            "type": "string",
+            "format": "secret",
+            "title": "Service token",
+            "x-huxley:help": "The bearer token the local WhatsApp service was given.",
+        },
+        "url": {"type": "string", "default": DEFAULT_URL, "title": "Service address"},
+        "timezone": {"type": "string", "default": "UTC", "title": "Time zone"},
+        "default_country_code": {
+            "type": "string",
+            "pattern": r"^\+\d{1,4}$",
+            "title": "Country code for numbers given without one",
+        },
+        "debounce_seconds": {"type": "number", "default": 2.5, "title": "Burst window"},
+        "backfill_hours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": _WEEK_HOURS,
+            "default": _WEEK_HOURS,
+            "title": "How far back unheard messages are said",
+        },
+        "backfill_max": {"type": "integer", "minimum": 0, "default": 50, "title": "At most"},
+        "calls": {"type": "boolean", "default": False, "title": "WhatsApp calls (not yet)"},
+        "incoming_calls": {
+            "type": "boolean",
+            "default": False,
+            "title": "Contacts' calls on this device (not yet)",
+        },
+    },
+}
+
+
+def _masked(phone: str) -> str:
+    return f"...{phone[-4:]}"
+
+
+class WhatsAppSkill:
+    config_schema: ClassVar[dict[str, Any] | None] = _CONFIG_SCHEMA
+    # The storage key `announced`: {"v": 1, "since": iso, "ids": {id: iso}}.
+    data_schema_version: ClassVar[int] = 1
+
+    # Waits between tries at the event stream; the last one repeats.
+    _BACKOFF_S: ClassVar[tuple[float, ...]] = (1, 2, 5, 10, 30, 60)
+    # A stream that held this long was working: the next try is soon again.
+    _STEADY_S: ClassVar[float] = 30.0
+    # On the first start there is no record of what he heard: only this much
+    # of the past is new, not a week of an account's history.
+    _FIRST_RUN_HOURS: ClassVar[int] = 6
+    # An announcement the framework gave up on is said again after this.
+    _AGAIN_S: ClassVar[float] = 600.0
+
+    def __init__(
+        self, *, client_factory: Callable[[str], WhatsAppClient] = WhatsAppClient
+    ) -> None:
+        self._client_factory = client_factory
+        # Two skills can't offer one tool name. A persona runs Telegram or
+        # WhatsApp, with the same names; one that runs both gets these with
+        # a prefix.
+        self._prefix = "whatsapp_" if _TELEGRAM in sys.modules else ""
+        self._ctx: SkillContext | None = None
+        self._logger: SkillLogger | None = None
+        self._client: WhatsAppClient | None = None
+        self._language = "en"
+        self._tz = ZoneInfo("UTC")
+        self._country_code: str | None = None
+        self._data_dir: Path | None = None
+        self._contacts: dict[str, str] = {}  # lowercase name -> E.164 phone
+        self._backfill_hours = _WEEK_HOURS
+        self._backfill_max = 50
+
+        # up | down | not_connected | unlinked | unauthorized | unconfigured
+        self._state = "starting"
+        self._events_task: BackgroundTaskHandle | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._closing = False
+
+        self._inbox: InboxBuffer[str, Message] | None = None
+        self._since = datetime.now(UTC)  # nothing older was ever new
+        self._announced: dict[str, datetime] = {}  # id -> when it was sent
+        self._gathering: set[str] = set()  # ids in a burst that isn't over
+        self._waiting: dict[str, Message] = {}  # he hasn't been told yet
+        self._announcing = 0  # announcements whose fate isn't known
+        self._catch_up_lock = asyncio.Lock()
+
+    @property
+    def name(self) -> str:
+        return "whatsapp"
+
+    @property
+    def tools(self) -> list[ToolDefinition]:
+        words = TOOLS[lang_bucket(self._language)]
+        contacts = ", ".join(sorted(self._contacts)) or words["contacts_empty"]
+        hint = (
+            words["country_code_hint"].format(cc=self._country_code) if self._country_code else ""
+        )
+
+        def tool(name: str, required: list[str], params: dict[str, str]) -> ToolDefinition:
+            description = words[name].format(contacts=contacts)
+            return ToolDefinition(
+                name=self._prefix + name,
+                description=description + (hint if name == "add_contact" else ""),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        param: {"type": "string", "description": words[key]}
+                        for param, key in params.items()
+                    },
+                    "required": required,
+                },
+            )
+
+        return [
+            tool("send_message", ["name", "text"], {"name": "send_name", "text": "send_text"}),
+            tool("read_messages", [], {"name": "read_name"}),
+            tool("play_voice_message", [], {"name": "play_name"}),
+            tool("add_contact", ["name", "phone"], {"name": "add_name", "phone": "add_phone"}),
+            tool("remove_contact", ["name"], {"name": "remove_name"}),
+            tool("list_contacts", [], {}),
+        ]
+
+    # --- lifecycle ---
+
+    async def setup(self, ctx: SkillContext) -> None:
+        self._ctx = ctx
+        self._logger = ctx.logger
+        self._language = ctx.language or "en"
+        self._data_dir = ctx.persona_data_dir
+        self._contacts = load_contacts(ctx.persona_data_dir)
+        debounce = await self._read_config(ctx.config)
+        await self._load_announced()
+        self._inbox = InboxBuffer(debounce_seconds=debounce, on_flush=self._flush)
+        url = ctx.config.get("url")
+        self._client = self._client_factory(url if isinstance(url, str) and url else DEFAULT_URL)
+        self._client.token = await ctx.secrets.get("token")
+        await ctx.logger.ainfo(
+            "whatsapp.setup_complete",
+            contacts=len(self._contacts),
+            token=self._client.token is not None,
+            backfill_hours=self._backfill_hours,
+            already_announced=len(self._announced),
+            tool_prefix=self._prefix,
+        )
+        self._events_task = ctx.background_task("whatsapp-events", self._run_events)
+
+    async def _read_config(self, cfg: dict[str, Any]) -> float:
+        """Reads the block into fields; returns the burst window. A bad value
+        is logged and its default used: never a reason not to start."""
+        assert self._logger is not None
+        bad: list[str] = []
+
+        def number(key: str, default: float, low: float, high: float) -> float:
+            value: object = cfg.get(key, default)
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                bad.append(key)
+                return default
+            if not low <= value <= high:
+                bad.append(key)
+            return min(max(value, low), high)
+
+        debounce = number("debounce_seconds", 2.5, 0.01, 60)
+        self._backfill_hours = int(number("backfill_hours", _WEEK_HOURS, 0, _WEEK_HOURS))
+        self._backfill_max = int(number("backfill_max", 50, 0, 500))
+        for key in ("calls", "incoming_calls"):
+            if cfg.get(key):
+                await self._logger.awarning("whatsapp.calls_not_available", key=key)
+        code = cfg.get("default_country_code")
+        if isinstance(code, str) and re.fullmatch(r"\+\d{1,4}", code):
+            self._country_code = code
+        elif code is not None:
+            bad.append("default_country_code")
+        tz_name = cfg.get("timezone")
+        if tz_name is not None:
+            try:
+                self._tz = ZoneInfo(str(tz_name))
+            except (ValueError, OSError, KeyError):  # not found is a KeyError
+                bad.append("timezone")
+        if bad:
+            await self._logger.awarning("whatsapp.config_invalid", keys=bad)
+        return debounce
+
+    async def reconfigure(self, ctx: SkillContext) -> None:
+        self._language = ctx.language or self._language
+        await ctx.logger.ainfo("whatsapp.reconfigure", language=self._language)
+
+    async def teardown(self) -> None:
+        """What wasn't heard is left unmarked: the next start says it."""
+        self._closing = True
+        if self._events_task is not None:
+            self._events_task.cancel()
+        if self._inbox is not None:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(2):
+                    await self._inbox.flush_all()
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if self._client is not None:
+            await self._client.close()
+        if self._logger is not None:
+            await self._logger.ainfo("whatsapp.teardown_complete", unheard=len(self._waiting))
+
+    def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> asyncio.Task[None]:
+        """A tracked task; a crash in it is logged, not lost."""
+
+        async def run() -> None:
+            try:
+                await coro
+            except Exception:
+                assert self._logger is not None
+                await self._logger.aexception("whatsapp.task_failed", task=name)
+
+        task = asyncio.create_task(run(), name=f"whatsapp-{name}")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    def _now(self) -> datetime:
+        return datetime.now(UTC)
+
+    def _who(self, phone: str) -> str | None:
+        """The contact with this number, if he saved it."""
+        return next((name for name, p in self._contacts.items() if p == phone), None)
+
+    # --- the event stream ---
+
+    async def _run_events(self) -> None:
+        """Keeps the service's event stream open, for ever."""
+        assert self._logger is not None
+        tries = 0
+        while True:
+            started = time.monotonic()
+            try:
+                await self._listen()
+                why = "closed"
+            except ServiceError as exc:
+                why = exc.kind
+            except Exception:
+                await self._logger.aexception("whatsapp.events_failed")
+                why = "error"
+            if time.monotonic() - started >= self._STEADY_S:
+                tries = 0
+            wait = self._BACKOFF_S[min(tries, len(self._BACKOFF_S) - 1)]
+            tries += 1
+            if why in ("unconfigured", "unauthorized"):
+                await self._set_state(why)
+            else:
+                await self._set_state("down", why=why)
+            await self._logger.adebug("whatsapp.events_retry", why=why, tries=tries, wait_s=wait)
+            await asyncio.sleep(wait)
+
+    async def _listen(self) -> None:
+        assert self._client is not None
+        assert self._ctx is not None
+        # Read again each time, so a token put in place later is picked up.
+        self._client.token = await self._ctx.secrets.get("token")
+        # The stream first, then what came before it: a message in between
+        # is in both, and said once.
+        async with self._client.events() as events:
+            health = await self._client.health()
+            if not health.paired:
+                await self._set_state("unlinked")
+            elif not health.connected:
+                await self._set_state("not_connected")
+            else:
+                await self._set_state("up", service=health.version)
+            # Also while it isn't connected: what it has is worth saying.
+            self._spawn(self._catch_up(), "catch-up")
+            async for event in events:
+                await self._on_event(event)
+
+    async def _set_state(self, state: str, **fields: Any) -> None:
+        assert self._logger is not None
+        if state == self._state:
+            return
+        was, self._state = self._state, state
+        log = self._logger.ainfo if state == "up" else self._logger.awarning
+        await log("whatsapp.state", state=state, was=was, **fields)
+
+    async def _on_event(self, event: dict[str, Any]) -> None:
+        """One event. A bad one is logged; the stream goes on."""
+        assert self._logger is not None
+        kind = event.get("type")
+        try:
+            match kind:
+                case "message":
+                    message = Message.parse(event.get("message"))
+                    if message is None:
+                        await self._logger.awarning("whatsapp.event_unreadable", type=kind)
+                    else:
+                        await self._on_message(message)
+                case "connection":
+                    if event.get("connected"):
+                        await self._set_state("up")
+                        self._spawn(self._catch_up(), "catch-up")
+                    else:
+                        await self._set_state("not_connected")
+                case "logged_out":
+                    await self._set_state("unlinked", why="logged_out")
+                case "call.incoming" | "call.state":
+                    # His phone rings by itself; nothing to do here.
+                    await self._logger.ainfo(
+                        "whatsapp.call_event", type=kind, state=event.get("state"), ignored="off"
+                    )
+                case _:
+                    await self._logger.ainfo("whatsapp.event_unknown", type=str(kind)[:40])
+        except Exception:
+            await self._logger.aexception("whatsapp.event_failed", type=str(kind)[:40])
+
+    # --- incoming messages ---
+
+    def _unheard(self, message: Message) -> str | None:
+        """None if it should be said; otherwise why not."""
+        if message.from_me:
+            return "from_me"
+        if self._who(message.phone) is None:
+            return "unknown_sender"
+        if message.id in self._announced:
+            return "announced"
+        if message.id in self._gathering or message.id in self._waiting:
+            return "pending"
+        if message.sent_at < self._horizon():
+            return "old"
+        return None
+
+    def _horizon(self) -> datetime:
+        return max(self._since, self._now() - timedelta(hours=_WEEK_HOURS))
+
+    async def _on_message(self, message: Message) -> None:
+        assert self._logger is not None
+        assert self._inbox is not None
+        skip = self._unheard(message)
+        who = self._who(message.phone)
+        await self._logger.ainfo(
+            "whatsapp.message_in",
+            message_id=message.id,
+            phone=_masked(message.phone),
+            contact=who,
+            kind=message.kind,
+            chars=len(message.text),
+            seconds=message.seconds,
+            ignored=skip,
+        )
+        if skip is not None or who is None:
+            return
+        self._gathering.add(message.id)
+        self._inbox.add(message.phone, spoken_name(who), message)
+
+    async def _flush(self, phone: str, display: str, messages: list[Message]) -> None:
+        """A sender went quiet: their burst joins what he is to be told."""
+        self._gathering.difference_update(m.id for m in messages)
+        self._waiting.update({m.id: m for m in messages})
+        if not self._closing:
+            self._spawn(self._announce(), "announce")
+
+    async def _announce(self) -> None:
+        """Tells him who wrote, in one line for everything he hasn't been
+        told about, once someone can hear it, however long that takes.
+
+        A device that connects only while he talks to it hears this after
+        the answer to his own question, possibly hours later. So there is
+        one announcement, not one per burst: a newer one takes the waiting
+        one's place (same dedup key) and covers its messages too, and no
+        message leaves `_waiting` until he has heard of it.
+        """
+        assert self._logger is not None
+        assert self._ctx is not None
+        batch = sorted(
+            (m for m in self._waiting.values() if self._who(m.phone)), key=lambda m: m.sent_at
+        )
+        if not batch:
+            return
+        senders: dict[str, Sender] = {}
+        for m in batch:
+            key = self._who(m.phone) or ""
+            sender = senders.setdefault(key, Sender(spoken_name(key), key, []))
+            when = message_day(m.sent_at.timestamp(), self._tz, lang_bucket(self._language))
+            sender.messages.append((m, when))
+        fields = {"contacts": list(senders), "messages": len(batch)}
+        await self._logger.ainfo("whatsapp.announcing", **fields)
+        self._announcing += 1
+        try:
+            outcome = await self._ctx.inject_turn_and_wait(
+                came_prompt(list(senders.values()), self._language, self._prefix),
+                dedup_key="whatsapp.messages",
+                priority=InjectPriority.NORMAL,
+                expires_after=None,
+            )
+        finally:
+            self._announcing -= 1
+        heard = outcome is InjectOutcome.DELIVERED
+        if heard:
+            for m in batch:
+                self._waiting.pop(m.id, None)
+            await self._mark_announced(batch)
+        await self._logger.ainfo(
+            "whatsapp.announced", outcome=outcome.value, left=len(self._waiting), **fields
+        )
+        if not heard and not self._announcing and not self._closing:
+            # Not replaced by a newer one: the framework gave up on it.
+            await asyncio.sleep(self._AGAIN_S)
+        if self._waiting and not self._announcing and not self._closing:
+            self._spawn(self._announce(), "announce")
+
+    async def _catch_up(self) -> None:
+        """What came while this wasn't listening (the server or the service
+        was down), or was announced to nobody before a restart."""
+        assert self._logger is not None
+        if not self._backfill_hours or not self._backfill_max or not self._contacts:
+            await self._logger.ainfo("whatsapp.catch_up_skipped", contacts=len(self._contacts))
+            return
+        async with self._catch_up_lock:
+            for wait in (*self._BACKOFF_S[:4], None):
+                try:
+                    recent = await self._recent(None, hours=self._backfill_hours)
+                    break
+                except ServiceError as exc:
+                    await self._logger.awarning(
+                        "whatsapp.catch_up_failed", why=exc.kind, again=wait is not None
+                    )
+                    if wait is None:
+                        return
+                    await asyncio.sleep(wait)
+            since = self._now() - timedelta(hours=self._backfill_hours)
+            fresh = [
+                m
+                for m in reversed(recent)
+                if not m.read and m.sent_at >= since and self._unheard(m) is None
+            ][-self._backfill_max :]
+            self._waiting.update({m.id: m for m in fresh})
+        per_contact = Counter(self._who(m.phone) or "" for m in fresh)
+        await self._logger.ainfo(
+            "whatsapp.catch_up", seen=len(recent), fresh=len(fresh), per_contact=dict(per_contact)
+        )
+        if fresh:
+            await self._announce()
+
+    # --- what he has heard, across restarts ---
+
+    async def _load_announced(self) -> None:
+        assert self._ctx is not None
+        assert self._logger is not None
+        raw = await self._ctx.storage.get_setting("announced")
+        if raw is not None:
+            try:
+                saved = json.loads(raw)
+                self._since = datetime.fromisoformat(saved["since"])
+                self._announced = {
+                    str(k): datetime.fromisoformat(v) for k, v in saved["ids"].items()
+                }
+                return
+            except (ValueError, KeyError, TypeError, AttributeError):
+                await self._logger.awarning("whatsapp.announced_unreadable")
+        self._since = self._now() - timedelta(hours=self._FIRST_RUN_HOURS)
+        await self._save_announced()
+
+    async def _mark_announced(self, messages: Iterable[Message]) -> None:
+        self._announced.update({m.id: m.sent_at for m in messages})
+        # A day past the oldest the service is ever asked for.
+        oldest = self._now() - timedelta(hours=_WEEK_HOURS + 24)
+        self._announced = {k: at for k, at in self._announced.items() if at >= oldest}
+        await self._save_announced()
+
+    async def _save_announced(self) -> None:
+        assert self._ctx is not None
+        ids = {k: at.isoformat() for k, at in self._announced.items()}
+        await self._ctx.storage.set_setting(
+            "announced", json.dumps({"v": 1, "since": self._since.isoformat(), "ids": ids})
+        )
+
+    # --- tools ---
+
+    async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
+        assert self._logger is not None
+
+        def arg(key: str) -> str:
+            value = args.get(key)
+            return value.strip() if isinstance(value, str) else ""
+
+        name = arg("name")
+        tool = tool_name.removeprefix("whatsapp_")
+        if tool in ("send_message", "add_contact", "remove_contact") and not name:
+            return _error(f"{tool_name} requires a non-empty `name` argument")
+        match tool:
+            case "send_message":
+                return await self._send_message(name.lower(), arg("text"))
+            case "read_messages":
+                return await self._read_messages(name)
+            case "play_voice_message":
+                return await self._play_voice_message(name)
+            case "add_contact":
+                return await self._add_contact(name.lower(), arg("phone"))
+            case "remove_contact":
+                return await self._remove_contact(name.lower())
+            case "list_contacts":
+                await self._logger.ainfo("whatsapp.list_contacts", contacts=len(self._contacts))
+                return _result({"ok": True, "contacts": sorted(self._contacts)})
+        await self._logger.awarning("whatsapp.unknown_tool", tool=tool_name)
+        return _error(f"Unknown tool: {tool_name}")
+
+    def _say(self, key: str, *, reason: str | None = None, **fmt: object) -> ToolResult:
+        """An answer that is one line, said word for word."""
+        return _result(
+            {
+                "ok": False,
+                "reason": reason or key,
+                "then": say(key, self._language, **fmt),
+            }
+        )
+
+    async def _missing_contact(self, asked: str, tool: str) -> ToolResult:
+        assert self._logger is not None
+        await self._logger.ainfo(
+            "whatsapp.contact_not_found", tool=tool, asked=asked[:60], contacts=len(self._contacts)
+        )
+        known = ", ".join(sorted(self._contacts)) or text("contacts_none", self._language)
+        return _error(text("contact_missing", self._language, name=asked, known=known))
+
+    async def _problem(
+        self, exc: ServiceError, *, tool: str, otherwise: str, unsure: str = "down", **fmt: object
+    ) -> ToolResult:
+        """What he is told when the service couldn't: which of its troubles it
+        is, or `otherwise` for one that is only about this request."""
+        assert self._logger is not None
+        kind = exc.kind
+        if kind == "not_connected" and not await self._linked():
+            kind = "unlinked"
+        line = {
+            "down": "down",
+            "timeout": unsure,
+            "not_connected": "not_connected",
+            "unlinked": "unlinked",
+            "unauthorized": "unconfigured",
+            "unconfigured": "unconfigured",
+            "not_on_whatsapp": "not_on_whatsapp",
+        }.get(kind, otherwise)
+        if line == "not_on_whatsapp" and "name" not in fmt:
+            line = otherwise
+        await self._logger.awarning(
+            "whatsapp.tool_failed", tool=tool, why=kind, detail=exc.detail, said=line
+        )
+        return self._say(line, reason=kind, **fmt)
+
+    async def _linked(self) -> bool:
+        assert self._client is not None
+        try:
+            return (await self._client.health()).paired
+        except ServiceError:
+            return True  # not known to be unlinked
+
+    async def _trouble(self) -> ServiceError | None:
+        """Why the service has nothing new, if something is wrong with it."""
+        assert self._client is not None
+        try:
+            health = await self._client.health()
+        except ServiceError as exc:
+            return exc
+        return None if health.paired and health.connected else ServiceError("not_connected")
+
+    async def _send_message(self, asked: str, body: str) -> ToolResult:
+        assert self._client is not None
+        assert self._logger is not None
+        if not body:
+            return _error(text("empty_message", self._language))
+        key = contact_key(asked, self._contacts)
+        if key is None:
+            return await self._missing_contact(asked, "send_message")
+        if len(body) > _MAX_CHARS:
+            await self._logger.ainfo("whatsapp.send_too_long", contact=key, chars=len(body))
+            return _error(text("too_long", self._language, chars=len(body)))
+        try:
+            sent_at = await self._client.send(self._contacts[key], body)
+        except ServiceError as exc:
+            return await self._problem(
+                exc,
+                tool="send_message",
+                otherwise="send_failed",
+                unsure="send_unsure",
+                name=spoken_name(key),
+            )
+        await self._logger.ainfo("whatsapp.sent", contact=key, chars=len(body))
+        return _result({"ok": True, "contact": key, "chars": len(body), "sent_at": sent_at})
+
+    async def _recent(self, phone: str | None, *, hours: int = _WEEK_HOURS) -> list[Message]:
+        """What his contacts sent (one, or all of them), newest first."""
+        assert self._client is not None
+        found, full = await self._client.messages(hours=hours, limit=_PAGE, phone=phone)
+        if phone is None and full:
+            # Strangers, groups and his own messages may have filled the
+            # page: ask for each contact, so none of theirs is missed.
+            found = []
+            for number in sorted(set(self._contacts.values())):
+                found += (await self._client.messages(hours=hours, limit=_PAGE, phone=number))[0]
+        theirs = [m for m in found if not m.from_me and self._who(m.phone) is not None]
+        return sorted(theirs, key=lambda m: m.sent_at, reverse=True)
+
+    async def _asked_for(self, asked: str) -> tuple[str | None, str]:
+        """The contact a read is about (None: all), and how to call them."""
+        if not asked:
+            return None, text("read_everyone", self._language)
+        key = contact_key(asked.lower(), self._contacts)
+        return key, spoken_name(key) if key is not None else asked
+
+    async def _read_messages(self, asked: str) -> ToolResult:
+        """His latest messages, read or not: six at most, three from one
+        person unless he asked for that person."""
+        assert self._logger is not None
+        key, who = await self._asked_for(asked)
+        if asked and key is None:
+            return await self._missing_contact(asked, "read_messages")
+        try:
+            found = await self._recent(self._contacts[key] if key else None)
+        except ServiceError as exc:
+            return await self._problem(exc, tool="read_messages", otherwise="down")
+        if not found and (trouble := await self._trouble()) is not None:
+            # "No messages" would be a guess.
+            return await self._problem(trouble, tool="read_messages", otherwise="down")
+        shown: list[Message] = []
+        for m in found:
+            if key is None and sum(s.phone == m.phone for s in shown) >= 3:
+                continue
+            shown.append(m)
+            if len(shown) == 6:
+                break
+        await self._logger.ainfo(
+            "whatsapp.read_messages", asked=asked[:60], found=len(found), shown=len(shown)
+        )
+        if not shown:
+            return _result(
+                {"ok": True, "messages": [], "then": say("read_none", self._language, who=who)}
+            )
+        messages = [
+            {
+                "from": spoken_name(self._who(m.phone) or ""),
+                "when": self._when(m),
+                "text": describe(m, self._language, quote=False, limit=_READ_CHARS),
+            }
+            for m in shown
+        ]
+        note = next((self._who(m.phone) for m in shown if m.kind == "voice"), None)
+        if note is None:
+            then = text("read_then", self._language)
+        else:
+            then = text(
+                "read_then_voice",
+                self._language,
+                name=spoken_name(note),
+                key=note,
+                p=self._prefix,
+            )
+        return _result({"ok": True, "messages": messages, "then": then})
+
+    def _when(self, message: Message) -> str:
+        return message_when(
+            message.sent_at.timestamp(),
+            self._now().timestamp(),
+            self._tz,
+            lang_bucket(self._language),
+        )
+
+    async def _play_voice_message(self, asked: str) -> ToolResult:
+        """The latest voice note. Fetched and decoded here, before the model
+        speaks, so a note that can't be played is an answer."""
+        assert self._client is not None
+        assert self._logger is not None
+        key, who = await self._asked_for(asked)
+        if asked and key is None:
+            return await self._missing_contact(asked, "play_voice_message")
+        try:
+            found = await self._recent(self._contacts[key] if key else None)
+        except ServiceError as exc:
+            return await self._problem(exc, tool="play_voice_message", otherwise="down")
+        note = next((m for m in found if m.kind == "voice"), None)
+        if note is None:
+            if (trouble := await self._trouble()) is not None:
+                return await self._problem(trouble, tool="play_voice_message", otherwise="down")
+            await self._logger.ainfo("whatsapp.voice_none", asked=asked[:60])
+            return self._say("voice_none", who=who)
+        sender = self._who(note.phone) or ""
+        display = spoken_name(sender)
+        try:
+            player = NotePlayer(await decode(await self._client.voice_note(note.id)))
+        except ServiceError as exc:
+            return await self._problem(
+                exc,
+                tool="play_voice_message",
+                otherwise="voice_failed",
+                unsure="voice_failed",
+                name=display,
+            )
+        except DecodeError as exc:
+            await self._logger.awarning(
+                "whatsapp.voice_undecodable", message_id=note.id, error=str(exc)
+            )
+            return self._say("voice_failed", name=display)
+        when = self._when(note)
+        await self._logger.ainfo(
+            "whatsapp.voice_ready",
+            message_id=note.id,
+            contact=sender,
+            seconds=round(player.seconds, 1),
+        )
+        return ToolResult(
+            output=json.dumps(
+                {"ok": True, "from": display, "when": when, "seconds": round(player.seconds)},
+                ensure_ascii=False,
+            ),
+            side_effect=AudioStream(
+                factory=partial(self._note_stream, player, note.id),
+                on_complete_prompt=say("voice_over", self._language, name=display, when=when),
+                completion_silence_ms=500,
+                label=display,
+                loudness_key=f"whatsapp:{sender}",
+                # A reminder in the middle of it: the note goes on after it.
+                patience=timedelta(minutes=10),
+            ),
+        )
+
+    async def _note_stream(self, player: NotePlayer, message_id: str) -> AsyncIterator[bytes]:
+        assert self._logger is not None
+        await self._logger.ainfo(
+            "whatsapp.voice_started", message_id=message_id, at_s=round(player.position_s, 1)
+        )
+        try:
+            async for chunk in player.stream():
+                yield chunk
+        finally:
+            await self._logger.ainfo(
+                "whatsapp.voice_stopped",
+                message_id=message_id,
+                at_s=round(player.position_s, 1),
+                of_s=round(player.seconds, 1),
+            )
+
+    # --- contacts ---
+
+    def _edit_contacts(self, edit: Callable[[dict[str, str]], object]) -> None:
+        """Applies `edit` to the file as it is now, not as it was at startup:
+        another skill of the persona may have written it since."""
+        assert self._data_dir is not None
+        contacts = load_contacts(self._data_dir) or dict(self._contacts)
+        edit(contacts)
+        save_contacts(self._data_dir, contacts)
+        self._contacts = contacts
+
+    async def _add_contact(self, name: str, phone_raw: str) -> ToolResult:
+        assert self._logger is not None
+        phone = complete_number(phone_raw, self._country_code)
+        digits = spoken_number(phone, self._country_code, lang_bucket(self._language))
+        fmt = {"name": spoken_name(name), "digits": digits, "p": self._prefix}
+        if not real_number(phone):
+            heard = sum(c.isdecimal() for c in phone_raw)
+            await self._logger.ainfo("whatsapp.contact_unclear", name=name, digits=heard)
+            key = "phone_unclear" if heard else "phone_unheard"
+            return _result({"ok": False, "then": text(key, self._language, **fmt)})
+        action = "updated" if name in self._contacts else "added"
+        self._edit_contacts(lambda contacts: contacts.update({name: phone}))
+        await self._logger.ainfo(
+            "whatsapp.contact_saved", name=name, phone=_masked(phone), action=action
+        )
+        return _result(
+            {
+                "ok": True,
+                "action": action,
+                "name": name,
+                "phone": phone,
+                # The read-back is the saved digits, never the model's retelling.
+                "then": text("contact_saved", self._language, **fmt),
+            }
+        )
+
+    async def _remove_contact(self, name: str) -> ToolResult:
+        assert self._logger is not None
+        if name not in self._contacts:
+            await self._logger.ainfo("whatsapp.contact_not_found", tool="remove_contact")
+            return _error(text("contact_not_found_remove", self._language, name=name))
+        self._edit_contacts(lambda contacts: contacts.pop(name, None))
+        await self._logger.ainfo("whatsapp.contact_removed", name=name)
+        return _result({"ok": True, "name": name})
+
+
+def _result(payload: dict[str, Any]) -> ToolResult:
+    return ToolResult(output=json.dumps(payload, ensure_ascii=False))
+
+
+def _error(message: str) -> ToolResult:
+    """What the model is told to pass on, in the persona's language."""
+    return _result({"ok": False, "error": message})
