@@ -56,6 +56,8 @@ def save_contacts(data_dir: Path, contacts: dict[str, str]) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     path = data_dir / CONTACTS_FILE
     tmp = path.with_suffix(".json.tmp")
+    tmp.touch(mode=0o600)
+    tmp.chmod(0o600)  # names and numbers: for this user only
     tmp.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.rename(path)
 

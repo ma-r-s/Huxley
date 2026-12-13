@@ -30,7 +30,8 @@ TOOLS: dict[str, dict[str, str]] = {
             "contestado que sí a '¿Lo mando?'. Si dijo que no, o contestó otra cosa, no la "
             "llames: con un cambio, llama otra vez a `send_message`."
         ),
-        "confirm_answer": "Lo que contestó, con sus palabras.",
+        "confirm_name": "Nombre (en minúsculas) del contacto del mensaje que aceptó.",
+        "confirm_answer": "Lo que contestó, con sus palabras exactas, sin cambiarlas.",
         "send_name": "Nombre (en minúsculas) del contacto destinatario.",
         "send_text": "Texto del mensaje a enviar, hasta 4096 caracteres.",
         "read_messages": (
@@ -86,7 +87,8 @@ TOOLS: dict[str, dict[str, str]] = {
             "yes to 'Shall I send it?'. If they said no, or anything else, don't call it: for "
             "a change, call `send_message` again."
         ),
-        "confirm_answer": "What they answered, in their words.",
+        "confirm_name": "Contact name (lowercase) of the message they accepted.",
+        "confirm_answer": "What they answered, in their exact words, unchanged.",
         "send_name": "Contact name (lowercase) to send the message to.",
         "send_text": "Body of the message, up to 4096 characters.",
         "read_messages": (
@@ -139,7 +141,8 @@ TOOLS: dict[str, dict[str, str]] = {
             "personne a répondu oui à « Je l'envoie ? ». Si elle a dit non, ou autre chose, "
             "ne l'appelle pas : pour un changement, rappelle `send_message`."
         ),
-        "confirm_answer": "Ce qu'elle a répondu, dans ses mots.",
+        "confirm_name": "Nom (en minuscules) du contact du message accepté.",
+        "confirm_answer": "Ce qu'elle a répondu, dans ses mots exacts, sans les changer.",
         "send_name": "Nom du contact destinataire (en minuscules).",
         "send_text": "Corps du message, jusqu'à 4096 caractères.",
         "read_messages": (
@@ -220,6 +223,7 @@ LINES: dict[str, dict[str, str]] = {
         "send_ask": "Le escribo a {name}: {text} ¿Lo mando?",
         "send_nothing": "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?",
         "send_dropped": "Listo, no lo mandé.",
+        "sent_already": "Ese mensaje ya se lo mandé a {name}.",
         "send_unsure": "No sé si el mensaje a {name} alcanzó a salir. ¿Lo mando otra vez?",
         "send_failed": "No pude mandarle el mensaje a {name}. ¿Lo intento otra vez?",
         "read_none": "No tienes mensajes de {who} en los últimos siete días.",
@@ -236,6 +240,7 @@ LINES: dict[str, dict[str, str]] = {
         "send_ask": "To {name}: {text} Shall I send it?",
         "send_nothing": "I have no message ready. Who is it for, and what shall I say?",
         "send_dropped": "All right, I didn't send it.",
+        "sent_already": "I already sent that one to {name}.",
         "send_unsure": "I don't know if the message to {name} went out. Shall I send it again?",
         "send_failed": "I couldn't send the message to {name}. Shall I try again?",
         "read_none": "You have no messages from {who} in the last seven days.",
@@ -254,6 +259,7 @@ LINES: dict[str, dict[str, str]] = {
         "send_ask": "J'écris à {name} : {text} Je l'envoie ?",
         "send_nothing": "Je n'ai aucun message prêt. C'est pour qui, et je dis quoi ?",
         "send_dropped": "D'accord, je ne l'ai pas envoyé.",
+        "sent_already": "Ce message, je l'ai déjà envoyé à {name}.",
         "send_unsure": "Je ne sais pas si le message à {name} est parti. Je le renvoie ?",
         "send_failed": "Je n'ai pas pu envoyer le message à {name}. Je réessaie ?",
         "read_none": "Tu n'as pas de messages de {who} ces sept derniers jours.",
@@ -279,6 +285,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "llegó y lo que dice, sin resumir ni agregar nada. Al final pregúntale si quiere oír "
             "el mensaje de voz de {name}; solo si dice que sí, llama a {p}play_voice_message con "
             'name "{key}".'
+        ),
+        "one_at_a_time": (
+            "Un mensaje a la vez. Haz ahora solo la pregunta del mensaje para {first}. Cuando "
+            "conteste, llama a `{p}send_message` con el de {second}."
         ),
         "empty_message": "El mensaje está vacío. Dime qué quieres decirle a esa persona.",
         "too_long": (
@@ -322,6 +332,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "{name}'s voice message; only if they say yes, call {p}play_voice_message with name "
             '"{key}".'
         ),
+        "one_at_a_time": (
+            "One message at a time. Ask now only about the one for {first}. Once they answer, "
+            "call `{p}send_message` with the one for {second}."
+        ),
         "empty_message": "The message is empty. Tell me what you want to say.",
         "too_long": (
             "The message is too long ({chars} characters; the limit is 4096). "
@@ -360,6 +374,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "ce qu'il dit, sans résumer ni rien ajouter. À la fin demande-lui s'il veut écouter "
             "le message vocal de {name} ; seulement s'il dit oui, appelle {p}play_voice_message "
             'avec name "{key}".'
+        ),
+        "one_at_a_time": (
+            "Un message à la fois. Pose maintenant seulement la question du message pour "
+            "{first}. Quand il aura répondu, appelle `{p}send_message` avec celui pour {second}."
         ),
         "empty_message": "Le message est vide. Dis-moi ce que tu veux lui dire.",
         "too_long": (

@@ -4,6 +4,7 @@ and what happens when the service is not there."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -92,8 +93,7 @@ async def send(house: House, name: str, text: str, prefix: str = "") -> dict[str
     asked = await house.call(f"{prefix}send_message", name=name, text=text)
     if not asked.get("on_yes"):
         return asked
-    house.skill._ANSWER_S = 0
-    return await house.call(f"{prefix}confirm_send", answer="sí")
+    return await confirm(house, name, "sí", prefix)
 
 
 async def test_send_message(house: House) -> None:
@@ -102,8 +102,7 @@ async def test_send_message(house: House) -> None:
     out = await house.call("send_message", name="Marta", text="SECRET ya almorcé")
     assert not out["ok"] and house.service.sent == []
     assert said(out) == "Le escribo a Marta Ruiz: SECRET ya almorcé. ¿Lo mando?"
-    house.skill._ANSWER_S = 0
-    out = await house.call("confirm_send", answer="sí")
+    out = await confirm(house, "marta", "sí")
     assert out == {
         "ok": True,
         "contact": "marta ruiz",
@@ -113,33 +112,146 @@ async def test_send_message(house: House) -> None:
     assert house.service.sent == [{"to": MARTA, "text": "SECRET ya almorcé"}]
 
 
-async def test_nothing_is_sent_without_his_yes(house: House) -> None:
+async def confirm(house: House, name: str, answer: str, prefix: str = "") -> dict[str, Any]:
+    """His answer, after the question has been said."""
+    if house.skill._draft is not None:
+        house.skill._draft = dataclasses.replace(house.skill._draft, wait=0.0)
+    return await house.call(f"{prefix}confirm_send", name=name, answer=answer)
+
+
+NOTHING = "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?"
+ASKED = "Le escribo a Pablo: SECRET. ¿Lo mando?"
+
+
+async def test_the_model_cant_answer_for_him(house: House) -> None:
     await house.boot()
-    nothing = "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?"
-    assert said(await house.call("confirm_send", answer="sí")) == nothing
-    # The model asking and answering by itself, in one breath.
+    assert said(await house.call("confirm_send", name="pablo", answer="sí")) == NOTHING
     await house.call("send_message", name="pablo", text="SECRET")
-    out = await house.call("confirm_send", answer="sí")
-    assert said(out) == "Le escribo a Pablo: SECRET. ¿Lo mando?"
+    out = await house.call("confirm_send", name="pablo", answer="sí")  # in the same breath
+    assert said(out) == ASKED
     assert house.last("whatsapp.send_held")["why"] == "not_answered"
-    house.skill._ANSWER_S = 0
-    # A no the model took for a yes.
-    for no in ("No, mejor no", "¡no!", "Espera"):
-        await house.call("send_message", name="pablo", text="SECRET")
-        assert said(await house.call("confirm_send", answer=no)) == "Listo, no lo mandé."
-    assert said(await house.call("confirm_send", answer="sí")) == nothing  # and it is gone
-    # A yes long after is about something else.
-    await house.call("send_message", name="pablo", text="SECRET")
-    house.skill._DRAFT_S = -1
-    assert said(await house.call("confirm_send", answer="sí")) == nothing
+    # A long message takes longer to read out than three seconds.
+    await confirm(house, "pablo", "no")
+    await house.call("send_message", name="pablo", text="a" * 300)
+    assert house.skill._draft.wait > 15
     assert house.service.sent == []
-    house.skill._DRAFT_S = 180
-    # A change replaces it, and one yes sends one message.
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ("No, mejor no", "said_no"),
+        ("¡no!", "said_no"),
+        ("que no", "said_no"),
+        ("todavía no", "said_no"),
+        ("ahorita no", "said_no"),
+        ("", "unclear"),
+        ("¿quién?", "unclear"),
+        ("espera", "unclear"),
+        ("¿qué hora es?", "unclear"),
+        ("sí, léemelo", "unclear"),
+        ("sí, pero mañana", "unclear"),
+        ("bueno, yo le decía a la señora que sí vamos a ir", "unclear"),
+    ],
+)
+async def test_anything_but_a_yes_sends_nothing(house: House, answer: str, why: str) -> None:
+    await house.boot()
+    await house.call("send_message", name="pablo", text="SECRET")
+    out = await confirm(house, "pablo", answer)
+    assert house.last("whatsapp.send_held")["why"] == why
+    assert said(out) == ("Listo, no lo mandé." if why == "said_no" else ASKED)
+    assert (house.skill._draft is None) == (why == "said_no")
+    assert house.service.sent == []
+
+
+@pytest.mark.parametrize(
+    "answer", ["sí", "Sí, mándalo.", "claro que sí", "dale", "Listo, mándaselo", "bueno"]
+)
+async def test_a_plain_yes_sends_it_once(house: House, answer: str) -> None:
+    await house.boot()
+    await house.call("send_message", name="pablo", text="SECRET")
+    assert (await confirm(house, "pablo", answer))["ok"]
+    # His next press cut off "ya se lo mandé", so he says it again.
+    done = "Ese mensaje ya se lo mandé a Pablo."
+    assert said(await confirm(house, "pablo", "sí")) == done
+    assert said(await house.call("send_message", name="pablo", text="SECRET")) == done
+    assert len(house.service.sent) == 1
+
+
+async def test_two_messages_in_one_breath(house: House) -> None:
+    await house.boot()
+    await house.call("send_message", name="marta", text="ya almorcé")
+    second = await house.call("send_message", name="pablo", text="ven mañana")
+    assert "Un mensaje a la vez" in second["error"]
+    out = await confirm(house, "pablo", "sí")  # the wrong one
+    assert said(out) == "Le escribo a Marta Ruiz: ya almorcé. ¿Lo mando?"
+    assert house.service.sent == []
+    assert (await confirm(house, "marta", "sí"))["ok"]
+    assert house.service.sent == [{"to": MARTA, "text": "ya almorcé"}]
+
+
+async def test_a_change_replaces_it_and_an_old_yes_is_nothing(house: House) -> None:
+    await house.boot()
+    house.skill._BREATH_S = 0
     await house.call("send_message", name="pablo", text="voy mañana")
     await house.call("send_message", name="pablo", text="voy el martes")
-    assert (await house.call("confirm_send", answer="sí, mándalo"))["ok"]
-    assert said(await house.call("confirm_send", answer="sí")) == nothing
+    assert (await confirm(house, "pablo", "sí, mándalo"))["ok"]
     assert [m["text"] for m in house.service.sent] == ["voy el martes"]
+    await house.call("send_message", name="marta", text="otra cosa")
+    house.skill._DRAFT_S = -1
+    assert said(await confirm(house, "marta", "sí")) == NOTHING
+    assert len(house.service.sent) == 1
+
+
+@pytest.mark.parametrize("asked", ["la esposa de pablo", "pablo gómez", "la hija de marta"])
+async def test_somebody_elses_relative_is_not_the_contact(house: House, asked: str) -> None:
+    await house.boot()
+    assert asked in (await house.call("send_message", name=asked, text="hola"))["error"]
+    assert (await house.call("send_message", name="a mi pablo", text="hola"))["on_yes"]
+
+
+async def test_news_waits_for_his_answer(house: House) -> None:
+    """ "¿Lo mando?" and then "¿te leo el mensaje?": one "sí" for two."""
+    house.turns.listening.clear()  # his phone isn't connected
+    await house.boot()
+    await house.service.arrive(PABLO, "llámame")
+    await until(lambda: house.turns.asked, "the announcement waits")
+    await house.call("send_message", name="marta", text="SECRET")
+    house.turns.listening.set()  # the turn is over
+    await house.quiet()
+    assert house.turns.said == []
+    assert (await confirm(house, "marta", "sí"))["ok"]
+    await until(lambda: house.turns.said, "the news, once that is settled")
+    await house.quiet()
+    assert len(house.turns.said) == 1
+
+
+async def test_what_he_was_just_read_is_not_news(house: House) -> None:
+    house.turns.listening.clear()
+    await house.boot()
+    await house.service.arrive(PABLO, "llámame")
+    await until(lambda: house.turns.asked, "the announcement waits")
+    assert len((await house.call("read_messages"))["messages"]) == 1
+    house.turns.listening.set()
+    await house.quiet()
+    assert house.turns.said == []
+    await house.boot()  # nor after a restart
+    await house.quiet()
+    assert house.turns.said == []
+    await house.service.arrive(MARTA, "hola")
+    await until(lambda: house.turns.said, "a new one is")
+
+
+async def test_a_chatty_relative_is_not_announced_at_every_message(house: House) -> None:
+    await house.boot()
+    await house.service.arrive(PABLO, "uno")
+    await until(lambda: house.turns.said, "the first")
+    house.skill._NEWS_EVERY_S = 1.2
+    for word in ("dos", "tres", "cuatro"):
+        await house.service.arrive(PABLO, word)
+        await house.quiet()
+    assert len(house.turns.said) == 1
+    await until(lambda: len(house.turns.said) == 2, "the rest together")
 
 
 async def test_send_message_he_must_complete(house: House) -> None:

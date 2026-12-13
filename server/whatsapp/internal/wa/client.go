@@ -163,6 +163,12 @@ func (c *Client) Send(ctx context.Context, phone, text string) (api.Sent, error)
 	}
 	res, err := c.wa.SendMessage(ctx, to, &waE2E.Message{Conversation: proto.String(text)},
 		whatsmeow.SendRequestExtra{Timeout: ackTimeout})
+	var dropped *whatsmeow.DisconnectedError
+	if errors.As(err, &dropped) {
+		// It left and the link went before the answer: it may have arrived,
+		// and "no connection, try again" would send it twice.
+		return api.Sent{}, fmt.Errorf("%w: %w", api.ErrTimeout, err)
+	}
 	if err != nil {
 		return api.Sent{}, translate(err)
 	}

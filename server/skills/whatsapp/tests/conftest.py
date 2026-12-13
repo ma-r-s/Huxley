@@ -20,6 +20,8 @@ from huxley_skill_whatsapp.skill import WhatsAppSkill
 class QuickSkill(WhatsAppSkill):
     """The skill with its waits cut to milliseconds."""
 
+    _NEWS_EVERY_S = 0.0
+
     _BACKOFF_S = (0.01, 0.02)
     _AGAIN_S = 0.05
 

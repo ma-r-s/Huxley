@@ -45,6 +45,7 @@ from zoneinfo import ZoneInfo
 from huxley_messaging.contacts import (
     complete_number,
     contact_key,
+    fold_name,
     lang_bucket,
     load_contacts,
     message_day,
@@ -125,11 +126,111 @@ _CONFIG_SCHEMA: dict[str, Any] = {
 class _Draft:
     contact: str
     text: str
-    at: float  # monotonic
+    at: float  # monotonic, when he was asked
+    wait: float  # no answer before this many seconds can be his
 
 
-# An answer that starts like this is no yes, whatever the model made of it.
-_NO = re.compile(r"^\W*(no|nada|espera|mejor|cancela|para|déjalo|wait|stop|non|attends)\b", re.I)
+# What he answered to "¿Lo mando?", as words without accents. A send can't be
+# taken back: anything but a plain yes asks again.
+_NO = frozenset(
+    ["no", "nunca", "tampoco", "cancela", "cancelalo", "dejalo", "non", "never", "cancel"]
+)
+_NOT_YET = frozenset(
+    [
+        "espera",
+        "espere",
+        "todavia",
+        "aun",
+        "despues",
+        "luego",
+        "manana",
+        "mejor",
+        "pero",
+        "lee",
+        "leelo",
+        "leemelo",
+        "leer",
+        "repite",
+        "repitelo",
+        "cambia",
+        "cambialo",
+        "quien",
+        "cual",
+        "cuando",
+        "como",
+        "wait",
+        "later",
+        "but",
+        "who",
+        "what",
+        "attends",
+    ]
+)
+_YES = frozenset(
+    [
+        "si",
+        "sip",
+        "claro",
+        "dale",
+        "listo",
+        "bueno",
+        "ok",
+        "okey",
+        "okay",
+        "vale",
+        "hagale",
+        "hazlo",
+        "correcto",
+        "perfecto",
+        "mandalo",
+        "mandala",
+        "mandaselo",
+        "mandeselo",
+        "mandelo",
+        "envialo",
+        "enviaselo",
+        "enviale",
+        "yes",
+        "yeah",
+        "sure",
+        "send",
+        "oui",
+        "envoie",
+        "accord",
+    ]
+)
+# Said around a name without being part of it.
+_AROUND_A_NAME = frozenset(
+    [
+        "a",
+        "al",
+        "mi",
+        "mis",
+        "el",
+        "la",
+        "los",
+        "don",
+        "dona",
+        "senor",
+        "senora",
+        "to",
+        "my",
+        "mr",
+        "mrs",
+        "ma",
+        "mon",
+    ]
+)
+
+
+def _verdict(answer: str) -> str | None:
+    """None for a plain yes; otherwise why it isn't one."""
+    words = fold_name(answer).split()
+    if _NO & set(words):
+        return "said_no"
+    if not _YES & set(words) or _NOT_YET & set(words) or "?" in answer or len(words) > 8:
+        return "unclear"
+    return None
 
 
 def _masked(phone: str) -> str:
@@ -148,10 +249,16 @@ class WhatsAppSkill:
     # On the first start there is no record of what he heard: only this much
     # of the past is new, not a week of an account's history.
     _FIRST_RUN_HOURS: ClassVar[int] = 6
-    # A yes needs the question said and a press: sooner isn't his. Later
-    # than _DRAFT_S, "sí" is about something else.
+    # A yes needs the question said and a press: sooner isn't his (a long
+    # question takes longer to say). Later than _DRAFT_S, "sí" is about
+    # something else.
     _ANSWER_S: ClassVar[float] = 3.0
+    _SAID_PER_S: ClassVar[float] = 15.0  # characters
     _DRAFT_S: ClassVar[float] = 180.0
+    # Two messages asked for in one breath: the second waits its turn.
+    _BREATH_S: ClassVar[float] = 6.0
+    # A chatty relative doesn't stop his music at every message.
+    _NEWS_EVERY_S: ClassVar[float] = 300.0
     # An announcement the framework gave up on is said again after this.
     _AGAIN_S: ClassVar[float] = 600.0
 
@@ -186,6 +293,11 @@ class WhatsAppSkill:
         self._gathering: set[str] = set()  # ids in a burst that isn't over
         self._waiting: dict[str, Message] = {}  # he hasn't been told yet
         self._draft: _Draft | None = None  # read back to him, not sent
+        self._settled = asyncio.Event()  # no draft waits for his answer
+        self._sent: _Draft | None = None  # the last one that went out
+        self._news: asyncio.Task[InjectOutcome] | None = None  # waiting to be said
+        self._news_held = False  # an `_announce` waits for a quiet moment
+        self._news_at: float | None = None  # when he was last told
         self._announcing = 0  # announcements whose fate isn't known
         self._catch_up_lock = asyncio.Lock()
 
@@ -218,7 +330,11 @@ class WhatsAppSkill:
 
         return [
             tool("send_message", ["name", "text"], {"name": "send_name", "text": "send_text"}),
-            tool("confirm_send", ["answer"], {"answer": "confirm_answer"}),
+            tool(
+                "confirm_send",
+                ["name", "answer"],
+                {"name": "confirm_name", "answer": "confirm_answer"},
+            ),
             tool("read_messages", [], {"name": "read_name"}),
             tool("play_voice_message", [], {"name": "play_name"}),
             tool("add_contact", ["name", "phone"], {"name": "add_name", "phone": "add_phone"}),
@@ -461,6 +577,39 @@ class WhatsAppSkill:
         if not self._closing:
             self._spawn(self._announce(), "announce")
 
+    async def _withdraw_news(self) -> None:
+        """Takes back an announcement still waiting to be said. What it was
+        about stays in `_waiting`."""
+        news = self._news
+        if news is not None and not news.done():
+            news.cancel()
+            await asyncio.wait({news}, timeout=1.0)
+
+    async def _quiet_moment(self) -> None:
+        """Until no message waits for his yes, and he wasn't told just now."""
+        while True:
+            if (draft := self._open_draft()) is not None:
+                left = draft.at + self._DRAFT_S - time.monotonic()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._settled.wait(), max(left, 0.01))
+            elif (
+                self._news_at is not None
+                and (left := self._news_at + self._NEWS_EVERY_S - time.monotonic()) > 0
+            ):
+                await asyncio.sleep(left)
+            else:
+                return
+
+    async def _heard(self, messages: list[Message]) -> None:
+        """He asked and was read these: they are no news any more."""
+        fresh = [m for m in messages if self._unheard(m) in (None, "pending")]
+        if not fresh:
+            return
+        for m in fresh:
+            self._waiting.pop(m.id, None)
+        await self._mark_announced(fresh)
+        await self._withdraw_news()  # it may name them; `_announce` says the rest
+
     async def _announce(self) -> None:
         """Tells him who wrote, in one line for everything he hasn't been
         told about, once someone can hear it, however long that takes.
@@ -473,8 +622,20 @@ class WhatsAppSkill:
         """
         assert self._logger is not None
         assert self._ctx is not None
+        if self._news_held:
+            return  # one waits already, and will tell of these too
+        self._news_held = True
+        try:
+            await self._quiet_moment()
+        finally:
+            self._news_held = False
         batch = sorted(
-            (m for m in self._waiting.values() if self._who(m.phone)), key=lambda m: m.sent_at
+            (
+                m
+                for m in self._waiting.values()
+                if self._who(m.phone) and m.id not in self._announced
+            ),
+            key=lambda m: m.sent_at,
         )
         if not batch:
             return
@@ -487,17 +648,31 @@ class WhatsAppSkill:
         fields = {"contacts": list(senders), "messages": len(batch)}
         await self._logger.ainfo("whatsapp.announcing", **fields)
         self._announcing += 1
-        try:
-            outcome = await self._ctx.inject_turn_and_wait(
+        news = asyncio.ensure_future(
+            self._ctx.inject_turn_and_wait(
                 came_prompt(list(senders.values()), self._language, self._prefix),
                 dedup_key="whatsapp.messages",
                 priority=InjectPriority.NORMAL,
                 expires_after=None,
             )
+        )
+        self._news = news
+        try:
+            await asyncio.wait({news})
+        except asyncio.CancelledError:  # the skill is going away
+            news.cancel()
+            raise
         finally:
             self._announcing -= 1
+        if news.cancelled():  # `_withdraw_news`
+            await self._logger.ainfo("whatsapp.news_withdrawn", **fields)
+            if self._waiting and not self._announcing and not self._closing:
+                self._spawn(self._announce(), "announce")
+            return
+        outcome = news.result()
         heard = outcome is InjectOutcome.DELIVERED
         if heard:
+            self._news_at = time.monotonic()
             for m in batch:
                 self._waiting.pop(m.id, None)
             await self._mark_announced(batch)
@@ -587,13 +762,13 @@ class WhatsAppSkill:
 
         name = arg("name")
         tool = tool_name.removeprefix("whatsapp_")
-        if tool in ("send_message", "add_contact", "remove_contact") and not name:
+        if tool in ("send_message", "confirm_send", "add_contact", "remove_contact") and not name:
             return _error(f"{tool_name} requires a non-empty `name` argument")
         match tool:
             case "send_message":
                 return await self._send_message(name.lower(), arg("text"))
             case "confirm_send":
-                return await self._confirm_send(arg("answer"))
+                return await self._confirm_send(name.lower(), arg("answer"))
             case "read_messages":
                 return await self._read_messages(name)
             case "play_voice_message":
@@ -667,54 +842,132 @@ class WhatsAppSkill:
             return exc
         return None if health.paired and health.connected else ServiceError("not_connected")
 
+    def _recipient(self, asked: str) -> str | None:
+        """Who a message is for. Stricter than for reading: "la esposa de
+        Mario" is not Mario."""
+        key = contact_key(asked, self._contacts)
+        if key is None:
+            return None
+        extra = set(fold_name(asked).split()) - set(fold_name(key).split()) - _AROUND_A_NAME
+        return None if extra else key
+
+    def _set_draft(self, draft: _Draft | None) -> None:
+        self._draft = draft
+        if draft is None:
+            self._settled.set()
+        else:
+            self._settled.clear()
+
+    def _open_draft(self) -> _Draft | None:
+        """The message waiting for his yes, if it still is."""
+        draft = self._draft
+        if draft is not None and time.monotonic() - draft.at > self._DRAFT_S:
+            self._set_draft(None)
+            return None
+        return draft
+
+    def _already_sent(self, key: str, body: str | None = None) -> bool:
+        last = self._sent
+        return (
+            last is not None
+            and last.contact == key
+            and (body is None or last.text == body)
+            and time.monotonic() - last.at < self._DRAFT_S
+        )
+
     async def _send_message(self, asked: str, body: str) -> ToolResult:
-        assert self._client is not None
+        """Reads the message back and asks. Never sends: the instructions
+        alone let one of three go out unasked (2026-12-13), and a message to
+        his family can't be taken back."""
         assert self._logger is not None
         if not body:
             return _error(text("empty_message", self._language))
-        key = contact_key(asked, self._contacts)
+        key = self._recipient(asked)
         if key is None:
             return await self._missing_contact(asked, "send_message")
         if len(body) > _MAX_CHARS:
             await self._logger.ainfo("whatsapp.send_too_long", contact=key, chars=len(body))
             return _error(text("too_long", self._language, chars=len(body)))
-        # Never sent from here. The instructions alone let one of three go
-        # out unasked (2026-12-13), and a message to his family can't be
-        # taken back.
-        self._draft = _Draft(contact=key, text=body, at=time.monotonic())
-        await self._logger.ainfo("whatsapp.send_asked", contact=key, chars=len(body))
+        if self._already_sent(key, body):
+            # His next press cut off "ya se lo mandé", so he asks again.
+            await self._logger.ainfo("whatsapp.send_held", why="already_sent", contact=key)
+            return self._say("sent_already", reason="already_sent", name=spoken_name(key))
+        first = self._open_draft()
+        if (
+            first is not None
+            and (first.contact, first.text) != (key, body)
+            and time.monotonic() - first.at < self._BREATH_S
+        ):
+            await self._logger.ainfo("whatsapp.send_held", why="one_at_a_time", contact=key)
+            return _error(
+                text(
+                    "one_at_a_time",
+                    self._language,
+                    first=spoken_name(first.contact),
+                    second=spoken_name(key),
+                    p=self._prefix,
+                )
+            )
+        return await self._ask_to_send(key, body)
+
+    async def _ask_to_send(self, key: str, body: str) -> ToolResult:
+        assert self._logger is not None
         shown = body if body[-1] in ".!?…" else f"{body}."
         ask = say("send_ask", self._language, name=spoken_name(key), text=shown)
-        return _result({"ok": False, "sent": False, "then": ask, "on_yes": "confirm_send"})
+        wait = max(self._ANSWER_S, len(shown) / self._SAID_PER_S) if self._ANSWER_S else 0.0
+        self._set_draft(_Draft(contact=key, text=body, at=time.monotonic(), wait=wait))
+        # Its "¿te leo el mensaje?" right after "¿Lo mando?" would leave one
+        # "sí" for two questions. Said once this is settled.
+        await self._withdraw_news()
+        await self._logger.ainfo("whatsapp.send_asked", contact=key, chars=len(body))
+        return _result(
+            {
+                "ok": False,
+                "sent": False,
+                "then": ask,
+                "on_yes": f"{self._prefix}confirm_send",
+                "name": key,
+            }
+        )
 
-    async def _confirm_send(self, answer: str) -> ToolResult:
-        """Send the message he was read, once he has had time to say yes."""
+    async def _confirm_send(self, asked: str, answer: str) -> ToolResult:
+        """Sends the message he was read, on his plain yes."""
         assert self._client is not None
         assert self._logger is not None
-        draft = self._draft
-        age = time.monotonic() - draft.at if draft is not None else 0.0
-        why = None
-        if draft is None or age > self._DRAFT_S:
-            why = "nothing_ready"
-        elif age < self._ANSWER_S:
-            why = "not_answered"  # the model asked and answered by itself
-        elif _NO.match(answer):
-            why = "said_no"
-        if draft is None or why is not None:
-            await self._logger.ainfo("whatsapp.send_held", why=why, age_s=round(age, 1))
-            if why == "not_answered" and draft is not None:
-                return await self._send_message(draft.contact, draft.text)
-            self._draft = None
-            return self._say("send_dropped" if why == "said_no" else "send_nothing", reason=why)
-        self._draft = None
+        draft = self._open_draft()
+        if draft is None:
+            key = self._recipient(asked)
+            done = key is not None and self._already_sent(key)
+            why = "already_sent" if done else "nothing_ready"
+            await self._logger.ainfo("whatsapp.send_held", why=why)
+            if done and key is not None:
+                return self._say("sent_already", reason=why, name=spoken_name(key))
+            return self._say("send_nothing", reason=why)
         key, body = draft.contact, draft.text
+        age = time.monotonic() - draft.at
+        if self._recipient(asked) != key:
+            held = "other_contact"
+        elif age < draft.wait:
+            held = "not_answered"  # the model asked and answered by itself
+        else:
+            held = _verdict(answer) or ""
+        if held:
+            await self._logger.ainfo("whatsapp.send_held", why=held, age_s=round(age, 1))
+            if held == "said_no":
+                self._set_draft(None)
+                return self._say("send_dropped", reason=held)
+            return await self._ask_to_send(key, body)
         if key not in self._contacts:  # removed meanwhile
+            self._set_draft(None)
             return await self._missing_contact(key, "confirm_send")
+        self._set_draft(None)  # before the wait: a second yes sends nothing
         try:
             sent_at = await self._client.send(self._contacts[key], body)
         except ServiceError as exc:
-            # "¿Lo intento otra vez?": his yes is for this same message.
-            self._draft = replace(draft, at=time.monotonic())
+            if exc.kind in ("failed", "timeout"):
+                # "¿Lo intento otra vez?": his yes is for this same message.
+                # Anything else ends there, and holds no news back.
+                self._set_draft(replace(draft, at=time.monotonic()))
             return await self._problem(
                 exc,
                 tool="confirm_send",
@@ -722,6 +975,7 @@ class WhatsAppSkill:
                 unsure="send_unsure",
                 name=spoken_name(key),
             )
+        self._sent = replace(draft, at=time.monotonic())
         await self._logger.ainfo("whatsapp.sent", contact=key, chars=len(body))
         return _result({"ok": True, "contact": key, "chars": len(body), "sent_at": sent_at})
 
@@ -769,6 +1023,7 @@ class WhatsAppSkill:
         await self._logger.ainfo(
             "whatsapp.read_messages", asked=asked[:60], found=len(found), shown=len(shown)
         )
+        await self._heard(shown)
         if not shown:
             return _result(
                 {"ok": True, "messages": [], "then": say("read_none", self._language, who=who)}
@@ -837,6 +1092,7 @@ class WhatsAppSkill:
                 "whatsapp.voice_undecodable", message_id=note.id, error=str(exc)
             )
             return self._say("voice_failed", name=display)
+        await self._heard([note])
         when = self._when(note)
         await self._logger.ainfo(
             "whatsapp.voice_ready",
