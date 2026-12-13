@@ -307,12 +307,11 @@ he stops talking.
   server's `set_volume`, never below 20 %, so he can't turn Huxley into
   silence). The app reports its real level (`system.volume`) at each
   connect and after each change, so "louder" steps from what the phone is
-  at, keys included, not from the last level the server sent. An answer that asks him something (a question, or "repíteme",
-  "dime", "dígame"... in either of its last two sentences) opens the mic
-  again with the same tone for 6 s, up to 3 times a press, so he can just
-  answer it. When nobody will listen to the answer (the third time, or the
-  link is gone), and when a follow-up hears nothing, the falling tone says
-  it is over. A radio or a book keeps playing
+  at, keys included, not from the last level the server sent. It listens only when he
+  presses, after a question too: he presses and answers. (Until v37 a
+  question opened the mic by itself; with people around, it heard the room
+  instead of him, and Mario found it annoying: 2026-12-13.) A radio or a
+  book keeps playing
   until it ends or the next hold. The session ends 3 s after the last sound
   (a reminder that fires at the turn's end gets heard), or at once when a
   call starts ringing.
@@ -439,8 +438,7 @@ samples, the decoder's out_hz; once per app start), `talk.connected`,
 libopus), `talk.opus_encode_failed`, `talk.opus_decode_failed`,
 `talk.opus_disabled`, `talk.state`,
 `talk.speech_start`, `talk.end` (`why` = silence, no_speech, max_length,
-mic_silenced, mic_failed; speech, floor and peak dB), `talk.follow_up`,
-`talk.follow_up_skipped`, `talk.volume` (level, index), `talk.lost_twice`, `talk.no_ack`,
+mic_silenced, mic_failed; speech, floor and peak dB), `talk.volume` (level, index), `talk.lost_twice`, `talk.no_ack`,
 `talk.call` (status, count and match score only, never names), `talk.call_cancelled`,
 `talk.dial`, `talk.press_dropped`, `talk.refused`, `talk.no_answer`,
 `talk.closed` (why), `talk.ws_open` (ms to the open socket, even when the
