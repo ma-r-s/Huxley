@@ -22,8 +22,15 @@ TOOLS: dict[str, dict[str, str]] = {
             "contactos. Úsalo cuando el usuario quiera mandar un recado escrito -- ej. "
             "'manda un mensaje a mi hija diciéndole que ya almorcé'. El mensaje llega "
             "al teléfono de la persona como un texto normal de WhatsApp. "
+            "No lo manda todavía: te da la pregunta que debes hacerle. "
             "Contactos disponibles: {contacts}."
         ),
+        "confirm_send": (
+            "Manda el mensaje que acabas de leerle con `send_message`. Solo cuando haya "
+            "contestado que sí a '¿Lo mando?'. Si dijo que no, o contestó otra cosa, no la "
+            "llames: con un cambio, llama otra vez a `send_message`."
+        ),
+        "confirm_answer": "Lo que contestó, con sus palabras.",
         "send_name": "Nombre (en minúsculas) del contacto destinatario.",
         "send_text": "Texto del mensaje a enviar, hasta 4096 caracteres.",
         "read_messages": (
@@ -71,8 +78,15 @@ TOOLS: dict[str, dict[str, str]] = {
             "Send a text message on WhatsApp to a contact from the list. Use when the user "
             "wants to send a written note -- e.g. 'text my daughter that I already had lunch'. "
             "The message arrives on their phone as a normal WhatsApp text. "
+            "It isn't sent yet: you get the question to ask them. "
             "Available contacts: {contacts}."
         ),
+        "confirm_send": (
+            "Sends the message you just read out with `send_message`. Only once they answered "
+            "yes to 'Shall I send it?'. If they said no, or anything else, don't call it: for "
+            "a change, call `send_message` again."
+        ),
+        "confirm_answer": "What they answered, in their words.",
         "send_name": "Contact name (lowercase) to send the message to.",
         "send_text": "Body of the message, up to 4096 characters.",
         "read_messages": (
@@ -117,8 +131,15 @@ TOOLS: dict[str, dict[str, str]] = {
             "Envoie un message texte sur WhatsApp à un contact de la liste. À utiliser quand "
             "l'utilisateur veut envoyer un message écrit -- ex. 'envoie un message à ma fille "
             "pour lui dire que j'ai déjà mangé'. Le message arrive sur son téléphone comme un "
-            "message WhatsApp normal. Contacts disponibles : {contacts}."
+            "message WhatsApp normal. Il n'est pas encore envoyé : tu reçois la question à "
+            "lui poser. Contacts disponibles : {contacts}."
         ),
+        "confirm_send": (
+            "Envoie le message que tu viens de lire avec `send_message`. Seulement quand la "
+            "personne a répondu oui à « Je l'envoie ? ». Si elle a dit non, ou autre chose, "
+            "ne l'appelle pas : pour un changement, rappelle `send_message`."
+        ),
+        "confirm_answer": "Ce qu'elle a répondu, dans ses mots.",
         "send_name": "Nom du contact destinataire (en minuscules).",
         "send_text": "Corps du message, jusqu'à 4096 caractères.",
         "read_messages": (
@@ -196,6 +217,9 @@ LINES: dict[str, dict[str, str]] = {
         "unconfigured": "WhatsApp todavía no está configurado conmigo. Alguien tiene que hacerlo.",
         # One message.
         "not_on_whatsapp": "El número que tengo de {name} no tiene WhatsApp. ¿Me dices otro?",
+        "send_ask": "Le escribo a {name}: {text} ¿Lo mando?",
+        "send_nothing": "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?",
+        "send_dropped": "Listo, no lo mandé.",
         "send_unsure": "No sé si el mensaje a {name} alcanzó a salir. ¿Lo mando otra vez?",
         "send_failed": "No pude mandarle el mensaje a {name}. ¿Lo intento otra vez?",
         "read_none": "No tienes mensajes de {who} en los últimos siete días.",
@@ -209,6 +233,9 @@ LINES: dict[str, dict[str, str]] = {
         "unlinked": "Your WhatsApp got unlinked. Someone has to link it to me again.",
         "unconfigured": "WhatsApp isn't set up with me yet. Someone has to do it.",
         "not_on_whatsapp": "The number I have for {name} isn't on WhatsApp. Can you give me another?",
+        "send_ask": "To {name}: {text} Shall I send it?",
+        "send_nothing": "I have no message ready. Who is it for, and what shall I say?",
+        "send_dropped": "All right, I didn't send it.",
         "send_unsure": "I don't know if the message to {name} went out. Shall I send it again?",
         "send_failed": "I couldn't send the message to {name}. Shall I try again?",
         "read_none": "You have no messages from {who} in the last seven days.",
@@ -224,6 +251,9 @@ LINES: dict[str, dict[str, str]] = {
         "not_on_whatsapp": (
             "Le numéro que j'ai de {name} n'est pas sur WhatsApp. Tu m'en donnes un autre ?"
         ),
+        "send_ask": "J'écris à {name} : {text} Je l'envoie ?",
+        "send_nothing": "Je n'ai aucun message prêt. C'est pour qui, et je dis quoi ?",
+        "send_dropped": "D'accord, je ne l'ai pas envoyé.",
         "send_unsure": "Je ne sais pas si le message à {name} est parti. Je le renvoie ?",
         "send_failed": "Je n'ai pas pu envoyer le message à {name}. Je réessaie ?",
         "read_none": "Tu n'as pas de messages de {who} ces sept derniers jours.",

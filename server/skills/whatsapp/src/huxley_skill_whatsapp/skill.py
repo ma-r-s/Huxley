@@ -36,6 +36,7 @@ import re
 import sys
 import time
 from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -120,6 +121,17 @@ _CONFIG_SCHEMA: dict[str, Any] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class _Draft:
+    contact: str
+    text: str
+    at: float  # monotonic
+
+
+# An answer that starts like this is no yes, whatever the model made of it.
+_NO = re.compile(r"^\W*(no|nada|espera|mejor|cancela|para|déjalo|wait|stop|non|attends)\b", re.I)
+
+
 def _masked(phone: str) -> str:
     return f"...{phone[-4:]}"
 
@@ -136,6 +148,10 @@ class WhatsAppSkill:
     # On the first start there is no record of what he heard: only this much
     # of the past is new, not a week of an account's history.
     _FIRST_RUN_HOURS: ClassVar[int] = 6
+    # A yes needs the question said and a press: sooner isn't his. Later
+    # than _DRAFT_S, "sí" is about something else.
+    _ANSWER_S: ClassVar[float] = 3.0
+    _DRAFT_S: ClassVar[float] = 180.0
     # An announcement the framework gave up on is said again after this.
     _AGAIN_S: ClassVar[float] = 600.0
 
@@ -169,6 +185,7 @@ class WhatsAppSkill:
         self._announced: dict[str, datetime] = {}  # id -> when it was sent
         self._gathering: set[str] = set()  # ids in a burst that isn't over
         self._waiting: dict[str, Message] = {}  # he hasn't been told yet
+        self._draft: _Draft | None = None  # read back to him, not sent
         self._announcing = 0  # announcements whose fate isn't known
         self._catch_up_lock = asyncio.Lock()
 
@@ -201,6 +218,7 @@ class WhatsAppSkill:
 
         return [
             tool("send_message", ["name", "text"], {"name": "send_name", "text": "send_text"}),
+            tool("confirm_send", ["answer"], {"answer": "confirm_answer"}),
             tool("read_messages", [], {"name": "read_name"}),
             tool("play_voice_message", [], {"name": "play_name"}),
             tool("add_contact", ["name", "phone"], {"name": "add_name", "phone": "add_phone"}),
@@ -574,6 +592,8 @@ class WhatsAppSkill:
         match tool:
             case "send_message":
                 return await self._send_message(name.lower(), arg("text"))
+            case "confirm_send":
+                return await self._confirm_send(arg("answer"))
             case "read_messages":
                 return await self._read_messages(name)
             case "play_voice_message":
@@ -658,12 +678,46 @@ class WhatsAppSkill:
         if len(body) > _MAX_CHARS:
             await self._logger.ainfo("whatsapp.send_too_long", contact=key, chars=len(body))
             return _error(text("too_long", self._language, chars=len(body)))
+        # Never sent from here. The instructions alone let one of three go
+        # out unasked (2026-12-13), and a message to his family can't be
+        # taken back.
+        self._draft = _Draft(contact=key, text=body, at=time.monotonic())
+        await self._logger.ainfo("whatsapp.send_asked", contact=key, chars=len(body))
+        shown = body if body[-1] in ".!?…" else f"{body}."
+        ask = say("send_ask", self._language, name=spoken_name(key), text=shown)
+        return _result({"ok": False, "sent": False, "then": ask, "on_yes": "confirm_send"})
+
+    async def _confirm_send(self, answer: str) -> ToolResult:
+        """Send the message he was read, once he has had time to say yes."""
+        assert self._client is not None
+        assert self._logger is not None
+        draft = self._draft
+        age = time.monotonic() - draft.at if draft is not None else 0.0
+        why = None
+        if draft is None or age > self._DRAFT_S:
+            why = "nothing_ready"
+        elif age < self._ANSWER_S:
+            why = "not_answered"  # the model asked and answered by itself
+        elif _NO.match(answer):
+            why = "said_no"
+        if draft is None or why is not None:
+            await self._logger.ainfo("whatsapp.send_held", why=why, age_s=round(age, 1))
+            if why == "not_answered" and draft is not None:
+                return await self._send_message(draft.contact, draft.text)
+            self._draft = None
+            return self._say("send_dropped" if why == "said_no" else "send_nothing", reason=why)
+        self._draft = None
+        key, body = draft.contact, draft.text
+        if key not in self._contacts:  # removed meanwhile
+            return await self._missing_contact(key, "confirm_send")
         try:
             sent_at = await self._client.send(self._contacts[key], body)
         except ServiceError as exc:
+            # "¿Lo intento otra vez?": his yes is for this same message.
+            self._draft = replace(draft, at=time.monotonic())
             return await self._problem(
                 exc,
-                tool="send_message",
+                tool="confirm_send",
                 otherwise="send_failed",
                 unsure="send_unsure",
                 name=spoken_name(key),

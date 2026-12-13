@@ -41,6 +41,7 @@ async def test_the_tools_are_telegrams_plus_voice_and_no_calls(house: House) -> 
     skill = await house.boot()
     assert [t.name for t in skill.tools] == [
         "send_message",
+        "confirm_send",
         "read_messages",
         "play_voice_message",
         "add_contact",
@@ -79,17 +80,30 @@ async def test_with_telegram_in_the_persona_the_names_dont_clash(
     registry.register(WhatsAppSkill())  # raises on a clash
     assert "whatsapp_send_message" in registry.tool_names
     await house.boot()
-    out = await house.call("whatsapp_send_message", name="pablo", text="SECRET")
+    out = await send(house, "pablo", "SECRET", prefix="whatsapp_")
     assert out["ok"] and house.service.sent == [{"to": PABLO, "text": "SECRET"}]
     # What he is told names the tools as the model has them.
     out = await house.call("whatsapp_add_contact", name="ana", phone="3001234567")
     assert "whatsapp_add_contact" in out["then"]
 
 
+async def send(house: House, name: str, text: str, prefix: str = "") -> dict[str, Any]:
+    """Ask, and his yes."""
+    asked = await house.call(f"{prefix}send_message", name=name, text=text)
+    if not asked.get("on_yes"):
+        return asked
+    house.skill._ANSWER_S = 0
+    return await house.call(f"{prefix}confirm_send", answer="sí")
+
+
 async def test_send_message(house: House) -> None:
     await house.boot()
     # A first name finds the contact, as with Telegram.
     out = await house.call("send_message", name="Marta", text="SECRET ya almorcé")
+    assert not out["ok"] and house.service.sent == []
+    assert said(out) == "Le escribo a Marta Ruiz: SECRET ya almorcé. ¿Lo mando?"
+    house.skill._ANSWER_S = 0
+    out = await house.call("confirm_send", answer="sí")
     assert out == {
         "ok": True,
         "contact": "marta ruiz",
@@ -97,6 +111,35 @@ async def test_send_message(house: House) -> None:
         "sent_at": "2026-12-13T15:00:00Z",
     }
     assert house.service.sent == [{"to": MARTA, "text": "SECRET ya almorcé"}]
+
+
+async def test_nothing_is_sent_without_his_yes(house: House) -> None:
+    await house.boot()
+    nothing = "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?"
+    assert said(await house.call("confirm_send", answer="sí")) == nothing
+    # The model asking and answering by itself, in one breath.
+    await house.call("send_message", name="pablo", text="SECRET")
+    out = await house.call("confirm_send", answer="sí")
+    assert said(out) == "Le escribo a Pablo: SECRET. ¿Lo mando?"
+    assert house.last("whatsapp.send_held")["why"] == "not_answered"
+    house.skill._ANSWER_S = 0
+    # A no the model took for a yes.
+    for no in ("No, mejor no", "¡no!", "Espera"):
+        await house.call("send_message", name="pablo", text="SECRET")
+        assert said(await house.call("confirm_send", answer=no)) == "Listo, no lo mandé."
+    assert said(await house.call("confirm_send", answer="sí")) == nothing  # and it is gone
+    # A yes long after is about something else.
+    await house.call("send_message", name="pablo", text="SECRET")
+    house.skill._DRAFT_S = -1
+    assert said(await house.call("confirm_send", answer="sí")) == nothing
+    assert house.service.sent == []
+    house.skill._DRAFT_S = 180
+    # A change replaces it, and one yes sends one message.
+    await house.call("send_message", name="pablo", text="voy mañana")
+    await house.call("send_message", name="pablo", text="voy el martes")
+    assert (await house.call("confirm_send", answer="sí, mándalo"))["ok"]
+    assert said(await house.call("confirm_send", answer="sí")) == nothing
+    assert [m["text"] for m in house.service.sent] == ["voy el martes"]
 
 
 async def test_send_message_he_must_complete(house: House) -> None:
@@ -146,7 +189,7 @@ async def test_send_message_refused(
     await house.boot()
     house.service.fail["POST /messages"] = status
     house.service.fail_body["POST /messages"] = body
-    out = await house.call("send_message", name="pablo", text="SECRET")
+    out = await send(house, "pablo", "SECRET")
     assert (out["ok"], out["reason"], said(out)) == (False, reason, line)
     # A question waits for his answer; anything else ends there.
     assert ("hasta que responda" in out["then"]) == line.endswith("?")
@@ -510,7 +553,7 @@ async def test_the_service_down_never_disables_the_skill(house: House) -> None:
     await until(lambda: house.count("whatsapp.state"), "the state")
     assert house.last("whatsapp.state")["state"] == "down"
     line = "Ahora mismo no puedo usar WhatsApp. Prueba otra vez en un rato."
-    assert said(await house.call("send_message", name="pablo", text="hola")) == line
+    assert said(await send(house, "pablo", "hola")) == line
     assert said(await house.call("read_messages")) == line
     assert said(await house.call("play_voice_message")) == line
     assert (await house.call("list_contacts"))["contacts"] == ["marta ruiz", "pablo"]
@@ -518,7 +561,7 @@ async def test_the_service_down_never_disables_the_skill(house: House) -> None:
     await house.service.start()
     await until(lambda: house.turns.said, "what came meanwhile")
     assert house.last("whatsapp.state")["state"] == "up"
-    assert (await house.call("send_message", name="pablo", text="hola"))["ok"]
+    assert (await send(house, "pablo", "hola"))["ok"]
 
 
 async def test_it_reconnects_and_tells_what_it_missed(house: House) -> None:
@@ -537,7 +580,7 @@ async def test_not_linked_yet_then_linked(house: House) -> None:
     house.service.paired = house.service.connected = False
     await house.boot()
     assert house.last("whatsapp.state")["state"] == "unlinked"
-    out = await house.call("send_message", name="pablo", text="hola")
+    out = await send(house, "pablo", "hola")
     assert (out["reason"], said(out)[:26]) == ("unlinked", "Tu WhatsApp se desvinculó.")
     house.service.paired = house.service.connected = True
     house.service.store(MARTA, "hola")
@@ -554,7 +597,7 @@ async def test_logged_out(house: House) -> None:
     await house.service.event({"type": "logged_out"})
     await until(lambda: house.last("whatsapp.state")["state"] == "unlinked", "logged out")
     assert house.last("whatsapp.state")["why"] == "logged_out"
-    out = await house.call("send_message", name="pablo", text="hola")
+    out = await send(house, "pablo", "hola")
     assert out["reason"] == "unlinked"
 
 

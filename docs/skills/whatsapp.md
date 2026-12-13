@@ -17,7 +17,8 @@ Only saved contacts are announced or read. A stranger's message is logged (the l
 
 | Tool | What it does |
 | --- | --- |
-| `send_message(name, text)` | Sends a text, up to 4096 characters. `name` is matched as in the Telegram skill: exact, or the only contact that fits. |
+| `send_message(name, text)` | Prepares a text, up to 4096 characters, and returns the question to ask: «Le escribo a Marta: ya almorcé. ¿Lo mando?». Never sends. `name` is matched as in the Telegram skill: exact, or the only contact that fits. |
+| `confirm_send(answer)` | Sends what was just read out. Refused when nothing is ready or the question is over 3 min old (`nothing_ready`), when it comes within 3 s of the question (`not_answered`: the model answering itself), or when `answer` starts with a no (`said_no`). Logged `whatsapp.send_held why=`. With the instructions alone, the model sent one of three unasked (2026-12-13). |
 | `read_messages(name?)` | Up to six messages from the last seven days, read or not; three per person unless he asked for one person. A photo, video or document is named, with its caption, never described. |
 | `play_voice_message(name?)` | Plays the latest voice note (of that person, or of anyone). It is fetched and decoded with `ffmpeg` before the model speaks, so a note that can't be played is an answer, not a silence. A press or a reminder pauses it; it goes on from two seconds before. |
 | `add_contact(name, phone)` | Saves a number, checked against its country's numbering plan, and reads back what was saved. |
