@@ -100,15 +100,9 @@ def _make_activity(
 
 
 async def _drain(fm: FocusManager) -> None:
-    """Wait for the FocusManager's mailbox to empty — one tick should suffice
-    for a single event, but give several to let chained notifications settle.
-    """
-    for _ in range(20):
-        if fm._mailbox.empty():
-            await asyncio.sleep(0)  # let the handler finish awaits
-            if fm._mailbox.empty():
-                return
-        await asyncio.sleep(0.005)
+    """Wait until every queued event has been handled, however busy the
+    machine: an empty mailbox only means the last one was picked up."""
+    await asyncio.wait_for(fm._mailbox.join(), timeout=5)
 
 
 @pytest.fixture
