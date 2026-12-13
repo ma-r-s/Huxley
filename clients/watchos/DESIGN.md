@@ -89,7 +89,11 @@ buzz is the only way to know.
   new Control row, **Talk to Huxley**.
 - **Complications** (circular, corner, inline): open Huxley. The rectangular one (Smart
   Stack, Modular faces) opens it listening.
-- **Digital Crown**: Huxley's volume, a slim level beside the Crown while it turns. It stops
+- **Digital Crown**: Huxley's volume, from the first moment (the screen takes the Crown's focus
+  itself; without that nothing moved until a touch). While it turns, a slim level with a speaker
+  shows beside the Crown, filling up as it gets louder, ending above the words. It is the only
+  mark: watchOS's own green one is a scroll position, going down as the volume goes up, and
+  `scrollIndicators(.hidden)` is what hides it (`digitalCrownAccessory(.hidden)` doesn't). It stops
   at 10 %: a brushed Crown must never leave every reply silent. The level goes to the server
   (`client_event system.volume`) after each hello and once the Crown settles, so "louder"
   steps from it, not from whatever another device left there.

@@ -11,6 +11,8 @@ struct TalkView: View {
     @State private var crown: Double = 1
     @State private var crownShown = false
     @State private var crownHide: Task<Void, Never>?
+    /// The Crown goes to what has focus, and nothing had it until the first touch.
+    @FocusState private var crownFocus: Bool
 
     private var phase: TalkPhase { model.talk.phase }
 
@@ -56,16 +58,29 @@ struct TalkView: View {
                 down ? model.touchDown() : model.touchUp()
             }
             .overlay(alignment: .bottom) { doubleTapTarget }
-            .overlay(alignment: .trailing) { volumeBar }
+            .overlay {
+                // By the Crown, under the clock: lower down it would touch the words.
+                GeometryReader { area in
+                    volumeBar(height: (area.size.height * 0.36).rounded())
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .allowsHitTesting(false)
+            }
             // The Digital Crown sets Huxley's voice volume.
             .focusable()
+            .focused($crownFocus)
             .focusEffectDisabled()
             .digitalCrownRotation(
                 $crown, from: TalkModel.minVolume, through: 1, by: 0.05, sensitivity: .low, isContinuous: false,
                 isHapticFeedbackEnabled: true
             )
+            // watchOS draws its own green mark by the Crown, a scroll position: it goes down as
+            // the volume goes up, against volumeBar. This hides it; digitalCrownAccessory(.hidden)
+            // doesn't (it's for a custom accessory).
+            .scrollIndicators(.hidden)
             .onAppear {
                 crown = model.volume
+                crownFocus = true
                 #if DEBUG
                     if UserDefaults.standard.bool(forKey: "sheet") { showConversation = true }
                 #endif
@@ -140,18 +155,25 @@ struct TalkView: View {
         .animation(.easeOut(duration: 0.25), value: phase)
     }
 
-    /// A slim level beside the Crown while it turns.
-    private var volumeBar: some View {
-        Capsule()
-            .fill(Theme.cream.opacity(0.25))
-            .frame(width: 5, height: 64)
-            .overlay(alignment: .bottom) {
-                Capsule().fill(Theme.cream).frame(width: 5, height: max(5, 64 * crown))
-            }
-            .padding(.trailing, 4)
-            .opacity(crownShown ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: crownShown)
-            .accessibilityHidden(true)
+    /// The volume beside the Crown while it turns: fills upward as it gets louder, with a
+    /// speaker so it can't be taken for anything else.
+    private func volumeBar(height: CGFloat) -> some View {
+        VStack(spacing: 5) {
+            Capsule()
+                .fill(Theme.cream.opacity(0.28))
+                .frame(width: 6, height: height)
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(Theme.cream).frame(width: 6, height: max(6, height * crown))
+                        .animation(.easeOut(duration: 0.12), value: crown)
+                }
+            Image(systemName: "speaker.wave.3.fill", variableValue: crown)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.cream)
+        }
+        .padding(.trailing, 5)
+        .opacity(crownShown ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: crownShown)
+        .accessibilityHidden(true)
     }
 
     private func showVolume() {
