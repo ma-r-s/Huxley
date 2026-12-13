@@ -179,6 +179,7 @@ public class KeeperService extends AccessibilityService {
         Guard.ensure(this, "connected"); // no-op unless the setting was rewritten meanwhile
         report("connected");
         sayReady();
+        UpdateJob.arm(this, log);
         schedule("connected", FIRST_CHECK_MS);
         // Backup for the first check: a Handler delay only counts awake time.
         setTick(FIRST_CHECK_MS + 15_000);

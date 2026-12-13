@@ -152,6 +152,20 @@ A device that can't hold the voice socket (an app on the user's phone) sends an 
 
 Events in use: `phone.status` ([skills/phone.md](./skills/phone.md)).
 
+## HTTP: `/companion`
+
+**Status**: built 2026-12-13 (T1.67, `huxley.server.companion`), for the phone app ([`clients/hotspot-keeper`](../clients/hotspot-keeper/)).
+
+A companion app (an app on the user's own phone) updates itself and hands in its log through the server, so it can be fixed with nobody near the phone. Same rules as `/firmware`: from any source, the **device token** decides (`Authorization: Bearer <HUXLEY_DEVICE_TOKEN>`; the event token is refused: the APK holds the device's); `401` otherwise, also with no token configured (`companion.refused`). `Cache-Control: no-store`.
+
+| Request | Answer |
+| --- | --- |
+| `GET /companion/manifest.json` | `200` `{"app": {"version_code", "url", "size", "sha256"} \| null, "log": "<id>" \| null}`. `app`: the offered build, `null` when none is offered or its file can't be read (logged). `log`: the id a wanted log should come back under. |
+| `GET /companion/<version_code>.apk` | The offered build's file; `404` for any other. |
+| `GET /companion/log?id=&part=&parts=&data=` | Takes slice `part` of `parts` (at most 64) of one gzip file, base64url, at most 12 KB decoded. `id`: letters, digits, `_` and `-`, at most 40. `200` `{"ok": true}`, `400` for anything else. The last slice of a wanted log ends the request for it. |
+
+**Files**: `<server cwd>/companion/` (gitignored; on the Pi `~/huxley/server/runtime/companion/`): `<version_code>.apk`, `offer.json` = `{"version_code": N}`, `want-log` (an id), `logs/<id>.<part>-<parts>` (`cat` them in name order for the gzip; the newest 400 are kept). Written over ssh by `clients/hotspot-keeper/ota.sh`: there is no admin route. The phone installs only a build signed with its own app's key and newer than the one it runs, so this server can't make it run anything else. The APK carries the app's tokens, which is why it needs the device token.
+
 The phone's app in its assistant mode (T1.67, [skills/phone.md](./skills/phone.md)) is also an ordinary voice client: JSON PCM audio, `wake_word` when the `state` it is sent is `IDLE`, a press only once `CONVERSING`. It receives `server_event phone.call {id, name}` and answers `client_event phone.call_result {id, status, name?, candidates?}`.
 
 ## Message format

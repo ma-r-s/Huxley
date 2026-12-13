@@ -80,6 +80,7 @@ from huxley.server.auth import (
     header_secret_ok,
     local_origin,
 )
+from huxley.server.companion import CompanionService, is_companion_path
 from huxley.server.firmware import (
     ADMIN_HEADER,
     ADMIN_PREFIX,
@@ -681,6 +682,7 @@ class AudioServer:
         # token. None (tests, tools): `/firmware/*` and `/admin/*` are not
         # served.
         firmware_dir: Path | None = None,
+        companion_dir: Path | None = None,
         device_token: SecretStr | None = None,
         # The admin routes' secret (`HUXLEY_ADMIN_TOKEN`); None: any
         # `X-Huxley-Admin` value will do.
@@ -828,6 +830,9 @@ class AudioServer:
             FirmwareService(firmware_dir, device_token, link=self, admin_token=admin_token)
             if firmware_dir is not None
             else None
+        )
+        self._companion: CompanionService | None = (
+            CompanionService(companion_dir, device_token) if companion_dir is not None else None
         )
         # Production mode: a device token is configured. Without one every
         # connection keeps today's full behaviour (dev).
@@ -1105,6 +1110,8 @@ class AudioServer:
             return await self._firmware_response(connection, request, path, self._firmware)
         if path is not None and path.startswith(EVENTS_PREFIX):
             return await self._event_response(connection, request, path)
+        if self._companion is not None and path is not None and is_companion_path(path):
+            return await self._companion_response(connection, request, path, self._companion)
         if not _wants_websocket(request.headers):
             return _not_upgrade_response(connection, request, path)
         refused = self._upgrade_refusal(connection, request)
@@ -1192,6 +1199,27 @@ class AudioServer:
                 answer = await firmware.device_http(path, request.headers, remote)
         except Exception:
             logger.exception("firmware.http_failed", path=path[:200], remote=remote)
+            answer = HttpAnswer(HTTPStatus.INTERNAL_SERVER_ERROR, b'{"error": "internal error"}\n')
+        if answer.long_send:
+            self._long_sends = {c for c in self._long_sends if not c.transport.is_closing()}
+            self._long_sends.add(connection)
+        return _http_response(connection, answer)
+
+    async def _companion_response(
+        self,
+        connection: ServerConnection,
+        request: Request,
+        path: str,
+        companion: CompanionService,
+    ) -> Response:
+        """`/companion/*`: the companion app's updates and logs, from any
+        source with the device token. Never touches the voice session."""
+        remote = str(connection.remote_address)
+        try:
+            query = urlparse(request.path).query
+            answer = await companion.http(path, query, request.headers, remote)
+        except Exception:
+            logger.exception("companion.http_failed", path=path[:64], remote=remote)
             answer = HttpAnswer(HTTPStatus.INTERNAL_SERVER_ERROR, b'{"error": "internal error"}\n')
         if answer.long_send:
             self._long_sends = {c for c in self._long_sends if not c.transport.is_closing()}

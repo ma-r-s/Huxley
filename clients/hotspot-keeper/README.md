@@ -121,6 +121,31 @@ silences it. Log: `battery.say what= pct=`, `voice.say clip=`,
 (`scripts/render_persona_clip.py abuelos phone_battery_low`), packed by
 `build.sh`. Rules tested by `tests/BatteryVoiceTest.java`, that day included.
 
+## Updates and logs with no cable
+
+adb over Tailscale (below) is lost at every restart, and only a cable brings
+it back. This survives restarts: about every 15 min `UpdateJob` asks the
+server (`/companion`, docs/protocol.md) which build to run and installs it
+with no tap, and hands in its log when asked and once a day.
+
+```bash
+VERSION_CODE=29 ./build.sh && ./ota.sh offer   # the phone installs it within about 30 min
+./ota.sh log                                   # ask for its log; prints it when it arrives
+./ota.sh status                                # what is offered, what it last sent
+./ota.sh withdraw                              # offer nothing
+```
+
+- Its own process: a build that crashes at start can still be replaced
+  (tried on a simulated phone, 2026-12-13). A build that fails to install
+  three times is left alone.
+- Never during a call, while he talks or while something plays.
+- Android only takes a build signed with the same key (`~/.android/hotspot-keeper.jks`:
+  **back it up**, without it nothing can be updated) and with a higher
+  `VERSION_CODE`. To go back, build the old code with a higher number.
+- Log: `update.armed`, `update.install from= to=`, `update.installed`,
+  `update.refused status=`, `update.needs_tap` (the phone wanted a tap: the
+  dialog is never shown), `log.sent id=`.
+
 ## Sound he can't lose
 
 - **Ringer:** every check (15 min at most) puts the ringer back to the

@@ -11,6 +11,7 @@ public class BootReceiver extends BroadcastReceiver {
         boolean reenabled = Guard.ensure(context, "boot");
         new KeeperLog(context).i("boot service_connected=" + (KeeperService.instance != null)
                 + " reenabled=" + reenabled);
+        UpdateJob.arm(context, new KeeperLog(context));
         if (KeeperService.instance == null) Ticks.arm(context, Ticks.FALLBACK_MS);
     }
 }

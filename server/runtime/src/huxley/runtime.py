@@ -133,6 +133,8 @@ class Runtime:
             # Firmware images live next to the server: `<cwd>/firmware/`
             # (gitignored; scripts/pi/README.md says how to offer one).
             firmware_dir=Path.cwd() / "firmware",
+            # The same for the app on the user's phone (huxley.server.companion).
+            companion_dir=Path.cwd() / "companion",
             device_token=config.device_token,
             admin_token=config.admin_token,
             connect_secret=config.connect_secret,

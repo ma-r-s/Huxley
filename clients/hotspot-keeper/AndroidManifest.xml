@@ -23,6 +23,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
+    <!-- Updates itself from the server with no tap (UpdateJob); install.sh
+         allows the app op. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- Assistant mode: falls back to Gemini only when it is installed. -->
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
@@ -117,6 +122,23 @@
         <receiver
             android:name=".TickReceiver"
             android:exported="false" />
+
+        <!-- Updates and logs from afar, in a process of its own: a build whose
+             main process crashes can still be replaced. -->
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:process=":update" />
+
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false"
+            android:process=":update">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- hotspot.sh: a check now. DUMP: the shell has it, other apps don't. -->
         <receiver

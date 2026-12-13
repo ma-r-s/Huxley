@@ -35,6 +35,7 @@ server/runtime/logs/
 logs/
 # Firmware images the server offers (.bin + .elf + offer.json)
 server/runtime/firmware/
+server/runtime/companion/
 
 # Persona-local data (audiobook library, sqlite DB) — large, user-provided
 server/personas/*/data/

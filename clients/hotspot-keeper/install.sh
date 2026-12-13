@@ -22,6 +22,9 @@ sh dumpsys deviceidle whitelist +$P >/dev/null
 # Other phones answer "Bad operation": harmless.
 for op in 10008 10020 10021; do sh appops set $P $op allow 2>/dev/null || true; done
 
+# Updates itself from the server, with no tap (UpdateJob).
+sh appops set $P REQUEST_INSTALL_PACKAGES allow
+
 # The guard: may rewrite the accessibility list (to switch its service back
 # on after a force-stop), and its notification listener, which the system
 # rebinds after a force-stop, is what brings the app back.
