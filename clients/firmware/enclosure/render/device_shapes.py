@@ -8,6 +8,7 @@ Views: hero (the talk side), front, back, xray, and "family" (all of them,
 today's HX-1 and a bank card, at one scale).
 """
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -63,10 +64,14 @@ PALETTES = {
 INSIDE = {
     "x_speaker": ((0.05, 0.05, 0.055), 0.4, 0.3),
     "x_cell": ((0.1, 0.42, 0.3), 0.35, 0.0),
-    "x_pcb": ((0.02, 0.22, 0.07), 0.4, 0.0),
     "x_chip": ((0.5, 0.5, 0.52), 0.3, 0.8),
     "x_jack": ((0.02, 0.02, 0.02), 0.35, 0.0),
     "x_switch": ((0.9, 0.35, 0.02), 0.4, 0.0),
+    "x_board": ((0.02, 0.22, 0.07), 0.4, 0.0),
+    "x_usb": ((0.62, 0.62, 0.64), 0.28, 1.0),
+    "x_steel": ((0.62, 0.62, 0.64), 0.28, 1.0),
+    "x_pot": ((0.16, 0.16, 0.18), 0.4, 0.2),
+    "x_dock": ((0.85, 0.5, 0.05), 0.35, 0.4),
     "x_antenna": ((0.85, 0.5, 0.05), 0.35, 0.4),
 }
 # Camera azimuth from straight at the front (+ = toward the talk side), height.
@@ -273,12 +278,11 @@ def shoot(sc, path, res):
     print("RENDERED", path)
 
 
-JACK = {  # centre of the jack (x, y, z mm), and which way it opens
-    "roll": ((52.0, 8.0, 88.0), 1),
-    "spine": ((36.0, 8.0, 0.0), -1),
-    "bar": ((40.0, 18.0, 133.0), 1),
-    "pocket": ((14.0, 8.5, 0.0), -1),
-}
+def jack_of(sid):
+    """The jack's mouth (x, y, z mm) and which way it opens, from the model."""
+    row = next(r for r in json.loads((SRC / "shapes.json").read_text()) if r["id"] == sid)
+    *at, way = row["jack"]
+    return at, int(way)
 
 
 def headset(at, way, u):
@@ -325,7 +329,7 @@ def lay(sid):
     top, meshes, lo, hi = load(sid)
     meshes = dress(sid, meshes)
     u = 0.001
-    at, way = JACK[sid]
+    at, way = jack_of(sid)
     extra = headset(at, way, u)
     # Front (-y) up: turn about x; then bring the jack end toward the camera.
     m = Matrix.Rotation(math.radians(-90), 4, "X")

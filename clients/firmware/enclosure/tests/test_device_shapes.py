@@ -2,7 +2,7 @@
 
 import pytest
 import trimesh
-from build123d import export_stl
+from build123d import Pos, export_stl
 from huxcase import device_shapes as ds
 
 
@@ -11,23 +11,56 @@ def shape(request):
     return request.param()
 
 
-def test_every_part_fits_inside_and_shares_no_room(shape):
+def part(shape, name):
+    return next(p for _, n, p in shape.parts if n == name)
+
+
+def test_every_part_fits_and_shares_no_room(shape):
     assert ds.check(shape) == []
 
 
-def test_the_board_has_the_area_its_parts_need(shape):
-    assert shape.board[0] * shape.board[1] >= ds.BOARD_NEED
+def test_nothing_a_shape_needs_was_left_out(shape):
+    # A fit check says nothing about a part nobody drew.
+    kinds = [k for k, _, _ in shape.parts]
+    for needed in ("speaker", "cell", "antenna", "jack", "usb", "key", "board", "room", "steel"):
+        assert needed in kinds, needed
+    names = [n for _, n, _ in shape.parts]
+    assert {"lte", "wifi", "esp32", "lte_modem", "sim"} <= set(names)
+    assert kinds.count("switch") >= 2  # one behind each end of the talk key
+    assert "pot" in kinds or "left_key_travel" in names  # a way to set the volume
+    assert ("dock" in kinds) == shape.dock
 
 
-def test_the_lte_antenna_keeps_its_distance_from_metal(shape):
-    # v2's floorplan accepted 4.6 mm to the nearest small metal; hold near it.
-    assert ds.numbers(shape)["lte_to_metal"][0] >= 4.4
+@pytest.mark.parametrize(
+    "name", ["jack", "usb", "right_switch_0", "right_key_travel", "lte_modem", "speaker"]
+)
+def test_the_check_notices_a_part_out_of_place(shape, name):
+    parts = shape.parts
+    try:
+        shape.parts = [(k, n, Pos(0, 0, 9) * p if n == name else p) for k, n, p in parts]
+        assert ds.check(shape)
+    finally:
+        shape.parts = parts
 
 
-def test_talk_key_is_on_the_right_side(shape):
+def test_talk_key_is_a_long_bar_on_the_right_side(shape):
     key = next(p for _, n, p in shape.skin if n == "talk_key")
     assert shape.size[0] + 2 < key.bounding_box().max.X  # proud, found by touch
-    assert key.bounding_box().size.Z >= 45
+    assert key.bounding_box().size.Z >= 32
+
+
+def test_talk_key_moves_far_enough_to_click_before_anything_stops_it(shape):
+    lip = part(shape, "right_key_travel").bounding_box()
+    switch = part(shape, "right_switch_0").bounding_box()
+    assert ds.KEY_TRAVEL >= 1.0
+    assert 0 <= lip.min.X - switch.max.X <= 0.5
+
+
+def test_spine_is_gripped_by_its_battery_not_by_its_key():
+    s = ds.spine()
+    cell = part(s, "cell").bounding_box()
+    key = next(p for _, n, p in s.skin if n == "talk_key").bounding_box()
+    assert cell.max.X < s.size[0] / 2 < key.min.X
 
 
 def test_printable_dummy_is_one_closed_solid(shape, tmp_path):
@@ -38,5 +71,5 @@ def test_printable_dummy_is_one_closed_solid(shape, tmp_path):
 
 
 def test_roll_stands_up_by_itself():
-    front, back = ds.stands(ds.roll(), 12.0)
+    front, back = ds.stands(ds.roll())
     assert front > 3 and back > 3
