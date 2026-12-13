@@ -131,79 +131,48 @@ class _Draft:
 
 
 # What he answered to "¿Lo mando?", as words without accents. A send can't be
-# taken back: anything but a plain yes asks again.
-_NO = frozenset(
-    ["no", "nunca", "tampoco", "cancela", "cancelalo", "dejalo", "non", "never", "cancel"]
-)
-_NOT_YET = frozenset(
-    [
-        "espera",
-        "espere",
-        "todavia",
-        "aun",
-        "despues",
-        "luego",
-        "manana",
-        "mejor",
-        "pero",
-        "lee",
-        "leelo",
-        "leemelo",
-        "leer",
-        "repite",
-        "repitelo",
-        "cambia",
-        "cambialo",
-        "quien",
-        "cual",
-        "cuando",
-        "como",
-        "wait",
-        "later",
-        "but",
-        "who",
-        "what",
-        "attends",
-    ]
-)
+# taken back, so it needs a yes and nothing else: a list of refusals always
+# has gaps ("sí, cancélelo"), a list of what a yes is made of only asks again.
 _YES = frozenset(
-    [
-        "si",
-        "sip",
-        "claro",
-        "dale",
-        "listo",
-        "bueno",
-        "ok",
-        "okey",
-        "okay",
-        "vale",
-        "hagale",
-        "hazlo",
-        "correcto",
-        "perfecto",
-        "mandalo",
-        "mandala",
-        "mandaselo",
-        "mandeselo",
-        "mandelo",
-        "envialo",
-        "enviaselo",
-        "enviale",
-        "yes",
-        "yeah",
-        "sure",
-        "send",
-        "oui",
-        "envoie",
-        "accord",
-    ]
+    """si sip claro dale dele listo bueno ok okey okay vale hagale hagalo hazlo correcto perfecto
+    exacto aja uju eso asi bien acuerdo una seguro obvio mandalo mandala mandale mandaselo mandelo
+    mandela mandele mandeselo manda mande envialo enviala enviale enviaselo envielo enviela
+    enviele envieselo envia envie yes yeah sure send oui envoie accord""".split()  # noqa: SIM905
 )
-# Said around a name without being part of it.
+_WITH_A_YES = frozenset(
+    """a al mi mis el la los las lo le se ya pues que por favor porfa gracias senor senora mija
+    mijo mijito mijita hija hijo huxley esta es de ese este mensaje whatsapp it please him her
+    them the message s il te vous plait""".split()  # noqa: SIM905
+)
+# These few say nothing alone: "eso", "bien", "una" need another yes word.
+_WEAK = frozenset({"eso", "asi", "bien", "acuerdo", "una"})
+_YES_PHRASES = ("de una", "de acuerdo", "esta bien", "eso es", "asi es", "d accord")
+_NO = frozenset({"no", "nunca", "tampoco", "cancela", "cancelalo", "cancelelo", "non", "never"})
+
+
+def _verdict(answer: str, contact: str = "") -> str | None:
+    """None for a plain yes; otherwise why it isn't one."""
+    said = " ".join(fold_name(answer.replace("'", " ")).split())
+    # "Cómo no" is a yes, and "mándelo no más" too.
+    said = (
+        f" {said} ".replace(" como no ", " si ").replace(" no mas ", " ").replace(" nomas ", " ")
+    )
+    words = said.split()
+    if _NO & set(words):
+        return "said_no"
+    rest = set(words) - _YES - _WITH_A_YES - set(fold_name(contact).split())
+    strong = (_YES - _WEAK) & set(words) or any(f" {p} " in said for p in _YES_PHRASES)
+    return None if strong and not rest and "?" not in answer else "unclear"
+
+
+# Said around a name without being part of it, and what he calls them.
 _AROUND_A_NAME = frozenset(
     [
         "a",
         "al",
+        "para",
+        "por",
+        "favor",
         "mi",
         "mis",
         "el",
@@ -221,16 +190,11 @@ _AROUND_A_NAME = frozenset(
         "mon",
     ]
 )
-
-
-def _verdict(answer: str) -> str | None:
-    """None for a plain yes; otherwise why it isn't one."""
-    words = fold_name(answer).split()
-    if _NO & set(words):
-        return "said_no"
-    if not _YES & set(words) or _NOT_YET & set(words) or "?" in answer or len(words) > 8:
-        return "unclear"
-    return None
+_KIN = frozenset(
+    """hija hijo hijita hijito nieta nieto tia tio prima primo hermana hermano sobrina sobrino
+    esposa esposo mama papa cunada cunado suegra suegro comadre compadre amiga amigo vecina
+    vecino ahijada ahijado madrina padrino""".split()  # noqa: SIM905
+)
 
 
 def _masked(phone: str) -> str:
@@ -296,6 +260,7 @@ class WhatsAppSkill:
         self._settled = asyncio.Event()  # no draft waits for his answer
         self._sent: _Draft | None = None  # the last one that went out
         self._news: asyncio.Task[InjectOutcome] | None = None  # waiting to be said
+        self._last_in: dict[str, float] = {}  # phone -> when they last wrote
         self._news_held = False  # an `_announce` waits for a quiet moment
         self._news_at: float | None = None  # when he was last told
         self._announcing = 0  # announcements whose fate isn't known
@@ -567,6 +532,7 @@ class WhatsAppSkill:
         )
         if skip is not None or who is None:
             return
+        self._last_in[message.phone] = time.monotonic()
         self._gathering.add(message.id)
         self._inbox.add(message.phone, spoken_name(who), message)
 
@@ -646,8 +612,7 @@ class WhatsAppSkill:
             when = message_day(m.sent_at.timestamp(), self._tz, lang_bucket(self._language))
             sender.messages.append((m, when))
         fields = {"contacts": list(senders), "messages": len(batch)}
-        await self._logger.ainfo("whatsapp.announcing", **fields)
-        self._announcing += 1
+        self._announcing += 1  # no await since the quiet moment: nothing got in between
         news = asyncio.ensure_future(
             self._ctx.inject_turn_and_wait(
                 came_prompt(list(senders.values()), self._language, self._prefix),
@@ -658,6 +623,7 @@ class WhatsAppSkill:
         )
         self._news = news
         try:
+            await self._logger.ainfo("whatsapp.announcing", **fields)
             await asyncio.wait({news})
         except asyncio.CancelledError:  # the skill is going away
             news.cancel()
@@ -845,11 +811,24 @@ class WhatsAppSkill:
     def _recipient(self, asked: str) -> str | None:
         """Who a message is for. Stricter than for reading: "la esposa de
         Mario" is not Mario."""
+        words = fold_name(asked).split()
+        # "mi hija Marta" is Marta; "la hija de Marta" isn't.
+        around = _AROUND_A_NAME if {"de", "del"} & set(words) else _AROUND_A_NAME | _KIN
+        named = [w for w in words if w not in around]
         key = contact_key(asked, self._contacts)
+        if key is None and named:
+            key = contact_key(" ".join(named), self._contacts)
         if key is None:
             return None
-        extra = set(fold_name(asked).split()) - set(fold_name(key).split()) - _AROUND_A_NAME
-        return None if extra else key
+        return None if set(words) - set(fold_name(key).split()) - around else key
+
+    def _names(self, asked: str, key: str) -> bool:
+        """Whether `asked` can be `key`: also a part two contacts share, once
+        he was asked about one of them."""
+        words = set(fold_name(asked).split()) - _AROUND_A_NAME
+        return self._recipient(asked) == key or (
+            bool(words) and words <= set(fold_name(key).split())
+        )
 
     def _set_draft(self, draft: _Draft | None) -> None:
         self._draft = draft
@@ -888,14 +867,14 @@ class WhatsAppSkill:
         if len(body) > _MAX_CHARS:
             await self._logger.ainfo("whatsapp.send_too_long", contact=key, chars=len(body))
             return _error(text("too_long", self._language, chars=len(body)))
-        if self._already_sent(key, body):
+        if self._already_sent(key, body) and not self._wrote_since(key):
             # His next press cut off "ya se lo mandé", so he asks again.
             await self._logger.ainfo("whatsapp.send_held", why="already_sent", contact=key)
             return self._say("sent_already", reason="already_sent", name=spoken_name(key))
         first = self._open_draft()
         if (
             first is not None
-            and (first.contact, first.text) != (key, body)
+            and first.contact != key  # the same one is a correction
             and time.monotonic() - first.at < self._BREATH_S
         ):
             await self._logger.ainfo("whatsapp.send_held", why="one_at_a_time", contact=key)
@@ -910,10 +889,19 @@ class WhatsAppSkill:
             )
         return await self._ask_to_send(key, body)
 
-    async def _ask_to_send(self, key: str, body: str) -> ToolResult:
+    def _wrote_since(self, key: str) -> bool:
+        """The contact answered after the last send: "sí" again is new."""
+        last = self._sent
+        wrote = self._last_in.get(self._contacts.get(key, ""))
+        return last is not None and wrote is not None and wrote > last.at
+
+    async def _ask_to_send(self, key: str, body: str, *, again: bool = False) -> ToolResult:
         assert self._logger is not None
         shown = body if body[-1] in ".!?…" else f"{body}."
-        ask = say("send_ask", self._language, name=spoken_name(key), text=shown)
+        line = "send_ask_again" if again else "send_ask"
+        ask = say(line, self._language, name=spoken_name(key), text=shown)
+        # "Ya se lo mandé" is about the last question he was asked, or false.
+        self._sent = None
         wait = max(self._ANSWER_S, len(shown) / self._SAID_PER_S) if self._ANSWER_S else 0.0
         self._set_draft(_Draft(contact=key, text=body, at=time.monotonic(), wait=wait))
         # Its "¿te leo el mensaje?" right after "¿Lo mando?" would leave one
@@ -945,18 +933,18 @@ class WhatsAppSkill:
             return self._say("send_nothing", reason=why)
         key, body = draft.contact, draft.text
         age = time.monotonic() - draft.at
-        if self._recipient(asked) != key:
+        if not self._names(asked, key):
             held = "other_contact"
         elif age < draft.wait:
             held = "not_answered"  # the model asked and answered by itself
         else:
-            held = _verdict(answer) or ""
+            held = _verdict(answer, key) or ""
         if held:
             await self._logger.ainfo("whatsapp.send_held", why=held, age_s=round(age, 1))
             if held == "said_no":
                 self._set_draft(None)
                 return self._say("send_dropped", reason=held)
-            return await self._ask_to_send(key, body)
+            return await self._ask_to_send(key, body, again=held == "unclear")
         if key not in self._contacts:  # removed meanwhile
             self._set_draft(None)
             return await self._missing_contact(key, "confirm_send")
@@ -968,6 +956,8 @@ class WhatsAppSkill:
                 # "¿Lo intento otra vez?": his yes is for this same message.
                 # Anything else ends there, and holds no news back.
                 self._set_draft(replace(draft, at=time.monotonic()))
+                # His yes let the news out while this was being sent.
+                await self._withdraw_news()
             return await self._problem(
                 exc,
                 tool="confirm_send",

@@ -233,7 +233,8 @@ system_prompt: |
   almorcé. ¿Lo mando?".
   - Son dos pasos. Primero `send_message`, con el nombre y el texto en sus
     palabras, sin agregar nada: no lo manda, te da la pregunta que le
-    haces. Después, solo si contesta que sí, `confirm_send`: ahí se manda.
+    haces. Después, solo si contesta que sí, `confirm_send` con
+    el nombre y lo que contestó, tal cual: ahí se manda.
   - Si corrige algo, otra vez `send_message` con el texto nuevo. Si dice
     que no, di solo "Listo, no lo mandé."
   - Di "Ya se lo mandé a Elsa" solo cuando `confirm_send` diga que se mandó.

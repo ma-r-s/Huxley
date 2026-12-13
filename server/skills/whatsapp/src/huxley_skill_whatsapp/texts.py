@@ -221,6 +221,7 @@ LINES: dict[str, dict[str, str]] = {
         # One message.
         "not_on_whatsapp": "El número que tengo de {name} no tiene WhatsApp. ¿Me dices otro?",
         "send_ask": "Le escribo a {name}: {text} ¿Lo mando?",
+        "send_ask_again": "Le escribo a {name}: {text} Dime sí o no: ¿lo mando?",
         "send_nothing": "No tengo ningún mensaje listo. ¿A quién le escribo, y qué le digo?",
         "send_dropped": "Listo, no lo mandé.",
         "sent_already": "Ese mensaje ya se lo mandé a {name}.",
@@ -238,6 +239,7 @@ LINES: dict[str, dict[str, str]] = {
         "unconfigured": "WhatsApp isn't set up with me yet. Someone has to do it.",
         "not_on_whatsapp": "The number I have for {name} isn't on WhatsApp. Can you give me another?",
         "send_ask": "To {name}: {text} Shall I send it?",
+        "send_ask_again": "To {name}: {text} Say yes or no: shall I send it?",
         "send_nothing": "I have no message ready. Who is it for, and what shall I say?",
         "send_dropped": "All right, I didn't send it.",
         "sent_already": "I already sent that one to {name}.",
@@ -257,6 +259,7 @@ LINES: dict[str, dict[str, str]] = {
             "Le numéro que j'ai de {name} n'est pas sur WhatsApp. Tu m'en donnes un autre ?"
         ),
         "send_ask": "J'écris à {name} : {text} Je l'envoie ?",
+        "send_ask_again": "J'écris à {name} : {text} Dis-moi oui ou non : je l'envoie ?",
         "send_nothing": "Je n'ai aucun message prêt. C'est pour qui, et je dis quoi ?",
         "send_dropped": "D'accord, je ne l'ai pas envoyé.",
         "sent_already": "Ce message, je l'ai déjà envoyé à {name}.",
