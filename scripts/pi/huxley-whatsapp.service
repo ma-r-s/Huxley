@@ -1,0 +1,23 @@
+# systemd USER unit for huxley-whatsapp (one person's WhatsApp, on localhost) on the Pi.
+# Install: cp scripts/pi/huxley-whatsapp.service ~/.config/systemd/user/huxley-whatsapp.service
+#          systemctl --user daemon-reload && systemctl --user enable --now huxley-whatsapp
+# Binary:  ~/huxley-whatsapp/huxley-whatsapp, cross-compiled (server/whatsapp/README.md).
+# Data:    ~/huxley-whatsapp/data (0700): the linked session, two weeks of
+#          messages and the token the skill reads. Never in a checkout or a backup.
+# Update:  stop it, replace the binary, start it. One process per data
+#          directory: a second one refuses to start.
+
+[Unit]
+Description=huxley-whatsapp, one person's WhatsApp for Huxley
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/huxley-whatsapp
+UMask=0077
+ExecStart=%h/huxley-whatsapp/huxley-whatsapp serve --dir %h/huxley-whatsapp/data --listen 127.0.0.1:8775
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
