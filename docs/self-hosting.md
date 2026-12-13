@@ -27,7 +27,7 @@ No file edited by hand, and nothing that names Mario or his servers.
 
 1. **Anyone's, not Mario's.**
    - [x] The front's defaults, pages and refusals, and the app's words, name nobody (`test_nobodys_name.py`).
-   - [ ] The shared persona rules in the persona's language: the Spanish text stays as it is, except for the one example that offers to tell Mario; an English set beside it, used for every other language. Proof for the production persona: its Spanish prompt equals today's with that one replacement. Its English and French versions change (they carry the Spanish rules today). **Needs Mario's OK: it's a constraint definition.**
+   - [x] The shared persona rules in the persona's language (Mario's OK, 2026-12-13): the Spanish text as it was, except the one example that offered to tell Mario; an English set for every other language. Checked by composing every persona before and after: the production Spanish prompt is today's with that one phrase replaced; the English and French ones carried Spanish rules and now carry English. It reaches his server only with a deploy Mario approves.
    - [ ] No lifetime allowance for the owner. `total_usd` defaults to $5 for good, so today an owner would be told to ask themselves for more. Daily and monthly caps stay, asked at install.
    - [ ] Weather outside the 18 listed timezones falls back to New York; ask for the place instead.
    - [ ] The watch app's server address is a build setting with no default.

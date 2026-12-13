@@ -26,10 +26,6 @@ Buddy is a kids-first persona — enthusiastic, patient, and age-appropriate. It
 - **search safesearch: strict**: the strictest safe-search setting, and no page excerpts. Most ddgs engines ignore it (see [search.md](../skills/search.md#honest-limitations)), so results are not reliably filtered.
 - **No reminders** — kids don't usually set their own scheduled reminders; add it for a parent-managed use case.
 
-## Constraint note
-
-The `never_say_no`, `child_safe`, and `echo_short_input` constraints ship with Spanish prompt snippets injected into the system prompt. For Buddy (English), the system prompt also encodes these intents directly in English — so the behavior is enforced regardless of the injection language. See [Constraints](/docs/concepts/constraints) for context.
-
 ## Running it
 
 ```bash

@@ -87,7 +87,7 @@ At session-connect time the framework calls `PersonaSpec.resolve(<lang>)`, which
 
 ## Constraints
 
-Constraints are reusable behavioral rules that get composed into the system prompt. Add the named constraint to your persona; the framework injects the matching language. Skill authors can also opt their skill into constraint-aware behavior (see [`../skills/README.md#persona-constraints`](../skills/README.md#persona-constraints--what-your-skill-should-respect)).
+Constraints are reusable behavioral rules that get composed into the system prompt. Add the named constraint to your persona; the framework adds its text in the session's language (Spanish, or English for every other one). Skill authors can also opt their skill into constraint-aware behavior (see [`../skills/README.md#persona-constraints`](../skills/README.md#persona-constraints--what-your-skill-should-respect)).
 
 | Constraint             | Effect                                                                                                                                    |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,7 +96,7 @@ Constraints are reusable behavioral rules that get composed into the system prom
 | `child_safe`           | Filters profanity and adult topics from skill outputs.                                                                                    |
 | `no_religious_content` | Avoids initiating or engaging deeply with religious topics.                                                                               |
 
-Constraint definitions live in `server/runtime/src/huxley/constraints/`. Adding a new one is a one-file PR.
+Constraint definitions live in `server/runtime/src/huxley/constraints/`. Adding a new one is a one-file PR, in Spanish and English.
 
 ## Skills
 

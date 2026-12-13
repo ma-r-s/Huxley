@@ -196,7 +196,7 @@ Personas don't rewrite the system prompt from scratch — they compose it from t
 | `echo_short_input`     | When the user says only one or two words that aren't a clear command, the agent echoes what it understood before acting. Clear short commands ("pausa", "siguiente"), asking for something by name ("pon la radio", "pon <nombre>") and answers to its own question run directly; silence is never echoed as invented words. |
 | `confirm_if_unclear`   | Unsure about something easy to undo (play, pause, search, volume): act on the best guess and let the user correct it. Unsure about something that can't be undone or reaches other people (send, call, delete, schedule): ask one short question first. After a "no", never repeat the same guess. |
 
-Constraint definitions live in `server/runtime/src/huxley/constraints/`. Adding one is a one-file PR.
+Each rule is written in Spanish and in English; a session gets the Spanish set when its language is Spanish and the English one otherwise. Definitions live in `server/runtime/src/huxley/constraints/`. Adding one is a one-file PR, in both languages.
 
 ## Client
 

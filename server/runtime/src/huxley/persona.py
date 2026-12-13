@@ -262,7 +262,8 @@ class ResolvedPersona:
         """Prompt body + composed constraint snippets, joined with blank lines."""
         if not self.constraints:
             return self.system_prompt
-        return f"{self.system_prompt}\n\n{compose_constraints(list(self.constraints))}"
+        rules = compose_constraints(list(self.constraints), self.language_code)
+        return f"{self.system_prompt}\n\n{rules}"
 
 
 SUPPORTED_VERSION = 1
