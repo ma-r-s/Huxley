@@ -28,6 +28,8 @@ final class PhoneVoice {
 
     /** False if nothing will be heard (logged). */
     static synchronized boolean say(Context ctx, int clip, String name, KeeperLog log) {
+        if (TalkService.inSession) return false; // he pressed just now
+        stop(); // one phrase at a time, and his volume is back before it is read
         Context app = ctx.getApplicationContext();
         AudioManager am = app.getSystemService(AudioManager.class);
         int stream = AudioManager.STREAM_MUSIC;
@@ -59,7 +61,6 @@ final class PhoneVoice {
                 done(am, restore, raised, mp);
                 return true;
             });
-            stop(); // one phrase at a time
             stopCurrent = () -> done(am, restore, raised, mp);
             p.start();
             log.i("voice.say clip=" + name + " ms=" + p.getDuration() + " volume=" + Math.max(cur, least) + "/" + max

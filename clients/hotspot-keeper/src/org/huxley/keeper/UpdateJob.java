@@ -1,5 +1,6 @@
 package org.huxley.keeper;
 
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
@@ -13,6 +14,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.os.PowerManager;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -34,14 +36,15 @@ import org.json.JSONObject;
  * In its own process (AndroidManifest), so a build whose main process keeps
  * crashing can still be replaced. Installing needs no tap: the app updates
  * itself. Android refuses a build signed with another key or older than this
- * one. Never while he is on a call or talking to Huxley.
+ * one. Only while he isn't using the phone (busy()).
  */
 public class UpdateJob extends JobService {
     private static final int JOB_ID = 1;
     private static final long EVERY_MS = 15 * 60_000L;
     private static final long LOG_EVERY_MS = 24 * 60 * 60_000L;
-    private static final int TIMEOUT_MS = 20_000;
+    private static final int TIMEOUT_MS = 45_000; // his link stalls for up to 40 s
     private static final int MAX_APK = 32 * 1024 * 1024;
+    private static final int MAX_PIECE = 1024 * 1024;
     private static final int MAX_JSON = 64 * 1024;
     /** A build that failed to install this often is left alone. */
     static final int MAX_TRIES = 3;
@@ -92,7 +95,12 @@ public class UpdateJob extends JobService {
         if (base == null) return;
         JSONObject manifest = new JSONObject(new String(
                 get(base + "/companion/manifest.json", MAX_JSON), StandardCharsets.UTF_8));
-        sendLog(base, manifest.isNull("log") ? null : manifest.getString("log"), log);
+        try {
+            sendLog(base, manifest.isNull("log") ? null : manifest.getString("log"), log);
+        } catch (IOException | RuntimeException e) {
+            // Never in the way of an update: that may be what fixes it.
+            log.w("log.send_failed err=" + e.getClass().getSimpleName() + ":" + e.getMessage());
+        }
         JSONObject app = manifest.optJSONObject("app");
         if (app == null) return;
         long offered = app.getLong("version_code");
@@ -101,17 +109,15 @@ public class UpdateJob extends JobService {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         int tries = prefs.getLong("code", 0) == offered ? prefs.getInt("tries", 0) : 0;
         if (tries >= MAX_TRIES) return; // logged when it gave up
-        String busy = busy();
-        if (busy != null) {
-            log.i("update.waits version=" + offered + " why=" + busy);
+        File apkFile = download(base + app.getString("url"), offered, app.getLong("size"), log);
+        byte[] apk = Files.readAllBytes(apkFile.toPath());
+        if (!Companion.sha256(apk).equals(app.getString("sha256"))) {
+            apkFile.delete();
+            prefs.edit().putLong("code", offered).putInt("tries", tries + 1).commit();
+            log.w("update.bad_download version=" + offered + " bytes=" + apk.length + " try=" + (tries + 1));
             return;
         }
-        byte[] apk = get(base + app.getString("url"), MAX_APK);
-        if (apk.length != app.getLong("size") || !Companion.sha256(apk).equals(app.getString("sha256"))) {
-            log.w("update.bad_download version=" + offered + " bytes=" + apk.length);
-            return;
-        }
-        busy = busy(); // the download can take a minute
+        String busy = busy(); // the file stays for the next check
         if (busy != null) {
             log.i("update.waits version=" + offered + " why=" + busy);
             return;
@@ -119,11 +125,38 @@ public class UpdateJob extends JobService {
         prefs.edit().putLong("code", offered).putInt("tries", tries + 1).commit();
         log.i("update.install from=" + mine + " to=" + offered + " bytes=" + apk.length + " try=" + (tries + 1)
                 + (tries + 1 == MAX_TRIES ? " last_try=true" : ""));
-        install(apk, offered, log);
+        install(apkFile, apk, offered, log);
     }
 
-    /** Installing restarts the app: never under a call, a talk or a phrase. */
+    /**
+     * The whole file, in pieces: a stalled link costs one piece, and the
+     * next check goes on from what is here. One build's file at a time.
+     */
+    private File download(String url, long version, long size, KeeperLog log) throws IOException {
+        if (size <= 0 || size > MAX_APK) throw new IOException("bad size " + size);
+        File f = new File(getCacheDir(), "update-" + version + ".apk");
+        File[] others = getCacheDir().listFiles((d, name) -> name.startsWith("update") && !name.equals(f.getName()));
+        if (others != null) for (File o : others) o.delete();
+        if (f.length() > size) f.delete();
+        long had = f.length();
+        while (f.length() < size) {
+            byte[] piece = get(url + "?from=" + f.length(), MAX_PIECE);
+            if (piece.length == 0) throw new IOException("empty piece");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f, true)) {
+                out.write(piece);
+            }
+        }
+        if (had < size) log.i("update.downloaded version=" + version + " bytes=" + size + " had=" + had);
+        return f;
+    }
+
+    /**
+     * Installing restarts the app: never under a call, a talk, a book or a
+     * phrase, and only with the screen off, which a hold of the button turns on.
+     */
     private String busy() {
+        if (getSystemService(PowerManager.class).isInteractive()) return "screen_on";
+        if (talking()) return "huxley";
         AudioManager am = getSystemService(AudioManager.class);
         if (am.getMode() != AudioManager.MODE_NORMAL) return "call";
         if (!am.getActiveRecordingConfigurations().isEmpty()) return "listening";
@@ -131,18 +164,22 @@ public class UpdateJob extends JobService {
         return null;
     }
 
-    private void install(byte[] apk, long version, KeeperLog log) throws IOException {
-        File f = new File(getCacheDir(), "update.apk");
-        Files.write(f.toPath(), apk);
-        try {
-            PackageInfo info = getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
-            if (info == null || !getPackageName().equals(info.packageName) || info.getLongVersionCode() != version) {
-                log.w("update.not_this_app version=" + version + " file="
-                        + (info == null ? "unreadable" : info.packageName + "/" + info.getLongVersionCode()));
-                return;
-            }
-        } finally {
-            f.delete();
+    /** A press or an answer is going on: TalkService runs, in the other process. */
+    @SuppressWarnings("deprecation") // still answers for the app's own services
+    private boolean talking() {
+        for (ActivityManager.RunningServiceInfo r
+                : getSystemService(ActivityManager.class).getRunningServices(Integer.MAX_VALUE)) {
+            if (TalkService.class.getName().equals(r.service.getClassName())) return true;
+        }
+        return false;
+    }
+
+    private void install(File f, byte[] apk, long version, KeeperLog log) throws IOException {
+        PackageInfo info = getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+        if (info == null || !getPackageName().equals(info.packageName) || info.getLongVersionCode() != version) {
+            log.w("update.not_this_app version=" + version + " file="
+                    + (info == null ? "unreadable" : info.packageName + "/" + info.getLongVersionCode()));
+            return;
         }
         PackageInstaller pi = getPackageManager().getPackageInstaller();
         for (PackageInstaller.SessionInfo old : pi.getMySessions()) {

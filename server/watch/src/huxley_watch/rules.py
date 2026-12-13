@@ -965,10 +965,21 @@ def rule_battery(i: Inputs) -> Item | list[Item] | None:
 
 
 def phone_in_use(i: Inputs) -> Event | None:
-    """His phone's last report, when its button is Huxley's: the phone is
-    then what he talks to, instead of the walkie."""
-    last = next((e for e in reversed(i.events) if e.name == "client.phone.status"), None)
-    return last if last is not None and last.get("assistant") == "huxley" else None
+    """His phone's last report, while the phone is what he talks to
+    instead of the walkie: its button is Huxley's, or Gemini's for a moment
+    because Huxley couldn't be reached (`off`: it was given back). The
+    report each press sends doesn't say, so the last one that does decides.
+    A walkie that came on after the phone's last word ends it, or a phone
+    put away for good would be "silent" for weeks."""
+    reports = [e for e in i.events if e.name == "client.phone.status"]
+    if not reports:
+        return None
+    said = next((e.get("assistant") for e in reversed(reports) if e.get("assistant")), None)
+    if said not in ("huxley", "gemini"):
+        return None
+    last = reports[-1]
+    back = i.walkie.spans[-1][0] if i.walkie.spans else None
+    return None if back is not None and back > last.ts else last
 
 
 def rule_phone(i: Inputs) -> list[Item]:
@@ -989,9 +1000,15 @@ def rule_phone(i: Inputs) -> list[Item]:
     items: list[Item] = []
     quiet_for = i.now - last.ts
     limit = i.th.phone_silent_low_minutes if low else i.th.phone_silent_minutes
-    # With our server down nothing arrives: that says nothing about his phone.
-    can_tell = i.server.running is not False or "phone.silent" in i.was_open
-    if can_tell and quiet_for >= timedelta(minutes=limit):
+    # What our own server was down for, his phone wasn't silent: it had
+    # nobody to report to. Down now: can't tell. Back: the whole wait again.
+    # An alert already out stays until the phone itself reports.
+    if "phone.silent" in i.was_open:
+        silent = quiet_for >= timedelta(minutes=limit)
+    else:
+        heard_from = max(last.ts, i.server.started_at or last.ts)
+        silent = i.server.running is not False and i.now - heard_from >= timedelta(minutes=limit)
+    if silent:
         level = f" Its battery was at {pct} %." if pct is not None else ""
         flat = low and pct is not None and pct <= OFFLINE_FLAT_PCT
         items.append(
@@ -1003,7 +1020,7 @@ def rule_phone(i: Inputs) -> list[Item]:
                 f"His phone hasn't reported since {when(last.ts, i.now, i.tz)}.{level}",
                 "It is off or has no signal: he may not be able to call anyone.",
                 "Call him. If it doesn't ring, ask someone there to plug it in and switch it on.",
-                "His phone is back.",
+                "His phone is back, or he is on the walkie again.",
                 since=last.ts,
                 severity="crit",
             )
@@ -1018,7 +1035,7 @@ def rule_phone(i: Inputs) -> list[Item]:
                 f"His phone's battery is at {pct} % and it isn't charging.",
                 "When it runs out he can't call anyone, and nobody can call him.",
                 "Call him and ask him to put it on the charger.",
-                "His phone is charging.",
+                "His phone is charging, or he is on the walkie again.",
                 since=last.ts,
                 severity="crit" if pct < i.th.phone_crit_pct else "warn",
             )

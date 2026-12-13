@@ -35,18 +35,39 @@ final class BatteryVoiceTest {
         T.eq(at(v, 9, true, 11.3), Say.CHARGING, "plugged in after a warning: he is told");
         T.eq(at(v, 10, true, 11.4), Say.NOTHING, "once");
         T.eq(at(v, 10, false, 11.41), Say.NOTHING, "a slipping plug doesn't scold him at once");
-        T.eq(at(v, 10, false, 11.5), Say.VERY_LOW, "left out, it does");
+        T.eq(at(v, 10, false, 11.8), Say.VERY_LOW, "left out, it does");
+        T.eq(at(v, 40, true, 13), Say.NOTHING, "charged");
+        T.eq(at(v, 9, false, 19), Say.VERY_LOW, "and the next time down it warns again");
 
         v = new BatteryVoice();
         T.eq(at(v, 50, true, 9), Say.NOTHING, "charging with no warning before: silence");
         T.eq(at(v, -1, false, 9), Say.NOTHING, "an unknown level says nothing");
+
+        // Reproduced by a reviewer: three warnings, flat, charged while off.
+        v = new BatteryVoice();
+        for (double h = 8; h < 12; h += 0.25) at(v, 6, false, h);
+        v = BatteryVoice.load(v.save(), 0);
+        T.eq(at(v, 100, false, 15), Say.NOTHING, "back on, charged while it was off");
+        T.eq(at(v, 29, false, 19), Say.LOW, "the next discharge isn't silent");
+
+        // And a loose cable: 3 min off, 1 min on, for two hours.
+        v = new BatteryVoice();
+        int loose = 0;
+        for (int m = 0; m < 120; m++) {
+            if (at(v, 25, m % 4 == 3, 10 + m / 60.0) != Say.NOTHING) loose++;
+        }
+        T.check(loose >= 2 && loose <= 6, "a loose cable is not endless talk: " + loose);
+
+        v = new BatteryVoice();
+        for (double h = 20; h < 22; h += 0.25) at(v, 60, false, h);
+        T.eq(at(v, 45, false, 44), Say.EVENING, "the next evening it asks again");
 
         v = new BatteryVoice();
         at(v, 25, false, 10);
         BatteryVoice back = BatteryVoice.load(v.save(), 0);
         T.eq(at(back, 25, false, 10.5), Say.NOTHING, "a restart doesn't repeat a warning");
         T.eq(at(back, 25, true, 10.6), Say.CHARGING, "nor forget it");
-        for (String bad : new String[] {null, "", "x", "12", "12 WHAT"}) {
+        for (String bad : new String[] {null, "", "x", "12", "12 WHAT", "5 LOW 3"}) {
             T.eq(at(BatteryVoice.load(bad, 0), 25, false, 10), Say.LOW, "unreadable state '" + bad + "' still warns");
         }
         v = new BatteryVoice();

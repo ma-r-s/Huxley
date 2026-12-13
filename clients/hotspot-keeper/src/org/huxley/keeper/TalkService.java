@@ -71,6 +71,23 @@ public final class TalkService extends Service {
     static final String ACTION_PRESS = "org.huxley.keeper.PRESS";
     /** A conversation is open: the phone's own phrases wait (KeeperService). */
     static volatile boolean inSession;
+    /** Only a stream is going on (a book, the radio): nobody is talking. */
+    static volatile boolean onlyStream;
+    private static volatile TalkService live;
+
+    /** One of the phone's own phrases in a pause of the stream, if it still plays. */
+    static boolean sayInStream(int clip, String name) {
+        TalkService s = live;
+        if (s == null || !onlyStream) return false;
+        s.h.post(s.safe(() -> {
+            if (s.sessionAt != 0 && s.streaming()) s.say(clip, name);
+        }));
+        return true;
+    }
+
+    private boolean streaming() {
+        return streamActive && !ending && !listening && !awaitingAnswer && !modelSpeaking && callNumber == null;
+    }
 
     private static final int SR = 24_000;
     private static final int FRAME = 480; // 20 ms
@@ -150,6 +167,10 @@ public final class TalkService extends Service {
     private AudioManager audio;
     private AudioFocusRequest focus;
     private Player player;
+    private static final long AFTER_LOST_CHECK_MS = 8_000;
+    /** What ends a fallback, once its phrase is said or he presses again. */
+    private Runnable leave;
+    private boolean leavingToGoogle;
     // Main thread writes; the talk thread reads (finishing).
     private volatile int lastStartId;
     // The start id of the last press the talk thread took (talk thread only).
@@ -307,12 +328,18 @@ public final class TalkService extends Service {
     // ---- press ----
 
     private void onPress(int startId) {
+        if (leave != null && !leavingToGoogle) {
+            leave.run(); // "no signal", and he tries again: so do we (before this press's id)
+        }
         handledStartId = startId;
         press++;
         log.i("talk.press n=" + press + " live=" + (ws != null && ready) + " stream=" + streamActive
                 + " speaking=" + modelSpeaking);
         if (sessionAt == 0) startSession();
-        if (ending) return; // already handing over to Gemini
+        if (ending) { // handing over to Gemini: he needn't hear the rest
+            if (leave != null) leave.run();
+            return;
+        }
         if (listening) stopMic();
         player.clear();
         awaitingAnswer = false;
@@ -342,6 +369,7 @@ public final class TalkService extends Service {
     private void startSession() {
         sessionAt = SystemClock.elapsedRealtime();
         inSession = true;
+        live = this;
         PhoneVoice.stop();
         lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
@@ -460,7 +488,9 @@ public final class TalkService extends Service {
             preHello.clear();
             dropUplink();
             player.clear();
-            player.write(Tones.ERROR);
+            // Silenced is another app or a call with the mic: no words over it.
+            if ("mic_failed".equals(why)) say(R.raw.phone_lost, "lost");
+            else player.write(Tones.ERROR);
             closeSocket();
             return;
         }
@@ -840,13 +870,13 @@ public final class TalkService extends Service {
         } else if (busy) {
             stopMic();
             player.clear();
-            player.write(Tones.ERROR);
+            say(R.raw.phone_lost, "lost");
             if (lostAgain()) {
                 boolean held = AssistMode.hold(this, LOST_HOLD_MIN, "lost_twice", log);
                 AssistMode.armRecheck(this);
                 log.w("talk.lost_twice gemini=" + held + " hold_min=" + LOST_HOLD_MIN);
             } else {
-                AssistMode.check(this, "talk_lost", log);
+                Ticks.armAssist(this, AFTER_LOST_CHECK_MS); // once this session has ended
             }
         }
         // Otherwise nothing was going on; the tick ends the session.
@@ -986,10 +1016,12 @@ public final class TalkService extends Service {
         // The next tick first: a failure below must not stop the clock.
         h.postDelayed(safe(this::tick), timers, TICK_MS);
         long now = SystemClock.elapsedRealtime();
+        onlyStream = streaming();
         WsClient c = ws;
         if (c != null) c.checkStall();
         int mode = audio.getMode();
-        if (!ending && callNumber == null && (mode == AudioManager.MODE_RINGTONE
+        // Also while a failure is being said: no words, and no Gemini, over his call.
+        if (callNumber == null && (mode == AudioManager.MODE_RINGTONE
                 || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION)) {
             log.i("talk.phone_busy mode=" + mode);
             finishSession("phone_busy");
@@ -1019,8 +1051,8 @@ public final class TalkService extends Service {
         if (now - Math.max(lastAudioAt, speakingAt) < SPEAKING_STUCK_MS) return;
         log.w("talk.speaking_stuck");
         modelSpeaking = false;
-        player.write(Tones.ERROR);
-        closeSocket(); // the session ends once the tone has played
+        say(R.raw.phone_lost, "lost");
+        closeSocket(); // the session ends once it has been said
     }
 
     /** After ptt_stop, until the answer starts: what the server did instead. */
@@ -1079,7 +1111,7 @@ public final class TalkService extends Service {
             if (dial()) {
                 finishSession("call");
             } else {
-                player.write(Tones.ERROR); // he heard "calling": never silence
+                say(R.raw.phone_call_failed, "call_failed"); // he heard "calling": never silence
             }
             return;
         }
@@ -1207,11 +1239,16 @@ public final class TalkService extends Service {
     }
 
     /**
-     * Huxley can't take this press: the button goes to Gemini (for
-     * `holdMin` minutes at least, when the server check can't see the
-     * problem) and Gemini opens on the unlocked phone, so he can still
-     * call. A sound first only if he heard our tone, or if Gemini can't be
-     * reached either.
+     * Huxley can't take this press. He is told in words (a sound means
+     * nothing to him) and then:
+     * - no signal: that is all. Gemini needs it too, and the button stays
+     *   Huxley's, so the next press works as soon as there is some;
+     * - otherwise the button goes to Gemini (for `holdMin` minutes at
+     *   least, when the server check can't see the problem) and Gemini
+     *   opens on the unlocked phone, so he can still call. Nothing is said
+     *   first if he hasn't heard our tone: Gemini's is then the first.
+     * The button moves only once it has been said: a press meanwhile comes
+     * here (onPress), not to a Gemini that our words would talk over.
      */
     private void fallback(String why, int holdMin) {
         if (sessionAt == 0 || ending) return;
@@ -1221,21 +1258,46 @@ public final class TalkService extends Service {
         disarmCall();
         if (player != null) player.clear();
         tonePending = false;
-        boolean switched = holdMin > 0
-                ? AssistMode.hold(this, holdMin, "press_" + why, log)
-                : AssistMode.set(this, false, "press_" + why, log);
-        AssistMode.armRecheck(this);
+        boolean signal = Net.up(this);
+        boolean google = signal && AssistMode.canHandOver(this);
         boolean heardTone = toneAt != 0;
-        log.w("talk.fallback why=" + why + " heard_tone=" + heardTone + " gemini=" + switched
-                + " hold_min=" + holdMin);
-        if (heardTone || !switched) {
+        log.w("talk.fallback why=" + why + " heard_tone=" + heardTone + " signal=" + signal
+                + " gemini=" + google + " hold_min=" + holdMin);
+        long ms = !signal ? say(R.raw.phone_no_signal, "no_signal")
+                : !google ? say(R.raw.phone_try_later, "try_later")
+                : heardTone ? say(R.raw.phone_handover, "handover") : 0;
+        leavingToGoogle = google;
+        leave = () -> {
+            leave = null;
+            if (google) {
+                if (holdMin > 0) AssistMode.hold(this, holdMin, "press_" + why, log);
+                else AssistMode.set(this, false, "press_" + why, log);
+                WakeActivity.openGemini(this);
+            }
+            AssistMode.armRecheck(this);
+            finishSession("fallback");
+        };
+        h.postDelayed(safe(() -> {
+            if (leave != null) leave.run();
+        }), timers, ms + 200);
+    }
+
+    /** One of the phone's own phrases, in this session's player. Returns how long it lasts. */
+    private long say(int clip, String name) {
+        byte[] pcm = new byte[0];
+        try (java.io.InputStream in = getResources().openRawResource(clip)) {
+            pcm = Wav.pcm(in.readAllBytes());
+        } catch (IOException | RuntimeException e) {
+            log.w("talk.say_failed clip=" + name + " err=" + e.getClass().getSimpleName());
+        }
+        if (pcm.length == 0 || player == null) {
             if (player != null) player.write(Tones.ERROR);
             else Tones.errorNow();
+            return 700;
         }
-        h.postDelayed(safe(() -> {
-            if (switched) WakeActivity.openGemini(this);
-            finishSession("fallback");
-        }), timers, heardTone || !switched ? 700 : 200);
+        log.i("talk.say clip=" + name);
+        player.write(pcm);
+        return pcm.length / 2 * 1000L / SR;
     }
 
     private void finishSession(String why) {
@@ -1256,9 +1318,11 @@ public final class TalkService extends Service {
         }
         disarmCall();
         sessionAt = 0;
-        inSession = false;
+        inSession = onlyStream = false;
+        live = null;
         press = 0;
         ending = tonePending = false;
+        leave = null;
         lastAssistant = null;
         if (player != null) player.release();
         player = null;
@@ -1307,7 +1371,8 @@ public final class TalkService extends Service {
             } catch (RuntimeException ignored) {
                 // the session is lost; the next hold starts a new one
                 sessionAt = 0;
-                inSession = false;
+                inSession = onlyStream = false;
+                live = null;
             }
         }
     }

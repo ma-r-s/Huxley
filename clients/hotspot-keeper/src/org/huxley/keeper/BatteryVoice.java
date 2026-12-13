@@ -32,24 +32,33 @@ final class BatteryVoice {
     static final long AFTER_PLUG_MS = 2 * MIN;
     /** Said this often and still not charging, he can't do it: more is only nagging. */
     static final int MAX_TIMES = 3;
+    static final long NEW_DAY_MS = 10 * 60 * MIN;
+    /** This far above the level of the last warning, it has been charged. */
+    static final int CHARGED_POINTS = 5;
 
-    private long saidAt; // wall clock of the last warning, 0: none since it last charged
-    private Say said = Say.NOTHING;
+    private long saidAt; // wall clock of the last warning
+    private Say said = Say.NOTHING; // NOTHING: none since it last really charged
+    private int saidPct; // the level then
     private int times; // how often `said` was said
-    private long chargedAt; // when it was last seen charging; not saved
+    private boolean thanked; // "I'm charging" said since the last warning
+    private long chargedAt; // when it was last seen charging; not saved here
 
     /** What to say now. A warning returned counts as said: the caller says it. */
     Say next(int pct, boolean charging, long nowMs, int hour) {
         if (pct < 0) return Say.NOTHING; // unknown: nothing true to say
+        // Charged is a level that rose, not a contact: a loose cable would
+        // start the count over at every touch, and a phone charged while it
+        // was off never says it was plugged in.
+        boolean charged = said != Say.NOTHING && pct >= saidPct + CHARGED_POINTS;
         if (charging) {
-            boolean warned = saidAt != 0;
-            saidAt = 0;
-            said = Say.NOTHING;
-            times = 0;
             chargedAt = nowMs;
             // He plugged it in because of us: answer him, whatever the hour.
-            return warned ? Say.CHARGING : Say.NOTHING;
+            boolean thank = said != Say.NOTHING && !thanked && !charged;
+            thanked = true;
+            if (charged) forget();
+            return thank ? Say.CHARGING : Say.NOTHING;
         }
+        if (charged) forget();
         if (hour < WAKE_HOUR || hour >= QUIET_HOUR) return Say.NOTHING;
         long unplugged = nowMs - chargedAt;
         if (chargedAt != 0 && unplugged >= 0 && unplugged < AFTER_PLUG_MS) return Say.NOTHING;
@@ -68,20 +77,29 @@ final class BatteryVoice {
             return Say.NOTHING;
         }
         boolean worse = now.ordinal() > said.ordinal();
-        if (worse) times = 0;
-        if (times >= MAX_TIMES) return Say.NOTHING;
         long since = nowMs - saidAt;
-        // since < 0: the clock was set back; don't go silent until it catches up.
-        if (saidAt != 0 && !worse && since >= 0 && since < every) return Say.NOTHING;
+        // Another day, or the clock was set back: not the same nagging.
+        if (worse || since >= NEW_DAY_MS || since < 0) times = 0;
+        if (times >= MAX_TIMES) return Say.NOTHING;
+        if (said != Say.NOTHING && !worse && since >= 0 && since < every) return Say.NOTHING;
         saidAt = nowMs;
         said = now;
+        saidPct = pct;
         times++;
+        thanked = false;
         return now;
+    }
+
+    private void forget() {
+        said = Say.NOTHING;
+        saidAt = 0;
+        saidPct = 0;
+        times = 0;
     }
 
     /** For the app's preferences: a restart must not repeat or forget a warning. */
     String save() {
-        return saidAt + " " + said + " " + times;
+        return saidAt + " " + said + " " + times + " " + saidPct + " " + thanked;
     }
 
     static BatteryVoice load(String saved, long chargedAt) {
@@ -93,9 +111,13 @@ final class BatteryVoice {
             long at = Long.parseLong(p[0]);
             Say say = Say.valueOf(p[1]);
             int n = Integer.parseInt(p[2]);
+            int pct = Integer.parseInt(p[3]);
+            boolean told = Boolean.parseBoolean(p[4]);
             v.saidAt = at;
             v.said = say;
             v.times = n;
+            v.saidPct = pct;
+            v.thanked = told;
         } catch (RuntimeException ignored) {
             // unreadable: as if nothing had been said
         }

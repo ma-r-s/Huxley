@@ -80,8 +80,26 @@ async def test_the_app_finds_its_update_and_downloads_it(tmp_path: Path) -> None
             },
             "log": None,
         }
-        apk = await http_get(port, manifest["app"]["url"], headers=AUTH, timeout_s=10)
-    assert apk.status == 200 and apk.body == body
+        got = b""
+        while len(got) < manifest["app"]["size"]:
+            url = f"{manifest['app']['url']}?from={len(got)}"
+            piece = await http_get(port, url, headers=AUTH, timeout_s=10)
+            assert piece.status == 200 and 0 < len(piece.body) <= companion.CHUNK_BYTES
+            got += piece.body
+        assert got == body
+        for bad in (len(body), -1, "x"):
+            reply = await http_get(port, f"/companion/24.apk?from={bad}", headers=AUTH)
+            assert reply.status == 400, bad
+
+
+async def test_a_log_sent_again_replaces_the_half_sent_one(tmp_path: Path) -> None:
+    async with _serving(tmp_path) as port:
+        for part in (0, 1):  # of 3: the link dropped
+            await http_get(port, _log_path("ask-1", part, 3, b"old"), headers=AUTH)
+        for part, data in enumerate((b"new-a", b"new-b")):
+            await http_get(port, _log_path("ask-1", part, 2, data), headers=AUTH)
+    joined = b"".join(f.read_bytes() for f in sorted((tmp_path / "logs").glob("ask-1.*")))
+    assert joined == b"new-anew-b"
 
 
 async def test_nothing_offered_and_no_directory_is_an_empty_manifest(tmp_path: Path) -> None:

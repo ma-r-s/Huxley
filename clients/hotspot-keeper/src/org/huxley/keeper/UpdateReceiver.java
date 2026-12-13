@@ -27,6 +27,10 @@ public class UpdateReceiver extends BroadcastReceiver {
             UpdateJob.arm(ctx, log);
             return;
         }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            UpdateJob.arm(ctx, log); // here too: the main process may be the broken part
+            return;
+        }
         if (!ACTION_RESULT.equals(intent.getAction())) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         long version = intent.getLongExtra("version", -1);

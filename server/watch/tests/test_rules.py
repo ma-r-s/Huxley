@@ -9,6 +9,7 @@ from huxley_watch.config import Thresholds
 from huxley_watch.rules import (
     Item,
     evaluate,
+    phone_in_use,
     rule_audio_gaps,
     rule_balance,
     rule_battery,
@@ -977,9 +978,49 @@ def test_a_phone_that_ran_flat_is_never_said_to_be_charging() -> None:
     assert [it.id for it in rule_phone(i)] == ["phone.silent", "phone.battery"]
 
 
-def test_a_phone_he_does_not_talk_to_raises_nothing() -> None:
-    assert _phone_item(_phone(5, ago(minutes=5), assistant="gemini")) is None
-    assert _phone_item(_phone(5, ago(hours=9), assistant="gemini")) is None
+def test_a_phone_given_back_raises_nothing() -> None:
+    assert _phone_item(_phone(5, ago(minutes=5), assistant="off")) is None
+    assert _phone_item(_phone(5, ago(hours=9), assistant="off")) is None
+
+
+def test_a_press_or_a_moment_on_gemini_changes_nothing() -> None:
+    """The critic's case: the report a press sends has no `assistant`. At
+    12 % a press said "his phone is charging" and "walkie offline"."""
+    press = line(
+        "client.phone.status",
+        ago(minutes=1),
+        pct=12,
+        battery="discharging",
+        plugged="none",
+        reason="press",
+    )
+    was = frozenset({"phone.battery"})
+    lines = [_phone(13, ago(minutes=9)), press]
+    item = _phone_item(*lines, was=was)
+    assert item is not None and item.id == "phone.battery" and item.big == "12 %"
+    assert phone_in_use(inputs(lines)) is not None
+    item = _phone_item(_phone(12, ago(minutes=5), assistant="gemini"), was=was)
+    assert item is not None and item.id == "phone.battery"
+
+
+def test_our_own_outage_is_not_his_phone_gone_quiet() -> None:
+    lines = [_phone(80, ago(hours=4)), starting(ago(minutes=5))]
+    assert rule_phone(inputs(lines)) == []
+    late = [_phone(80, ago(hours=8)), starting(ago(hours=3))]
+    assert [it.id for it in rule_phone(inputs(late))] == ["phone.silent"]
+    # Already out: our restart doesn't say he is back.
+    i = inputs(lines, was_open=frozenset({"phone.silent"}))
+    assert [it.id for it in rule_phone(i)] == ["phone.silent"]
+
+
+def test_back_on_the_walkie_the_phone_is_forgotten() -> None:
+    lines = flat(
+        BOOT, _phone(80, ago(hours=5)), walkie_session(ago(hours=4), ago(minutes=30), "w1")
+    )
+    lines.append(disconnected(ago(minutes=30), "w1"))
+    i = inputs(lines, was_open=frozenset({"phone.silent"}))
+    assert rule_phone(i) == []
+    assert rule_walkie_offline(inputs(lines)) is not None
 
 
 def test_the_walkie_put_away_for_the_phone_is_not_offline() -> None:

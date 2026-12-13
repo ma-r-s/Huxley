@@ -109,8 +109,11 @@ needed), when `BatteryVoice` decides:
 - from 20:00 below 80 %, every 45 min ("ponme a cargar esta noche"): it
   loses 3-4 % an hour, so less doesn't last the next day;
 - at 30 % every hour, at 10 % every 30 min;
-- three times at each level, then it stops: if he couldn't charge it by
-  then, more is nagging, and someone else has to help;
+- three times at each level, then it stops until the level has risen 5
+  points or the next day: if he couldn't charge it by then, more is
+  nagging, and someone else has to help (huxley-watch alerts Mario under
+  40 %). A loose cable doesn't start the count over;
+- during a book or the radio it is said in a pause of it;
 - not for 2 min after it leaves the charger (a plug that slips);
 - on the charger after a warning, once: "ya me estoy cargando" (any hour).
   Plugged in but not charging (a dead socket) counts as not charging.
@@ -135,10 +138,14 @@ VERSION_CODE=29 ./build.sh && ./ota.sh offer   # the phone installs it within ab
 ./ota.sh withdraw                              # offer nothing
 ```
 
+- The file comes in 256 KB pieces and resumes where a weak link left it.
 - Its own process: a build that crashes at start can still be replaced
   (tried on a simulated phone, 2026-12-13). A build that fails to install
   three times is left alone.
-- Never during a call, while he talks or while something plays.
+- Installed only with the screen off, and never during a call, a
+  conversation, a book or the radio (`update.waits why=`).
+- `offer` first asks the server with the build's own address and token: a
+  build that couldn't be updated again is refused.
 - Android only takes a build signed with the same key (`~/.android/hotspot-keeper.jks`:
   **back it up**, without it nothing can be updated) and with a higher
   `VERSION_CODE`. To go back, build the old code with a higher number.
@@ -148,12 +155,37 @@ VERSION_CODE=29 ./build.sh && ./ota.sh offer   # the phone installs it within ab
 
 ## Sound he can't lose
 
+- **Do not disturb** is switched off at every check (`ringer.dnd_off`).
 - **Ringer:** every check (15 min at most) puts the ringer back to the
   maximum if the volume keys took it under 60 % or to silent
   (`ringer.restored`). Never while it rings or in a call.
 - **After a restart** it says "ya estoy listo" (7:00 to 22:00, within
   10 min of the boot): he can't tell the phone is back (`voice.say clip=ready`).
 - **A short buzz** with the listening tone: it is listening, felt in the hand.
+
+## When a press fails, it says so
+
+Beeps meant nothing to him. The phone's own recorded phrases:
+
+| What happened | He hears | Then |
+| --- | --- | --- |
+| no signal | "No tengo señal. Espera un rato y prueba otra vez." | the button stays Huxley's: Google needs signal too |
+| Huxley can't answer | "Ahora no puedo contestar. Te paso con Google. Cuando suene, dímelo otra vez." | Google opens once it has been said, or at once if he presses again |
+| neither can | "Ahora no puedo contestar. Prueba más tarde." | |
+| cut off midway | "Perdón, se me cortó. Aprieta el botón y dímelo otra vez." | |
+| the call didn't start | "No pude hacer la llamada. Prueba otra vez." | |
+
+If he hasn't heard our listening tone yet, Google opens with no words. A
+call that comes in stops the phrase, and Google stays closed. The button
+never moves while a press is going on. Log: `talk.fallback why= signal=
+gemini=`, `talk.say clip=`.
+
+## One visit with the cable
+
+`VERSION_CODE=N ./build.sh && ./visit.sh` with his phone on USB: installs
+the app and what it needs, stops a long hold from opening the power menu,
+puts his sound and the button right (`handback.sh`), and turns on adb over
+Tailscale until the next restart.
 
 ## Hotspot off
 
@@ -263,7 +295,7 @@ he stops talking.
   noise floor it remembers between presses, 2 s of quiet after speech ends
   the turn, 30 s at most, nothing heard in 7 s drops the press (falling
   tone). An all-zero mic (the system silencing us: a call, another app) is
-  an error tone, never a silent wait. The 2 s was checked against his own
+  a spoken phrase, never a silent wait. The 2 s was checked against his own
   speech: run over his 716 walkie presses (Oct 1 to Dec 9), it would have
   cut 9 (1.3 %) while he was still talking, after pauses of 2.2 to 4.9 s
   anywhere in a sentence; 3 s would still cut 5 and slow every turn. The
@@ -328,14 +360,14 @@ he stops talking.
   (`coord.press_abandoned`). Any failure inside the app's own code ends in
   Gemini (or the error sound), never in a dead app. A press the server dropped
   (too short, silent) is the falling tone. A connection that dies mid-answer
-  is the error tone; twice within 30 min, with no answer heard whole in
+  is "se me cortó"; twice within 30 min, with no answer heard whole in
   between, means his signal can't carry Huxley right now (the check, a few bytes, still passes), so the button
   goes to Gemini for 10 min (`talk.lost_twice`).
 - **A bad uplink never freezes it.** Everything runs on one thread that never
   blocks: the socket has its own writer thread, a write stuck for 3 s (or
   2 MB queued) closes the socket, and the reader gives up after 60 s of
-  silence (the server pings every 20 s). A mic that stops delivering is the
-  error tone, not a silent wait.
+  silence (the server pings every 20 s). A mic that stops delivering is a
+  spoken phrase, not a silent wait.
 - **Opus both ways** (the server's `?audio=opus`, docs/protocol.md), with
   Android's own codecs: asked for once they pass a self-test (encode 100 ms,
   decode it back; once per app start, on its own thread, and a press waits
@@ -346,7 +378,7 @@ he stops talking.
   fails finishes the press as PCM (the server takes both). A decoder that
   can't be made, or fails 3 packets in a row, would leave every answer
   silent while the server hears him: Opus goes off until the app restarts
-  and the press ends in the error tone and Gemini (`talk.opus_disabled`); the
+  and the press ends in a phrase and Gemini (`talk.opus_disabled`); the
   next press is PCM. Measured on the phone: the server transcribes its
   Opus, and its decoded answer (dumped by a test build) transcribes back
   correctly. What Opus can't fix, measured here on one bar of LTE (-123 dBm,

@@ -1,6 +1,7 @@
 package org.huxley.keeper;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -162,6 +163,7 @@ public class KeeperService extends AccessibilityService {
     protected void onServiceConnected() {
         instance = this;
         log = new KeeperLog(this);
+        UpdateJob.arm(this, log); // first: a force-stop cancels it, and the rest may fail
         Opus.prewarm(log); // the codecs' self-test, ready before the first press
         registerReceiver(apReceiver, new IntentFilter(ACTION_AP_STATE), Context.RECEIVER_NOT_EXPORTED);
         apState = -1; // nothing heard yet on this connection: don't trust an old value
@@ -179,7 +181,6 @@ public class KeeperService extends AccessibilityService {
         Guard.ensure(this, "connected"); // no-op unless the setting was rewritten meanwhile
         report("connected");
         sayReady();
-        UpdateJob.arm(this, log);
         schedule("connected", FIRST_CHECK_MS);
         // Backup for the first check: a Handler delay only counts awake time.
         setTick(FIRST_CHECK_MS + 15_000);
@@ -412,7 +413,16 @@ public class KeeperService extends AccessibilityService {
     private void ringerFloor() {
         if (inCall()) return;
         AudioManager am = getSystemService(AudioManager.class);
+        NotificationManager nm = getSystemService(NotificationManager.class);
         try {
+            // "Do not disturb" silences calls whatever the volume says. The
+            // notification listener (GuardListener) gives the access.
+            int filter = nm.getCurrentInterruptionFilter();
+            if (filter != NotificationManager.INTERRUPTION_FILTER_ALL
+                    && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
+                log.i("ringer.dnd_off was=" + filter + " now=" + nm.getCurrentInterruptionFilter());
+            }
             int max = am.getStreamMaxVolume(AudioManager.STREAM_RING);
             int cur = am.getStreamVolume(AudioManager.STREAM_RING);
             int mode = am.getRingerMode();
@@ -453,7 +463,12 @@ public class KeeperService extends AccessibilityService {
      * battery change or check says it.
      */
     private void batteryVoice() {
-        if (inCall() || TalkService.inSession) return;
+        if (inCall()) return;
+        // A book or the radio can last hours: said in a pause of it, not after.
+        boolean stream = TalkService.inSession && TalkService.onlyStream;
+        if (TalkService.inSession && !stream) return;
+        // Someone is being listened to (Gemini, a voice message): not over him.
+        if (!getSystemService(AudioManager.class).getActiveRecordingConfigurations().isEmpty()) return;
         SharedPreferences prefs = getSharedPreferences("battery_voice", MODE_PRIVATE);
         BatteryVoice v = BatteryVoice.load(prefs.getString("state", null), lastCharging);
         // On the charger but not charging (a dead socket, a bad cable) is off it.
@@ -461,6 +476,11 @@ public class KeeperService extends AccessibilityService {
         long now = System.currentTimeMillis();
         BatteryVoice.Say say = v.next(batteryPct, charging, now, Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
         if (charging) lastCharging = now;
+        if (say == BatteryVoice.Say.NOTHING) { // it may have forgotten (charged)
+            String state = v.save();
+            if (!state.equals(prefs.getString("state", null))) prefs.edit().putString("state", state).apply();
+            return;
+        }
         int clip;
         switch (say) {
             case EVENING: clip = R.raw.phone_battery_evening; break;
@@ -470,9 +490,9 @@ public class KeeperService extends AccessibilityService {
             default: return;
         }
         log.i("battery.say what=" + say + " pct=" + batteryPct + " plugged=" + plugged + " status=" + batteryStatus);
-        if (PhoneVoice.say(this, clip, say.name().toLowerCase(Locale.ROOT), log)) {
-            prefs.edit().putString("state", v.save()).apply();
-        }
+        String name = say.name().toLowerCase(Locale.ROOT);
+        if (!(stream ? TalkService.sayInStream(clip, name) : PhoneVoice.say(this, clip, name, log))) return;
+        prefs.edit().putString("state", v.save()).apply();
     }
 
     // ---- the report ----

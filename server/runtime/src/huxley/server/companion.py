@@ -9,7 +9,9 @@ Cloudflare tunnel, where every request arrives from loopback.
 
 - `GET /companion/manifest.json`: the offered build, if any, and the id of
   the log somebody wants, if any.
-- `GET /companion/<version_code>.apk`: the offered build's file.
+- `GET /companion/<version_code>.apk?from=<offset>`: the offered build's
+  file from there on, at most CHUNK_BYTES: on a weak mobile link a whole
+  file would be cut off and start over.
 - `GET /companion/log?id=&part=&parts=&data=`: one slice of a gzipped log,
   base64url. GET because websockets refuses bodies; slices because the
   tunnel refuses long URLs.
@@ -60,6 +62,7 @@ LOGS_DIR = "logs"
 _APK = re.compile(r"/companion/([1-9][0-9]{0,8})\.apk")
 # Names a file, so no separators and no dots.
 _LOG_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+CHUNK_BYTES = 256 * 1024
 MAX_PART_BYTES = 12 * 1024
 MAX_PARTS = 64
 # The app sends one a day by itself: about two months, then the oldest go.
@@ -102,7 +105,7 @@ class CompanionService:
             return await asyncio.to_thread(self._take_log, query)
         match = _APK.fullmatch(path)
         if match is not None:
-            return await asyncio.to_thread(self._apk, int(match[1]), remote)
+            return await asyncio.to_thread(self._apk, int(match[1]), query, remote)
         return _not_found()
 
     def _offered(self) -> int | None:
@@ -150,16 +153,27 @@ class CompanionService:
         logger.debug("companion.manifest", offered=code, wanted_log=payload["log"])
         return _answer(HTTPStatus.OK, payload)
 
-    def _apk(self, code: int, remote: str) -> HttpAnswer:
+    def _apk(self, code: int, query: str, remote: str) -> HttpAnswer:
+        try:
+            start = int(parse_qs(query, max_num_fields=8).get("from", ["0"])[0])
+        except ValueError:
+            start = -1
         if code != self._offered():
             logger.warning("companion.apk_refused", version_code=code, remote=remote)
             return _not_found()
         try:
-            body = (self._dir / f"{code}.apk").read_bytes()
+            with (self._dir / f"{code}.apk").open("rb") as file:
+                size = file.seek(0, 2)
+                if not 0 <= start < size:
+                    return _answer(HTTPStatus.BAD_REQUEST, {"error": "bad offset"})
+                file.seek(start)
+                body = file.read(CHUNK_BYTES)
         except OSError as exc:
             logger.error("companion.apk_unreadable", version_code=code, error=str(exc))
             return _not_found()
-        logger.info("companion.apk_served", version_code=code, bytes=len(body), remote=remote)
+        logger.info(
+            "companion.apk_served", version_code=code, start=start, bytes=len(body), size=size
+        )
         return HttpAnswer(
             HTTPStatus.OK,
             body,
@@ -188,6 +202,10 @@ class CompanionService:
         try:
             logs.mkdir(mode=0o700, parents=True, exist_ok=True)
             # Slices of one gzip file: `cat <id>.*` in name order is the log.
+            # A first slice starts it over: a retry can have another count.
+            if part == 0:
+                for old in logs.glob(f"{log_id}.*"):
+                    old.unlink(missing_ok=True)
             (logs / f"{log_id}.{part:02d}-{parts:02d}").write_bytes(data)
             files = sorted(logs.iterdir(), key=lambda f: f.stat().st_mtime)
             for old in files[: max(0, len(files) - MAX_LOG_FILES)]:

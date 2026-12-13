@@ -97,6 +97,19 @@ final class AssistMode {
             set(ctx, false, "no_talk_url", log);
             return;
         }
+        if (TalkService.inSession) {
+            // The button never moves under a press: the next one would open
+            // Gemini while Huxley is still talking.
+            Ticks.armAssist(ctx, RECHECK_MS);
+            return;
+        }
+        if (!Net.up(ctx)) {
+            // No signal says nothing about the server, and Gemini needs it
+            // too: the button stays where it is (a press says "no signal").
+            log.i("assist.check why=" + why + " up=unknown no_signal=true");
+            Ticks.armAssist(ctx, RECHECK_MS);
+            return;
+        }
         Context app = ctx.getApplicationContext();
         NET.execute(() -> {
             long t0 = SystemClock.elapsedRealtime();
@@ -143,6 +156,11 @@ final class AssistMode {
     /** The next check soon, on its own alarm (the hotspot's keeps its schedule). */
     static void armRecheck(Context ctx) {
         Ticks.armAssist(ctx, RECHECK_MS);
+    }
+
+    /** Whether a press can be handed to Gemini. */
+    static boolean canHandOver(Context ctx) {
+        return holdsRole(ctx) && geminiInstalled(ctx);
     }
 
     static boolean configured(Context ctx) {

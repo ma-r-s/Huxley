@@ -80,8 +80,25 @@ CLIPS: dict[str, dict[str, tuple[str, str]]] = {
             "Soy tu teléfono. Ya estoy listo.",
             "Habla en español, despacio, claro y con calidez.",
         ),
+        # When a press fails: words, not a sound he has to interpret.
         "phone_handover": (
-            "Ahora no puedo contestar. Te paso con Google.",
+            "Ahora no puedo contestar. Te paso con Google. Cuando suene, dímelo otra vez.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_no_signal": (
+            "No tengo señal. Espera un rato y prueba otra vez.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_try_later": (
+            "Ahora no puedo contestar. Prueba más tarde.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_lost": (
+            "Perdón, se me cortó. Aprieta el botón y dímelo otra vez.",
+            "Habla en español, despacio, claro y con calidez.",
+        ),
+        "phone_call_failed": (
+            "No pude hacer la llamada. Prueba otra vez.",
             "Habla en español, despacio, claro y con calidez.",
         ),
     },

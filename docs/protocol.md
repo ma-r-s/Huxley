@@ -161,8 +161,8 @@ A companion app (an app on the user's own phone) updates itself and hands in its
 | Request | Answer |
 | --- | --- |
 | `GET /companion/manifest.json` | `200` `{"app": {"version_code", "url", "size", "sha256"} \| null, "log": "<id>" \| null}`. `app`: the offered build, `null` when none is offered or its file can't be read (logged). `log`: the id a wanted log should come back under. |
-| `GET /companion/<version_code>.apk` | The offered build's file; `404` for any other. |
-| `GET /companion/log?id=&part=&parts=&data=` | Takes slice `part` of `parts` (at most 64) of one gzip file, base64url, at most 12 KB decoded. `id`: letters, digits, `_` and `-`, at most 40. `200` `{"ok": true}`, `400` for anything else. The last slice of a wanted log ends the request for it. |
+| `GET /companion/<version_code>.apk?from=<offset>` | The offered build's file from `offset` (default 0), at most 256 KB a request, so a weak link resumes instead of starting over; `400` past its end, `404` for any other build. |
+| `GET /companion/log?id=&part=&parts=&data=` | Takes slice `part` of `parts` (at most 64) of one gzip file, base64url, at most 12 KB decoded. `id`: letters, digits, `_` and `-`, at most 40. `200` `{"ok": true}`, `400` for anything else. Slice 0 drops what an earlier try left under that `id`. The last slice of a wanted log ends the request for it. |
 
 **Files**: `<server cwd>/companion/` (gitignored; on the Pi `~/huxley/server/runtime/companion/`): `<version_code>.apk`, `offer.json` = `{"version_code": N}`, `want-log` (an id), `logs/<id>.<part>-<parts>` (`cat` them in name order for the gzip; the newest 400 are kept). Written over ssh by `clients/hotspot-keeper/ota.sh`: there is no admin route. The phone installs only a build signed with its own app's key and newer than the one it runs, so this server can't make it run anything else. The APK carries the app's tokens, which is why it needs the device token.
 
