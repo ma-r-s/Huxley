@@ -501,6 +501,54 @@ class TestPressPausesAndResumes:
         assert mocks["send_stream_started"].await_args.args[0] == ended_id
         assert mocks["send_stream_ended"].await_count == 1
 
+    async def test_a_stream_that_ends_by_speaking_still_announces_its_end(
+        self, coordinator: TurnCoordinator, mocks: dict[str, Any]
+    ) -> None:
+        """His phone, 2026-12-13: a book that couldn't start narrated it as
+        it ended. That turn took the focus and cancelled the pump in the
+        middle of the notice (logged, never sent): the phone held a call
+        back for a stream that was long over."""
+        from datetime import timedelta
+
+        told: list[str] = []
+        spoken: list[asyncio.Task[None]] = []
+
+        async def slow_notice(stream_id: str, reason: str) -> None:
+            await asyncio.sleep(0.02)  # the log and the socket write
+            told.append(reason)
+
+        mocks["send_stream_ended"].side_effect = slow_notice
+        started = asyncio.Event()
+        mocks["send_stream_started"].side_effect = lambda *_: started.set()
+
+        async def factory() -> AsyncIterator[bytes]:
+            yield b"\x00\x00" * 240
+            await started.wait()
+            spoken.append(asyncio.create_task(coordinator.inject_turn("the book couldn't start")))
+
+        stream = AudioStream(factory=factory, label="A book", patience=timedelta(minutes=30))
+        mocks["dispatch_tool"].return_value = ToolResult(output="{}", side_effect=stream)
+        await _press(coordinator)
+        await coordinator.on_tool_call("call_1", "play", {})
+        await coordinator.on_response_done()
+        await _answer(coordinator)
+
+        await _until(lambda: bool(told))
+        await _stays(lambda: len(told) == 1)
+
+    async def test_a_stream_over_at_once_is_never_left_started(
+        self, coordinator: TurnCoordinator, mocks: dict[str, Any]
+    ) -> None:
+        """A player that can't be reached ends before its start is told."""
+
+        async def factory() -> AsyncIterator[bytes]:
+            return
+            yield b""
+
+        await _turn(coordinator, mocks, AudioStream(factory=factory, label="Off"))
+        await asyncio.sleep(0.05)
+        assert mocks["send_stream_started"].await_count == mocks["send_stream_ended"].await_count
+
     async def test_reminder_that_evicts_the_stream_announces_its_end(
         self, coordinator: TurnCoordinator, mocks: dict[str, Any]
     ) -> None:

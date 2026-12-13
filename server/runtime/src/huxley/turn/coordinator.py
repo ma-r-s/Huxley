@@ -317,6 +317,7 @@ class TurnCoordinator:
         self._send_stream_started: Callable[[str, str | None, int], Awaitable[None]] = (
             send_stream_started if send_stream_started is not None else _noop_stream_started
         )
+        self._end_notices: set[asyncio.Future[None]] = set()  # kept until sent
         self._send_stream_ended: Callable[[str, str], Awaitable[None]] = (
             send_stream_ended if send_stream_ended is not None else _noop_claim
         )
@@ -1539,13 +1540,15 @@ class TurnCoordinator:
             await self._send_audio(chunk)
 
         async def _on_eof() -> None:
+            # First, before any other await: what cancels this pump (see
+            # `_announce_stream_ended`) can land on the log line too.
+            await self._announce_stream_ended(obs, "natural")
             await logger.ainfo(
                 "coord.audio_stream_ended",
                 turn=turn_id,
                 interface=interface_name,
                 cancelled=False,
             )
-            await self._announce_stream_ended(obs, "natural")
             transferred = await self._maybe_fire_completion_prompt(stream, turn_id)
             if transferred:
                 # Ownership moved FACTORY -> COMPLETION; don't release here.
@@ -1643,7 +1646,10 @@ class TurnCoordinator:
         # FOREGROUND to the observer → spawn the pump task. After this,
         # `obs.task is not None` and the stream is actually running.
         await self._focus_manager.wait_drained()
-        await self._announce_stream_started(obs)
+        # One that failed at once is already over: a start after its end
+        # would leave the client with a stream that never stops.
+        if not obs.finished:
+            await self._announce_stream_started(obs)
 
     async def _stop_content_stream(self) -> None:
         """Cancel any running content-stream observer. Idempotent.
@@ -1888,7 +1894,14 @@ class TurnCoordinator:
         if not obs.announced:
             return
         obs.announced = False
-        await self._send_stream_ended(obs.interface_name, reason)
+        # Sent even if this is cancelled: a stream that ends by narrating
+        # ("no pude poner el libro") has its pump cancelled by that very
+        # turn, in the middle of this. The client then believed the stream
+        # played on, and his phone held back a call for it (2026-12-13).
+        sent = asyncio.ensure_future(self._send_stream_ended(obs.interface_name, reason))
+        self._end_notices.add(sent)
+        sent.add_done_callback(self._end_notices.discard)
+        await asyncio.shield(sent)
 
     async def _force_release_unless_content(self) -> None:
         """Clear the speaker flag, unless a content pump is playing and
