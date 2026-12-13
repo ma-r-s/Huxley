@@ -38,7 +38,8 @@ isn't falling: plugged in yet 3 points below its level since it last rose
 (below 90 %, since a full phone dips a little on its charger) is a charger
 that can't keep up (weak charger, loose cable), and counts as not charging.
 
-- **Reminders.** At 20, 10 and 5 % (`remind_at`) on the way down, while the
+- **Reminders.** At 20, 10 and 5 % (`remind_at`; `[]` turns them off, for a
+  phone whose own app says it, as Abuelo's does) on the way down, while the
   phone isn't charging, once each: "El teléfono tiene N por ciento de
   batería; conéctalo al cargador" (the model words it; at the lowest
   threshold it adds that the phone is about to switch off; plugged in but

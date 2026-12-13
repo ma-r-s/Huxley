@@ -357,6 +357,8 @@ def rule_walkie_offline(i: Inputs) -> Item | None:
     if battery_cut_off(i):
         return None  # it switched itself off with an empty battery: rule_battery says so
     was = "walkie.offline" in i.was_open  # open: it stays open until the walkie is back
+    if phone_in_use(i) is not None and not was:
+        return None  # the walkie is switched off on purpose: he has the phone
     if i.bench.suppressed(i.now) and not was:
         return None  # a planned outage or a bench run: no new alert inside it
     if w.since is None:
@@ -962,6 +964,68 @@ def rule_battery(i: Inputs) -> Item | list[Item] | None:
     return low(crit=b.pct < i.th.battery_crit_pct)
 
 
+def phone_in_use(i: Inputs) -> Event | None:
+    """His phone's last report, when its button is Huxley's: the phone is
+    then what he talks to, instead of the walkie."""
+    last = next((e for e in reversed(i.events) if e.name == "client.phone.status"), None)
+    return last if last is not None and last.get("assistant") == "huxley" else None
+
+
+def rule_phone(i: Inputs) -> list[Item]:
+    """His phone about to die, or gone. It has to reach someone who can
+    call him or whoever is with him: on 2026-12-12 it said 1 % for an hour
+    and nobody was told.
+
+    "Phone battery" closes only with a report from the charger: a phone
+    that runs flat goes quiet with it still open, or the last thing said
+    would be "his phone is charging"."""
+    last = phone_in_use(i)
+    if last is None:
+        return []
+    pct = last.get("pct")
+    pct = pct if isinstance(pct, int) and not isinstance(pct, bool) and pct >= 0 else None
+    charging = last.get("battery") in ("charging", "full")
+    low = pct is not None and not charging and pct < i.th.phone_low_pct
+    items: list[Item] = []
+    quiet_for = i.now - last.ts
+    limit = i.th.phone_silent_low_minutes if low else i.th.phone_silent_minutes
+    # With our server down nothing arrives: that says nothing about his phone.
+    can_tell = i.server.running is not False or "phone.silent" in i.was_open
+    if can_tell and quiet_for >= timedelta(minutes=limit):
+        level = f" Its battery was at {pct} %." if pct is not None else ""
+        flat = low and pct is not None and pct <= OFFLINE_FLAT_PCT
+        items.append(
+            Item(
+                "phone.silent",
+                "Phone silent",
+                short(quiet_for),
+                "Charge it" if flat else "Call him",
+                f"His phone hasn't reported since {when(last.ts, i.now, i.tz)}.{level}",
+                "It is off or has no signal: he may not be able to call anyone.",
+                "Call him. If it doesn't ring, ask someone there to plug it in and switch it on.",
+                "His phone is back.",
+                since=last.ts,
+                severity="crit",
+            )
+        )
+    if pct is not None and not charging and (low or "phone.battery" in i.was_open):
+        items.append(
+            Item(
+                "phone.battery",
+                "Phone battery",
+                f"{pct} %",
+                "Call him",
+                f"His phone's battery is at {pct} % and it isn't charging.",
+                "When it runs out he can't call anyone, and nobody can call him.",
+                "Call him and ask him to put it on the charger.",
+                "His phone is charging.",
+                since=last.ts,
+                severity="crit" if pct < i.th.phone_crit_pct else "warn",
+            )
+        )
+    return items
+
+
 def rule_alerts_failing(i: Inputs) -> Item | None:
     """Alerts that can't be delivered can't say so through Telegram: the
     page carries it."""
@@ -986,6 +1050,7 @@ RULES: tuple[Rule, ...] = (
     rule_server_down,
     rule_walkie_offline,
     rule_battery,
+    rule_phone,
     rule_openai_quota,
     rule_openai_limit,
     rule_openai_down,

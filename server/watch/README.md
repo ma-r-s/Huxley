@@ -395,8 +395,10 @@ card.
 
 | Item                   | Opens when                                                                                                     | Clears when                                           |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `walkie.offline`       | the walkie (client.device shell=firmware) away 15 min of daytime (07:00-22:00), or 2 days at all; not after a battery cutoff. Says why from the last battery reading (within 30 min): 10 % or more "switched off", less "ran flat" (its switch cuts the battery, T1.57) | it connects                                     |
+| `walkie.offline`       | the walkie (client.device shell=firmware) away 15 min of daytime (07:00-22:00), or 2 days at all; not after a battery cutoff, nor while his phone is the device. Says why from the last battery reading (within 30 min): 10 % or more "switched off", less "ran flat" (its switch cuts the battery, T1.57) | it connects                                     |
 | `battery.low`          | the walkie's last `system.battery` reading is under 20 % (critical under 10 %)                                 | back at 30 % (an old reading keeps it open)           |
+| `phone.battery`        | his phone (while its button is Huxley's, T1.67) last reported under 40 % and not charging; critical under 15 %  | a report from the charger, never the phone going quiet                                |
+| `phone.silent`         | no report from it for 2 h (45 min if it was low); critical                                                     | it reports again                                                                      |
 | `battery.empty`        | the walkie's last reading carried `cutoff: true` (F-0030) and it's offline; critical, replaces `walkie.offline` | it connects                                           |
 | `audio.gaps`           | gaps 5 % or more of the speaker's playing time over 3 h (at least 2 min played)                                | under 60 % of that threshold                          |
 | `server.down`          | the server's process is gone, or its last line is a stop with no app ready after it, for 5 min                 | it runs                                               |

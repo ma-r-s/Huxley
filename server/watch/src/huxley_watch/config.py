@@ -73,6 +73,14 @@ class Thresholds:
     battery_low_pct: float = 20.0
     battery_crit_pct: float = 10.0
     battery_clear_pct: float = 30.0
+    # His phone, while it is what he talks to (T1.67). Higher than the
+    # walkie's: it loses 3-4 % an hour, and without it he can't call anyone.
+    # 40 % leaves about ten hours to get someone to plug it in.
+    phone_low_pct: float = 40.0
+    phone_crit_pct: float = 15.0
+    # It reports every 15 min. Silent this long is off or out of signal.
+    phone_silent_minutes: float = 120.0
+    phone_silent_low_minutes: float = 45.0  # when it was already low
     # Alert deliveries failed in a row before the page says so.
     alert_failures: int = 3
 

@@ -77,6 +77,7 @@ KEEP_EVENTS = frozenset(
         "client.device.hello",  # replaced `device` in firmware 4f8d4907+ (protocol schema 1)
         "client.device.health",  # the walkie's minute line
         "client.system.battery",
+        "client.phone.status",  # his phone's app: battery, and who answers its button
         FIRMWARE_LOG,
         # OpenAI
         "session_connected",

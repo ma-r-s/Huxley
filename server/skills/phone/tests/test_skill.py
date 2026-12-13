@@ -305,6 +305,15 @@ async def test_the_evening_reminder_can_be_turned_off() -> None:
     assert h.said == []
 
 
+async def test_a_phone_that_speaks_for_itself_gets_no_second_voice() -> None:
+    h = await _h(config={"remind_at": [], "evening_below": 0})
+    h.at(20, 30)
+    for pct in (30, 19, 9, 4, 1):
+        await h.report(pct)
+    await h.report(2, "ac")
+    assert h.said == []
+
+
 async def test_a_threshold_beats_the_evening_reminder() -> None:
     h = await _h()
     h.at(20, 30)

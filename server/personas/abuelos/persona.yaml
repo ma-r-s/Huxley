@@ -1095,6 +1095,9 @@ skills:
   # and the Telegram block below, from git (the commit that added this).
   phone:
     calls: true
+    # The phone says its own battery out loud (T1.67): no second voice here.
+    remind_at: []
+    evening_below: 0
 
   # telegram: off for the phone trial (T1.67, 2026-12-10). A Telegram call
   # needs the walkie: the phone only listens while he talks to Huxley, so

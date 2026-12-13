@@ -209,6 +209,8 @@ def _bucket(language: str) -> str:
 
 
 def _thresholds(raw: object) -> tuple[int, ...]:
+    if raw == []:
+        return ()  # off: the phone says it itself (hotspot-keeper's BatteryVoice)
     if isinstance(raw, list) and raw and all(isinstance(t, int) and 0 < t < 100 for t in raw):
         return tuple(sorted(set(raw), reverse=True))
     return REMIND_AT_DEFAULT
@@ -578,7 +580,7 @@ class PhoneSkill:
             await self._ctx.storage.set_setting(EVENING_KEY, self._evening_done or "")
 
         lang = _bucket(self._language)
-        urgent = _URGENT[lang] if pct <= min(self._remind_at) else ""
+        urgent = _URGENT[lang] if pct <= min(self._remind_at, default=0) else ""
         if say == "remind":
             self._remind(_REMIND[lang].format(pct=pct, urgent=urgent))
         elif say == "draining":

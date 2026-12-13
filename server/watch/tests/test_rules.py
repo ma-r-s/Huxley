@@ -17,6 +17,7 @@ from huxley_watch.rules import (
     rule_logs,
     rule_openai_down,
     rule_openai_quota,
+    rule_phone,
     rule_server_down,
     rule_server_restarts,
     rule_skills,
@@ -912,3 +913,82 @@ def test_the_schema1_hello_identifies_the_walkie() -> None:
     assert i.walkie.version == "4dddec8c-otatest"
     assert i.walkie.rssi == -31
     assert rule_walkie_offline(i) is None
+
+
+# --- his phone (T1.67) -----------------------------------------------------
+
+
+def _phone(pct: int, at: datetime, battery: str = "discharging", assistant: str = "huxley") -> str:
+    plugged = "none" if battery == "discharging" else "ac"
+    return line(
+        "client.phone.status", at, pct=pct, battery=battery, plugged=plugged, assistant=assistant
+    )
+
+
+def _phone_item(*lines: str, was: frozenset[str] = frozenset(), **kw: Any) -> Item | None:
+    items = rule_phone(inputs(list(lines), was_open=was, **kw))
+    return items[0] if items else None
+
+
+def test_his_phone_low_and_off_the_charger_is_said_hours_before_it_dies() -> None:
+    assert _phone_item(_phone(41, ago(minutes=5))) is None
+    item = _phone_item(_phone(39, ago(minutes=5)))
+    assert item is not None and item.id == "phone.battery"
+    assert item.big == "39 %" and item.severity == "warn"
+    crit = _phone_item(_phone(12, ago(minutes=5)))
+    assert crit is not None and crit.severity == "crit"
+
+
+def test_his_phone_on_the_charger_is_fine_at_any_level() -> None:
+    was = frozenset({"phone.battery"})
+    assert _phone_item(_phone(8, ago(minutes=5), "charging"), was=was) is None
+    # Plugged into a dead socket it is not charging, whatever `plugged` says.
+    assert _phone_item(_phone(8, ago(minutes=5), "not_charging")) is not None
+
+
+def test_his_phone_low_stays_open_until_it_charges() -> None:
+    was = frozenset({"phone.battery"})
+    assert _phone_item(_phone(41, ago(minutes=5)), was=was) is not None
+
+
+def test_his_phone_gone_quiet_is_said_sooner_when_it_was_low() -> None:
+    assert _phone_item(_phone(80, ago(minutes=90))) is None
+    item = _phone_item(_phone(80, ago(minutes=121)))
+    assert item is not None and item.id == "phone.silent" and item.chip == "Call him"
+    flat_phone = _phone_item(_phone(1, ago(minutes=46)))
+    assert flat_phone is not None and flat_phone.id == "phone.silent"
+    assert flat_phone.severity == "crit" and flat_phone.chip == "Charge it"
+    assert "1 %" in flat_phone.sentence
+
+
+def test_no_reports_while_our_server_is_down_is_not_his_phone() -> None:
+    i = inputs([_phone(80, ago(hours=5))], server_alive=False)
+    assert i.server.running is False
+    assert [it.id for it in rule_phone(i)] == []
+    # Silent already said: our server going down doesn't bring it back.
+    i = inputs(
+        [_phone(80, ago(hours=5))], server_alive=False, was_open=frozenset({"phone.silent"})
+    )
+    assert [it.id for it in rule_phone(i)] == ["phone.silent"]
+
+
+def test_a_phone_that_ran_flat_is_never_said_to_be_charging() -> None:
+    i = inputs([_phone(1, ago(hours=3))], was_open=frozenset({"phone.battery"}))
+    assert [it.id for it in rule_phone(i)] == ["phone.silent", "phone.battery"]
+
+
+def test_a_phone_he_does_not_talk_to_raises_nothing() -> None:
+    assert _phone_item(_phone(5, ago(minutes=5), assistant="gemini")) is None
+    assert _phone_item(_phone(5, ago(hours=9), assistant="gemini")) is None
+
+
+def test_the_walkie_put_away_for_the_phone_is_not_offline() -> None:
+    lines = flat(
+        BOOT, walkie_session(ago(hours=9), ago(hours=5), "w1"), disconnected(ago(hours=5), "w1")
+    )
+    assert rule_walkie_offline(inputs(lines)) is not None
+    with_phone = [*lines, _phone(80, ago(minutes=5))]
+    assert rule_walkie_offline(inputs(with_phone)) is None
+    # Already open: it stays (closing it would say "back online").
+    was = frozenset({"walkie.offline"})
+    assert rule_walkie_offline(inputs(with_phone, was_open=was)) is not None
