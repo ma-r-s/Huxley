@@ -50,6 +50,12 @@ final class BatteryVoice {
         return hour < WAKE_HOUR || hour >= QUIET_HOUR;
     }
 
+    /** From this time of day to a minute into the next start or end of the night. */
+    static long toNightEdgeMs(int hour, int minute) {
+        int edge = hour < WAKE_HOUR ? WAKE_HOUR : hour < QUIET_HOUR ? QUIET_HOUR : 24 + WAKE_HOUR;
+        return ((edge - hour) * 60L - minute + 1) * 60_000;
+    }
+
     /** What to say now. A warning returned counts as said: the caller says it. */
     Say next(int pct, boolean charging, long nowMs, int hour) {
         if (pct < 0) return Say.NOTHING; // unknown: nothing true to say

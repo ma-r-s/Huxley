@@ -48,6 +48,10 @@ final class BatteryVoiceTest {
             boolean spoke = at(v, 5, false, h) != Say.NOTHING;
             T.eq(spoke, h >= 7 && h < 19, "5 % at " + h + ":00");
             T.eq(BatteryVoice.night(h), h < 7 || h >= 19, "night at " + h + ":00");
+            // The check armed for the edge finds the other side of it.
+            long at = h * 60L + 59 + BatteryVoice.toNightEdgeMs(h, 59) / 60_000;
+            T.eq(BatteryVoice.night((int) (at / 60 % 24)), !BatteryVoice.night(h), "edge after " + h + ":59");
+            T.eq(at % 60, 1L, "a minute past, from " + h + ":59");
         }
 
         v = new BatteryVoice();

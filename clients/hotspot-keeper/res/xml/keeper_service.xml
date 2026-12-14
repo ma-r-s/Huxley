@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Events from the Settings app only: the service reads nothing else on the phone. -->
+<!-- Events from the Settings app only: the service reads nothing else on the phone.
+     WhatsApp's are added for the 25 s it is opened (KeeperService.watch), to see that it is. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"

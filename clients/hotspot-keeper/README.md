@@ -131,7 +131,7 @@ From 19:00 to 7:00 no message makes a sound: `GuardListener.hush` asks
 Android not to sound or vibrate notifications (a WhatsApp rang at full
 volume at any hour). They still arrive, calls still ring, and no volume or
 "do not disturb" changes, so if the app stops, the sounds are simply back.
-Checked at every check (15 min), so it can start or end that late. Log:
+The check is timed to the minute after each edge. Log:
 `night.notifications silent=`. On the phone: `adb shell dumpsys notification
 | grep mListenerHints` (2 at night, 0 by day).
 
@@ -140,10 +140,12 @@ Checked at every check (15 min), so it can start or end that late. Log:
 Huxley reads his messages as a linked device (docs/skills/whatsapp.md), and
 WhatsApp unlinks those when its own app isn't used for about 14 days. So
 every 4 days, between 10:00 and 17:00 with the screen off and nobody using
-the phone, the app opens WhatsApp for 25 s, then goes home and turns the
-screen off (`WhatsappKeep`, tested on the Mac). One that didn't open is tried
-again 3 h later. Log: `whatsapp.open`, `whatsapp.opened`,
-`whatsapp.not_opened front=`.
+the phone, and some network, the app opens WhatsApp for 25 s (the screen
+held on, dimmed: his goes off after 15 s), then goes home and turns the
+screen off, or once he is done if he pressed meanwhile (`WhatsappKeep`, tested
+on the Mac). One that didn't open is tried again 3 h later. Log:
+`whatsapp.open`, `whatsapp.opened`, `whatsapp.not_opened front=`,
+`whatsapp.closed`.
 
 ## The power menu stays away
 

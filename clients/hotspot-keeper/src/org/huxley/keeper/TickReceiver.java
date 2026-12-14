@@ -3,6 +3,7 @@ package org.huxley.keeper;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import java.util.Calendar;
 
 /**
  * The periodic alarms: the hotspot check (or bringing the service back if
@@ -20,6 +21,8 @@ public class TickReceiver extends BroadcastReceiver {
             s.check("tick");
             return;
         }
+        // Or a night's silence would last into the day.
+        GuardListener.hush(Calendar.getInstance().get(Calendar.HOUR_OF_DAY), new KeeperLog(context));
         boolean reenabled = Guard.ensure(context, "tick");
         new KeeperLog(context).w("tick.no_service reenabled=" + reenabled);
         Ticks.arm(context, Ticks.FALLBACK_MS);
