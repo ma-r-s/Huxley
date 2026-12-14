@@ -39,7 +39,6 @@ from build123d import (
     export_stl,
     extrude,
     fillet,
-    mirror,
 )
 
 T = 1.8  # wall
@@ -66,6 +65,10 @@ POT = (12.0, 12.0, 13.0)  # volume pot with a click-off switch; part to pin
 DOCK = (19.0, 8.0, 5.5)  # magnetic 4-pin receptacle, as floorplan v2's
 BOSS_R, SCREW_R = 3.0, 1.25  # M2.5 in a printed post, front to back
 LTE = (40.0, 7.0, 0.3)  # 2J 2JF0224P flex, the slimmest that works at 700 MHz
+MIC = (3.6, 4.3, 1.0)  # bottom-port mic on the board's back, as floorplan v2's
+MIC_TUBE_R = 1.6  # the tube that brings it sound from the front, 3.2 across
+SIM = (13.6, 14.2, 1.4)  # nano-SIM holder and its parts, v2's block
+PAD = 1.3  # a soft pad on the key ahead of each switch: it meets the switch at rest
 ESP = (18.0, 19.5, 3.2)  # the WROOM-1 without its antenna end
 WIFI = (18.0, 6.0, 0.8)  # the antenna end, hanging over a notch in the board
 CLEAR = 4.5  # antenna to the nearest metal, at least
@@ -94,6 +97,7 @@ class Shape:
     dock: bool = True
     bolts: list[tuple[float, float]] = field(default_factory=list)
     back: float = 0.0  # y of the flat back the screws go into
+    face: float = 0.0  # y of the board's front face
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -307,6 +311,14 @@ def side_key(edge, w, y, z0, z1, wide, face, switches):
         ("key", f"{edge}_key_travel", lip),
         *[
             (
+                "pad",
+                f"{edge}_pad_{i}",
+                ebox(edge, w, 0, z - 2, z + 2, b - 0.1 - PAD, b - 0.1, y - 2, y + 2),
+            )
+            for i, z in enumerate(switches)
+        ],
+        *[
+            (
                 "switch",
                 f"{edge}_switch_{i}",
                 ebox(
@@ -329,24 +341,29 @@ def side_key(edge, w, y, z0, z1, wide, face, switches):
 BOARD_EDGE = T + KEY_LIP + KEY_TRAVEL + 0.2  # the board stops here, behind a side key
 
 
-def make_board(s, rects, inside, face, notch, holes, mounted):
+ON_BOARD = ("jack", "usb", "switch", "chip", "mic", "tube")
+
+
+def make_board(s, rects, inside, face, notch, holes):
     """The board from x-z rectangles, less the antenna's notch and the screw
-    posts; the parts' room on each face, less what is modelled by itself."""
-    pcb = room = None
-    for x0, x1, z0, z1 in rects:
-        a = box(x0, x1, face, face + BOARD_T, z0, z1)
-        r = box(x0, x1, face - BOARD_FRONT, face + BOARD_T + BOARD_BACK, z0, z1)
-        pcb = a if pcb is None else pcb + a
-        room = r if room is None else room + r
+    posts, and the parts' room on each face, less what is drawn by itself.
+    Only the first rectangle counts as area: the others are thin strips."""
     cut = box(notch[0], notch[1], -1, 60, notch[2], notch[3])
     for x, z in holes:
         cut += cyl_y(x, z, BOSS_R + 0.25, -1, 60)
-    pcb = (pcb & inside) - cut
+    pcb = room = None
+    for i, (x0, x1, z0, z1) in enumerate(rects):
+        a = (box(x0, x1, face, face + BOARD_T, z0, z1) & inside) - cut
+        r = box(x0, x1, face - BOARD_FRONT, face + BOARD_T + BOARD_BACK, z0, z1)
+        if i == 0:
+            s.board_mm2 = a.volume / BOARD_T
+        pcb = a if pcb is None else pcb + a
+        room = r if room is None else room + r
     room = (room & inside) - cut - pcb
-    for p in mounted:
-        room -= p
-    s.pcb = pcb
-    s.board_mm2 = pcb.volume / BOARD_T
+    for k, _, p in s.parts:
+        if k in ON_BOARD:
+            room -= p
+    s.pcb, s.face = pcb, face
     s.parts.append(("board", "pcb", pcb))
     s.parts.append(("room", "board_room", room))
 
@@ -358,6 +375,27 @@ def posts(pts, d):
         out.append(("post", f"post_{i}", cyl_y(x, z, BOSS_R, T, d - T)))
         out.append(("steel", f"screw_{i}", cyl_y(x, z, SCREW_R, T, d - T)))
     return out
+
+
+def mic_at(x, z, face):
+    """(hole in the front, parts): a tube from the hole to the board, and the
+    mic over its own hole on the board's back."""
+    back = face + BOARD_T
+    return cyl_y(x, z, 0.6, -1, T + 1), [
+        ("tube", "mic_tube", cyl_y(x, z, MIC_TUBE_R, T, face)),
+        (
+            "mic",
+            "mic",
+            box(
+                x - MIC[0] / 2, x + MIC[0] / 2, back, back + MIC[2], z - MIC[1] / 2, z + MIC[1] / 2
+            ),
+        ),
+    ]
+
+
+def sim_at(x0, z0, face):
+    y = face + BOARD_T
+    return box(x0, x0 + SIM[0], y, y + SIM[2], z0, z0 + SIM[1])
 
 
 def module(x0, face, z0, up):
@@ -436,11 +474,11 @@ def roll() -> Shape:
 
     face = 10.1  # the board's front face: its back parts clear the back wall
     sx, sz = 24.5, 58.0
-    ky, kz = 8.0, (43.0, 80.0)
-    key, key_slot = talk_key(w, ky, *kz, 10.0, 3.0)
+    ky, kz = 7.5, (43.0, 80.0)
+    key, key_slot = talk_key(w, ky, *kz, 9.0, 3.0)
     lh, lp = lights([(52.0 + i * 4.8, 36.4) for i in range(7)])
     grille = rings(sx, sz, 19.4, 2.75, 1.55)
-    mic = cyl_y(86.0, 76.0, 0.6, -1, T + 1)
+    mic, mic_parts = mic_at(52.0, 52.0, face)
     jx = 52.25
     jack_hole, jack, nose = jack_at("top", w, h, jx, face)
     usb_hole, usb = usb_at("right", w, h, 35.4, face)
@@ -475,9 +513,9 @@ def roll() -> Shape:
         ("print", "label", label("HX", 50.8, 74.4, 3.4)),
     ]
     esp, wifi, notch = module(60.5, face, 60.5, up=True)
-    keys = side_key("right", w, ky, *kz, 10.0, face, (50.5, 68.0))
-    modem = box(58.0, 82.0, face + BOARD_T, face + BOARD_T + 2.4, 44.5, 68.5)
-    sim = box(49.0, 57.5, face + BOARD_T, face + BOARD_T + 1.4, 46.0, 58.3)
+    keys = side_key("right", w, ky, *kz, 9.0, face, (50.5, 68.0))
+    modem = box(63.4, 87.4, face + BOARD_T, face + BOARD_T + 2.4, 45.0, 69.0)
+    sim = sim_at(49.0, 30.2, face)
     s.parts = [
         ("speaker", "speaker", speaker(sx, sz, T + SPK_GAP)),
         ("cell", "cell", cyl_x(r, r, CELL_D / 2, T + 0.3, T + 0.3 + CELL_L)),
@@ -490,19 +528,18 @@ def roll() -> Shape:
         ("chip", "esp32", esp),
         ("chip", "lte_modem", modem),
         ("chip", "sim", sim),
+        *mic_parts,
         *keys,
         *posts(bolts, d),
     ]
     s.bolts, s.back = bolts, d
-    mounted = [jack, usb, esp, modem, sim, *[p for k, _, p in keys if k == "switch"]]
     make_board(
         s,
-        [(48.1, w - BOARD_EDGE, 29.8, h - T - 0.2)],
+        [(48.1, w - BOARD_EDGE, 29.8, h - T - 0.2), (91.0, w - T - 0.2, 29.8, 40.6)],
         solid(T + 0.15),
         face,
         notch,
         bolts,
-        mounted,
     )
     return s
 
@@ -511,7 +548,7 @@ def roll() -> Shape:
 def spine() -> Shape:
     """A walkie-talkie cut to its idea: the battery is a round grip for the
     fingers, the talk key is on the flat edge opposite, under the thumb."""
-    w, h, d, r = 76.0, 104.0, 17.0, 14.0
+    w, h, d, r = 76.0, 107.0, 17.0, 14.0
     cx = r
 
     def solid(t):
@@ -536,16 +573,16 @@ def spine() -> Shape:
 
     body, cav = solid(0), solid(T)
     face = 10.1
-    sx, sz = 46.0, 73.5
-    ky, kz = 8.0, (34.0, 85.0)
-    key, key_slot = talk_key(w, ky, *kz, 10.0, 3.2)
-    lh, lp = lights([(46.0 + (i - 3) * 5.6, 45.0) for i in range(7)])
+    sx, sz = 46.0, 76.5
+    ky, kz = 7.5, (36.0, 88.0)
+    key, key_slot = talk_key(w, ky, *kz, 9.0, 3.2)
+    lh, lp = lights([(46.0 + (i - 3) * 5.6, 47.5) for i in range(7)])
     grille = slots(sx, sz, 18.2, 3.1, 1.5)
-    mic = cyl_y(70.5, 8.0, 0.6, -1, T + 3)
+    mic, mic_parts = mic_at(62.8, 14.0, face)
     jx = 31.0
     jack_hole, jack, nose = jack_at("bottom", w, h, jx, face)
     usb_hole, usb = usb_at("bottom", w, h, 66.0, face)
-    bolts = [(35.3, 94.2), (69.5, 94.2), (35.3, 18.0), (69.5, 18.0)]
+    bolts = [(35.3, 97.2), (69.5, 97.2), (35.3, 18.0), (69.5, 18.0)]
     sh, sc = screws_back(bolts, d)
     shell = body - cav - key_slot - lh - grille - mic - jack_hole - usb_hole - sh - seam(solid, r)
     shell -= box(24.6, 25.3, -1, 0.35, -1, h + 1)
@@ -567,9 +604,9 @@ def spine() -> Shape:
         ("print", "label", label("HX", 29.2, 6.4, 3.4)),
     ]
     esp, wifi, notch = module(38.9, face, T + 0.2, up=False)
-    keys = side_key("right", w, ky, *kz, 10.0, face, (41.0, 78.0))
-    modem = box(34.5, 58.5, face + BOARD_T, face + BOARD_T + 2.4, 24.5, 48.5)
-    sim = box(59.5, 71.0, face + BOARD_T, face + BOARD_T + 1.4, 24.5, 38.5)
+    keys = side_key("right", w, ky, *kz, 9.0, face, (43.0, 81.0))
+    modem = box(28.5, 52.5, face + BOARD_T, face + BOARD_T + 2.4, 26.0, 50.0)
+    sim = sim_at(54.0, 26.0, face)
     cell0 = T + DOCK[2] + 0.5
     s.parts = [
         ("speaker", "speaker", speaker(sx, sz, T + SPK_GAP)),
@@ -583,22 +620,22 @@ def spine() -> Shape:
         ("chip", "esp32", esp),
         ("chip", "lte_modem", modem),
         ("chip", "sim", sim),
+        *mic_parts,
         *keys,
         *posts(bolts, d),
     ]
     s.bolts, s.back = bolts, d
-    mounted = [jack, usb, esp, modem, sim, *[p for k, _, p in keys if k == "switch"]]
     edge = w - BOARD_EDGE
     # The square below the speaker, and a strip beside it up to the top switch.
-    rects = [(26.0, edge, T + 0.2, 52.0), (66.8, edge, 51.0, 82.0)]
-    make_board(s, rects, solid(T + 0.15), face, notch, bolts, mounted)
+    rects = [(26.0, edge, T + 0.2, 55.4), (66.8, edge, 55.0, 85.0)]
+    make_board(s, rects, solid(T + 0.15), face, notch, bolts)
     return s
 
 
 # ---------------------------------------------------------------- 3. BAR
 def bar() -> Shape:
     """Narrow in the hand, two cells under the palm, a capped top."""
-    w, d, h = 50.4, 26.4, 141.0
+    w, d, h = 50.4, 26.4, 148.0
 
     def solid(t):
         b = Pos(w / 2, d / 2, t) * extrude(
@@ -609,25 +646,24 @@ def bar() -> Shape:
         return b
 
     body, cav = solid(0), solid(T)
-    split = 123.5  # the antenna cap
+    split = 123.0  # the antenna cap
     face = 19.3
     sx, sz = w / 2, 102.0
     ky, kz = 14.4, (84.0, 118.0)
     key, key_slot = talk_key(w, ky, *kz, 10.0, 3.2)
-    rz = (98.0, 120.0)
-    rocker, rocker_slot = talk_key(w, ky, *rz, 8.0, 2.0, ridges=False)
-    rocker -= box(w + 1.3, w + 3, 0, d, 108.4, 109.6)
-    flip = Plane.YZ.offset(w / 2)
-    rocker, rocker_slot = mirror(rocker, about=flip), mirror(rocker_slot, about=flip)
     lh, lp = lights([(w / 2 + (i - 3) * 5.0, 72.0) for i in range(7)])
     grille = grid(sx, sz, 13, 13, 2.9, 1.7, r_max=None)
-    mic = cyl_y(w / 2, 9.0, 0.6, -1, T + 1)
+    mic, mic_parts = mic_at(30.95, 131.3, face)
+    kx, kzc = 15.8, 131.3  # the knob, on the cap's front
+    shaft = cyl_y(kx, kzc, 3.4, -1, T + 1)
+    knob = Pos(kx, -0.4, kzc) * Rot(90, 0, 0) * knurled(6.2, 6.0, n=32, deep=0.3)
+    knob_line = Pos(kx, -6.4, kzc) * Rot(0, 40, 0) * Pos(0, 0, 3.6) * Box(1.0, 0.12, 3.6)
     jx = 36.75
     jack_hole, jack, nose = jack_at("top", w, h, jx, face)
     usb_hole, usb = usb_at("left", w, h, 88.5, face)
-    bolts = [(6.4, 128.0), (w - 6.4, 128.0)]
+    bolts = [(6.4, 131.3), (w - 6.4, 131.3)]
     sh, sc = screws_back(bolts, d)
-    shell = body - cav - key_slot - rocker_slot - lh - grille - mic - jack_hole - usb_hole - sh
+    shell = body - cav - key_slot - shaft - lh - grille - mic - jack_hole - usb_hole - sh
     shell -= seam(solid, d - 2.6)
     shell -= box(-1, w + 1, -1, 0.35, split - 0.35, split + 0.35)
     for xs in ((-1, 0.35), (w - 0.35, w + 1)):
@@ -643,7 +679,8 @@ def bar() -> Shape:
         ("body", "shell", tube),
         ("body2", "cap", cap),
         ("talk", "talk_key", key),
-        ("dark", "rocker", rocker),
+        ("dark", "knob", knob),
+        ("mark", "knob_line", knob_line),
         ("glow", "lights", lp),
         ("cloth", "grille_cloth", box(sx - 19, sx + 19, T + 0.15, T + 0.5, sz - 19, sz + 19)),
         ("metal", "jack_nose", nose),
@@ -652,14 +689,14 @@ def bar() -> Shape:
     ]
     esp, wifi, notch = module(10.4, face, h - T - 0.2 - ESP[1] - WIFI[1], up=True)
     keys = side_key("right", w, ky, *kz, 10.0, face, (90.5, 113.0))
-    keys += side_key("left", w, ky, *rz, 8.0, face, (102.5, 115.5))
     modem = box(17.0, 41.0, face + BOARD_T, face + BOARD_T + 2.4, 98.0, 122.0)
-    sim = box(14.0, 28.0, face + BOARD_T, face + BOARD_T + 1.4, 83.0, 95.5)
+    sim = sim_at(14.0, 82.2, face)
     z0, z1 = T + 0.3, T + 0.3 + CELL_L
     s.parts = [
         ("speaker", "speaker", speaker(sx, sz, T + SPK_GAP)),
         ("cell", "cell_1", cyl_z(w / 2 - CELL_D / 2 - 0.1, d / 2, CELL_D / 2, z0, z1)),
         ("cell", "cell_2", cyl_z(w / 2 + CELL_D / 2 + 0.1, d / 2, CELL_D / 2, z0, z1)),
+        ("pot", "pot", box(kx - 6, kx + 6, T + 0.1, T + 0.1 + POT[2], kzc - 6, kzc + 6)),
         ("antenna", "lte", box(5.2, 45.2, 2.4, 9.4, h - T - 1.5, h - T - 1.2)),
         ("antenna", "wifi", wifi),
         ("jack", "jack", jack),
@@ -667,13 +704,13 @@ def bar() -> Shape:
         ("chip", "esp32", esp),
         ("chip", "lte_modem", modem),
         ("chip", "sim", sim),
+        *mic_parts,
         *keys,
         *posts(bolts, d),
     ]
     s.bolts, s.back = bolts, d
-    mounted = [jack, usb, esp, modem, sim, *[p for k, _, p in keys if k == "switch"]]
-    rects = [(BOARD_EDGE, w - BOARD_EDGE, z1 + 0.7, h - T - 0.2)]
-    make_board(s, rects, solid(T + 0.15), face, notch, bolts, mounted)
+    rects = [(T + 0.2, w - BOARD_EDGE, z1 + 0.7, h - T - 0.2)]
+    make_board(s, rects, solid(T + 0.15), face, notch, bolts)
     return s
 
 
@@ -697,7 +734,7 @@ def pocket() -> Shape:
     key, key_slot = talk_key(w, ky, *kz, 10.0, 3.0)
     lh, lp = lights([(w / 2 + (i - 3) * 5.6, 56.9) for i in range(7)])
     grille = sunflower(sx, sz, 18.5, 150, 1.7)
-    mic = cyl_y(59.0, 8.0, 0.6, -1, T + 1)
+    mic, mic_parts = mic_at(58.3, 94.0, face)
     dx, dz, dr = w / 2, 79.5, 17.0
     jx = 46.75
     jack_hole, jack, nose = jack_at("top", w, h, jx, face)
@@ -730,7 +767,7 @@ def pocket() -> Shape:
     esp, wifi, notch = module(19.2, face, h - T - 0.2 - ESP[1] - WIFI[1], up=True)
     keys = side_key("right", w, ky, *kz, 10.0, face, (66.0, 79.0))
     modem = box(17.0, 41.0, face + BOARD_T, face + BOARD_T + 2.4, 59.5, 83.5)
-    sim = box(42.0, 56.0, face + BOARD_T, face + BOARD_T + 1.4, 59.5, 72.0)
+    sim = sim_at(42.0, 59.0, face)
     # The dial turns on its rim, behind the wall; a magnet in its hub is read
     # by a chip on the board, and its off click closes a leaf switch.
     hub = cyl_y(dx, dz, dr + 0.4 + 1.0, T + 0.15, T + 1.3) + cyl_y(dx, dz, 4, T + 1.3, 7.4)
@@ -738,6 +775,7 @@ def pocket() -> Shape:
         ("speaker", "speaker", speaker(sx, sz, T + SPK_GAP, SPK_THIN_H)),
         ("cell", "pouch", box(5.0, 61.0, 8.4, 16.0, 7.2, 57.2)),
         ("pot", "dial_hub", hub),
+        ("switch", "dial_off_switch", box(39.5, 46.0, face - 4.0, face, 77.0, 81.5)),
         ("antenna", "lte", box(13.0, 53.0, 5.0, 12.0, T + 0.5, T + 0.8)),
         ("antenna", "wifi", wifi),
         ("jack", "jack", jack),
@@ -745,13 +783,13 @@ def pocket() -> Shape:
         ("chip", "esp32", esp),
         ("chip", "lte_modem", modem),
         ("chip", "sim", sim),
+        *mic_parts,
         *keys,
         *posts(bolts, d),
     ]
     s.bolts, s.back = bolts, d
-    mounted = [jack, usb, esp, modem, sim, *[p for k, _, p in keys if k == "switch"]]
     rects = [(2.4, w - BOARD_EDGE, 58.2, h - T - 0.2)]
-    make_board(s, rects, solid(T + 0.15), face, notch, bolts, mounted)
+    make_board(s, rects, solid(T + 0.15), face, notch, bolts)
     return s
 
 
@@ -779,7 +817,10 @@ def stands(s: Shape, lean: float = LEAN) -> tuple[float, float]:
 
 
 THROUGH = ("usb",)  # reaches into the wall, through its own hole
-METAL = ("cell", "speaker", "jack", "usb", "switch", "steel", "pot", "dock", "chip", "board")
+METAL = (
+    *("cell", "speaker", "jack", "usb", "switch", "steel", "pot", "dock", "chip", "board"),
+    "mic",
+)
 
 
 def antennas(s: Shape) -> dict[str, tuple[float, str]]:
@@ -813,6 +854,13 @@ def check(s: Shape) -> list[str]:
             v = overlap(p, q)
             if v > 0.5:
                 bad.append(f"{n} is in the {m} by {v:.1f} mm3")
+    for k, n, p in s.parts:  # what is soldered on sits on the board, not beside it
+        if k in ON_BOARD and k != "tube":
+            b = p.bounding_box()
+            onto = 0.4 if s.face > b.center().Y else -0.4
+            foot = 0.4 * b.size.X * b.size.Z
+            if overlap(Pos(0, onto, 0) * p, s.pcb) < 0.6 * foot:
+                bad.append(f"{n} is off the board")
     holes = next(p for _, n, p in s.skin if n == "grille_cloth").center()
     cone = next(p for _, n, p in s.parts if n == "speaker").center()
     if math.hypot(holes.X - cone.X, holes.Z - cone.Z) > 1:
@@ -823,10 +871,11 @@ def check(s: Shape) -> list[str]:
                 v = overlap(p, q)
                 if v > 0.5:
                     bad.append(f"{n} is in the {m} by {v:.1f} mm3")
-    for i, (_, n, p) in enumerate(s.parts):
-        for _, m, q in s.parts[i + 1 :]:
-            if {n[:4], m[:4]} == {"post", "scre"}:
-                continue  # each screw is inside its post
+    nested = ({"post", "steel"}, {"key", "pad"})  # a screw in its post, pads on the key
+    for i, (k, n, p) in enumerate(s.parts):
+        for j, m, q in s.parts[i + 1 :]:
+            if {k, j} in nested:
+                continue
             v = overlap(p, q)
             if v > 0.5:
                 bad.append(f"{n} and {m} share {v:.1f} mm3")
@@ -843,9 +892,7 @@ def check(s: Shape) -> list[str]:
 
 def numbers(s: Shape) -> dict:
     plastic = [
-        p.volume
-        for _, n, p in s.skin
-        if n in ("shell", "cap", "tube", "talk_key", "knob", "dial", "rocker")
+        p.volume for _, n, p in s.skin if n in ("shell", "cap", "tube", "talk_key", "knob", "dial")
     ]
     plastic += [p.volume for k, _, p in s.parts if k == "post"]
     used = sum(p.volume for k, _, p in s.parts if k in ("speaker", "cell", "pot", "dock", "post"))
@@ -876,15 +923,13 @@ def blank(s: Shape):
     """A solid dummy to print and hold: the body with its key and knob on."""
     b = s.body
     for _, n, p in s.skin:
-        if n in ("talk_key", "knob", "dial", "rocker"):
+        if n in ("talk_key", "knob", "dial"):
             b = b + p
             if n == "knob":  # close the 0.4 mm the real knob turns in
                 c, e = p.center(), p.bounding_box().size
-                b = b + Pos(c.X, c.Y, c.Z) * Box(
-                    *(e.X * 0.5, e.Y * 0.5, e.Z + 2)
-                    if s.id == "spine"
-                    else (e.X + 2, e.Y * 0.5, e.Z * 0.5)
-                )
+                long = {"roll": (2, 0, 0), "spine": (0, 0, 2), "bar": (0, 2, 0)}[s.id]
+                core = [v + a if a else v / 2 for v, a in zip((e.X, e.Y, e.Z), long, strict=True)]
+                b = b + Pos(c.X, c.Y, c.Z) * Box(*core)
     return b
 
 
@@ -904,7 +949,7 @@ def export(out: Path, only: list[str] | None = None) -> None:
         s = make()
         bad = check(s)
         kids = []
-        hide = ("room", "key", "post")  # room kept free, not things to see
+        hide = ("room", "key", "pad", "post")  # room kept free, not things to see
         rows = [*s.skin, *[(f"x_{k}", n, p) for k, n, p in s.parts if k not in hide]]
         for kind, name, p in rows:
             c = Compound(children=[p]) if not hasattr(p, "label") else p

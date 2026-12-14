@@ -18,24 +18,24 @@ fab choices in that doc still stand.
 Modelled around the real parts in
 `../enclosure/huxcase/device_shapes.py`. `check()` and
 `tests/test_device_shapes.py` hold every part at full size against the
-case and against each other: speaker, cells, board with its antenna notch
-and screw holes, the modules, jack, USB-C, talk key over its whole travel,
-switches, knob, dock, screws and posts. They also require the board's area,
-4.5 mm from each antenna to the nearest metal, reachable screws, and that
-moving a part out of place is noticed.
+case and against each other: speaker, microphone and its sound tube, cells,
+board with its antenna notch and screw holes, the modules, jack, USB-C,
+talk key over its whole travel, switches, knob, dock, screws and posts.
+They also require the board's area, 4.5 mm from each antenna to the nearest
+metal, reachable screws, and that moving a part out of place is noticed.
 
 |                   | Today (HX-1)  | Roll          | Spine         | Bar           | Pocket        |
 | ----------------- | ------------- | ------------- | ------------- | ------------- | ------------- |
-| Body, mm          | 70 × 37 × 104 | 96 × 28 × 88  | 76 × 28 × 104 | 50 × 26 × 141 | 66 × 18 × 102 |
-| With key and knob | 73 × 37 × 104 | 104 × 28 × 88 | 79 × 28 × 116 | 56 × 26 × 141 | 69 × 20 × 102 |
-| Volume, cm³       | 268           | 160           | 153           | 183           | 120           |
+| Body, mm          | 70 × 37 × 104 | 96 × 28 × 88  | 76 × 28 × 107 | 50 × 26 × 148 | 66 × 18 × 102 |
+| With key and knob | 73 × 37 × 104 | 104 × 28 × 88 | 79 × 28 × 119 | 54 × 34 × 148 | 69 × 20 × 102 |
+| Volume, cm³       | 268           | 160           | 157           | 192           | 120           |
 | Cells             | 2 × 18650     | 1 × 21700     | 1 × 21700     | 2 × 21700     | flat pouch    |
 | Capacity, mAh     | ~6,000 usable | 5,000         | 5,000         | 10,000        | ~2,600        |
 | Full days         | 1.7           | 1.3           | 1.3           | 2.6           | 0.7           |
-| Weight, g (est.)  | -             | 165           | 170           | 235           | 135           |
+| Weight, g (est.)  | -             | 165           | 170           | 240           | 135           |
 | Speaker, mm       | 40 × 20.5     | 40 × 12       | 40 × 12       | 40 × 12       | 40 × 5        |
-| Net board, mm²    | 2,890 (v2)    | 2,258         | 2,241         | 2,244         | 2,286         |
-| Volume control    | by voice      | knob          | knob          | two buttons   | dial          |
+| Net board, mm²    | 2,890 (v2)    | 2,258         | 2,252         | 2,687         | 2,286         |
+| Volume and power  | voice, rocker | knob          | knob          | knob          | dial          |
 | Room for a dock   | -             | yes           | yes           | no            | no            |
 
 A full day is board.md's typical day, 3.5 Ah on LTE, from 90 % of the
@@ -46,13 +46,17 @@ Engineering's TP-7 recorder is 96 × 68 × 16.
 
 **The board's need is tight**: 2,212 mm² net, which is v2's blocks as laid
 out (3,530), a jack section (170, estimate) and two switches (60) on two
-faces filled to 85 %. Every shape clears it by 1 to 3 %, so the layout may
-still push a body out by a few millimetres.
+faces filled to 85 %. Roll, Spine and Pocket clear it by 2 to 3 %, so the
+layout may still push a body out by a few millimetres; Bar has 21 % spare.
+Thin strips of board (beside Spine's speaker, under Roll's USB-C) don't
+count.
 
 **Recommended: Spine.** The battery is the grip: in the right hand the
 fingers curl round it on the left and the thumb lands on the talk key on
-the flat right edge, so holding it tight doesn't press the key. The knob
-is on top. In the left hand the fingers press the key.
+the flat right edge. The grip is on the barrel and not on the key, but a
+hard squeeze with the thumb resting on the key still presses it: its force
+is the first thing to try on a print. The knob is on top. In the left hand
+the fingers press the key.
 
 `uv run python -m huxcase.device_shapes out/shapes` also writes
 `<id>_blank.stl`: a solid dummy with its key and knob on, to print and hold
@@ -72,8 +76,15 @@ the parts it was given.
 - The board's need was about 400 mm² short, and no screws, knob bodies or
   dock were drawn.
 
-**Lesson:** a fit check needs a list of what must be there, and a test that
-moves each part and expects a complaint.
+The critic's second look found that **no shape had a microphone**, and that
+some of the drawn mic holes led to a post, the USB-C or the battery; that
+Spine's margin counted a strip no part fits on; that Bar's volume buttons
+sat opposite its talk key, so squeezing to talk would have changed the
+volume; and that Roll's SIM holder was smaller than a SIM. All fixed: Bar
+now has a knob on its cap, which cost it 7 mm of height.
+
+**Lesson:** a fit check needs a list of what must be there (`NEEDED` in the
+tests) and a test that moves every part and expects a complaint.
 
 ## The talk key
 
@@ -82,7 +93,16 @@ tact switches on the board's edge, one behind each end and wired in
 parallel: it clicks wherever it is pressed, with no lever, wires or plug.
 Switches of this kind are stock parts (C&K's PTS845 is 4.5 × 2.55 mm, 160
 gf, 0.2 mm of travel); the model leaves 6.5 × 4.5 × 5 mm for each. The
-press, with a soft pad ahead of each switch, is tuned on a print.
+key carries a 1.3 mm soft pad ahead of each switch, which takes up the
+travel the switch doesn't have; the press is tuned on a print.
+
+## The microphone
+
+One bottom-port MEMS on the board's back, over a hole in the board, as in
+v2. A 3.2 mm tube brings it sound from a hole in the front. Each hole is
+clear of where the hand closes, except that Pocket's and Roll's are near
+the key or the speaker: how much of the speaker or of a finger they pick up
+is a bench question.
 
 ## Why round cells
 
@@ -135,9 +155,9 @@ plug, one crimped lead is the only hand work.
 On/off and volume in one, as on a pocket radio: a potentiometer with a
 click-off switch. Not a magnet and a Hall chip: those have no power while
 the board is in ship mode, and the power key needs a real edge to wake it.
-The model leaves 12 × 12 × 13 mm; the part is to pin. Bar has no room for a
-knob and uses two buttons; Pocket's dial closes a leaf switch at its off
-click. The level it reaches at the bottom is a per-person setting: for
+The model leaves 12 × 12 × 13 mm; the part is to pin. Pocket is too thin
+for one: its dial turns a magnet over a Hall chip and closes a small switch
+at its off click. The level it reaches at the bottom is a per-person setting: for
 someone who would lose the sound by accident it stays audible, and "off"
 can be ignored.
 
@@ -154,7 +174,7 @@ None of it is drawn in printable pieces yet.
 - The printable pieces, and the knob, switch and jack parts.
 - Roll's dock: it balances leaning back 12° with about 4 mm to spare, so a
   dock should hold it.
-- The Wi-Fi antenna is 4.6 to 5.1 mm from the jack or USB-C in every shape
+- The Wi-Fi antenna is 4.5 to 5.1 mm from the nearest metal in every shape
   (v2 had 6.4). Fallback as in board.md: the WROOM-1U on the same pads with
   a flex antenna.
 
