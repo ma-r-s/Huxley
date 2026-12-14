@@ -68,6 +68,9 @@ class PlayerState:
     # Bumped on every `error` event, so a waiter can tell a new error
     # from one it already saw.
     error_count: int = 0
+    # Bumped when Soloist says nothing is loaded any more. A play that only
+    # does this was dropped: no error, no "playing", just silence.
+    dropped: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -271,7 +274,9 @@ class SoloistClient:
             case "playback_changed":
                 await self._update(status=str(event.get("status") or self.state.status))
             case "context_changed":
-                await self._update(context_uri=(event.get("context") or {}).get("uri"))
+                uri = (event.get("context") or {}).get("uri")
+                dropped = self.state.dropped + (0 if uri else 1)
+                await self._update(context_uri=uri, dropped=dropped)
             case "track_changed":
                 # The old track's position doesn't apply to the new one.
                 await self._update(item=event.get("item"), position_ms=None, position_at_ms=None)

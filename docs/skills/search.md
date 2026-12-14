@@ -12,7 +12,7 @@ The skill does **zero narration**. It returns data; the LLM decides how to speak
 
 One call, in order (T1.48):
 
-1. **Web search** through [`ddgs`](https://pypi.org/project/ddgs/), one backend after another inside an **8 s deadline** (`provider.py`); a response made mostly of video/social links is "weak" and the next backend adds to it. In parallel, two news lanes: **Google News headlines** (`headlines.py`) and a **news-article search** (`DdgsProvider.news`), which gets at most 0.6 s more once the web search is back.
+1. **Web search** through [`ddgs`](https://pypi.org/project/ddgs/), one backend after another inside an **8 s deadline** (`provider.py`); a response made mostly of video/social links is "weak" and the next backend adds to it. In parallel, two news lanes: **Google News headlines** (`headlines.py`) and a **news-article search** (`DdgsProvider.news`), which gets at most 1.5 s more once the web search is back.
 2. **Merge and re-rank**: up to two fresh news articles go first (alternating with the web results, so the top three hold both the newest article and the best web page); the persona's `preferred_domains` move up one place; video and social sites go last.
 3. **Page excerpts**: the top three fetchable pages are fetched in parallel within **2.5 s** (while the headlines lane finishes); the best two that came back with text are cut down to the blocks that best match the question (`pages.py`), at most **1500 characters** each.
 

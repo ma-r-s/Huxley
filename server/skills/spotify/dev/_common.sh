@@ -17,8 +17,8 @@ docker build -q -t "$image" "$(dirname "$0")" >/dev/null
 mkdir -p "$data"
 
 # The Soloist key goes to the container through a private env file, not
-# the docker command line or the terminal. (Inside the container Soloist
-# takes it as an argument, so `docker top` on this machine shows it.)
+# the docker command line or the terminal; entrypoint.sh hands it to
+# Soloist on stdin, so no process list shows it.
 envfile="$(mktemp)"
 chmod 600 "$envfile"
 trap 'rm -f "$envfile"' EXIT

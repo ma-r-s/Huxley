@@ -149,6 +149,21 @@ meanwhile); 0 refusals in about 20 checks. A persona without a shelf
 keeps T1.40's open search: with no query, the books started here; with
 one, a search.
 
+**No books at all.** An account whose book hours aren't renewed gets
+something else: Spotify drops every book within 0.1 s (idle, then "nothing
+loaded"; no error, no "playing"), while songs play (measured 2026-12-13).
+That used to read as "no answer yet": he waited 16 s, was offered three
+known books, and the one he picked failed after 10 s. Now a play with
+nothing loaded 0.6 s after Spotify said so is `dropped`
+(`PlayerState.dropped`, `_was_dropped`). Two books dropped mean no book
+plays here (`spotify.books_off`): `find_books` and `play_book` say "por ahora
+no puedo poner libros" at once for 30 min, then the next ask tries again
+(about 2 s), so renewed hours work with no restart. One book dropped while
+another loads is only that book. Known books are offered after seeing that
+the first still loads (about 0.3 s, not within 30 min of a book playing).
+A title asked for directly is dropped the same way (`spotify.start_dropped`,
+then `refusal_explained cause=book_none_now`).
+
 **Seeks go after "play".** A seek sent before "play" lands after Soloist
 has played about a second from its buffer (Mario heard the old spot, a
 cut, then the new one): the resume back-up, back / forward and
@@ -372,6 +387,7 @@ Spotify app ─┐                        ┌─ WebSocket (control, events) ─
 | A call outlasts the 30 min patience           | narrated `patience_expired` (the music stays paused)                                          |
 | Album / playlist runs out                     | stream ends quietly                                                                           |
 | Idle within 3 s of a play (refused)           | a book: `book_no_hours` only when the budget is spent or another known book is refused too (`refusal_explained`), else `book_unavailable`; music: `start_failed` |
+| Spotify drops every book (hours not renewed)  | `books_off` from the tools, `book_none_now` from a play; offers radio                         |
 | A book stops, is taken, can't be reached      | `book_finished`, `book_cut`, `book_moved`, `book_offline`, `book_nav_failed`, `book_patience` (see Audiobooks) |
 
 "What song is this?", like any question, gets the music back after the

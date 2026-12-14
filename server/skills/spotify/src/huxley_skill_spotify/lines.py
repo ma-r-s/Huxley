@@ -37,6 +37,10 @@ _SPOKEN: dict[str, dict[str, tuple[str, str]]] = {
             "el libro NO está sonando, ya se usaron las horas de libros de este mes.",
             "Este mes ya no quedan horas para escuchar libros. ¿Pongo la radio?",
         ),
+        "book_none_now": (
+            "el libro NO está sonando, Spotify no deja escuchar ningún libro ahora.",
+            "Por ahora no puedo poner libros. ¿Pongo la radio?",
+        ),
         "book_failed": (
             "el libro NO está sonando.",
             "No pude poner el libro. ¿Pongo la radio?",
@@ -69,6 +73,10 @@ _SPOKEN: dict[str, dict[str, tuple[str, str]]] = {
             "the book is NOT playing, this month's book hours are used up.",
             "There are no book hours left this month. Shall I put the radio on?",
         ),
+        "book_none_now": (
+            "the book is NOT playing, Spotify won't let any book be heard now.",
+            "I can't play books for now. Shall I put the radio on?",
+        ),
         "book_failed": (
             "the book is NOT playing.",
             "I couldn't start the book. Shall I put the radio on?",
@@ -100,6 +108,10 @@ _SPOKEN: dict[str, dict[str, tuple[str, str]]] = {
         "book_no_hours": (
             "le livre NE joue PAS, les heures de livres du mois sont épuisées.",
             "Il ne reste plus d'heures de livres ce mois-ci. Je mets la radio ?",
+        ),
+        "book_none_now": (
+            "le livre NE joue PAS, Spotify ne laisse écouter aucun livre en ce moment.",
+            "Je ne peux pas mettre de livres pour le moment. Je mets la radio ?",
         ),
         "book_failed": (
             "le livre NE joue PAS.",
@@ -152,6 +164,7 @@ _SAY: dict[str, dict[str, str]] = {
         "none_available": "No encontré libros de eso que se puedan escuchar. ¿Busco otro "
         "autor o tema?",
         "no_hours": "Este mes ya no quedan horas para escuchar libros. ¿Pongo la radio?",
+        "books_off": "Por ahora no puedo poner libros. ¿Pongo la radio?",
         "status": "Es {title}, de {author}. Va en {chapter}: {left_verb} {chapter_left} para "
         "terminar el capítulo y {book_left} para terminar el libro.",
         "status_plain": "Es {title}{by}.{at}",
@@ -182,6 +195,7 @@ _SAY: dict[str, dict[str, str]] = {
         "none_available": "I found no books on that which can be listened to. Shall I try "
         "another author or subject?",
         "no_hours": "There are no book hours left this month. Shall I put the radio on?",
+        "books_off": "I can't play books for now. Shall I put the radio on?",
         "status": "It's {title}, by {author}. It's on {chapter}: {chapter_left} left in the "
         "chapter and {book_left} left in the book.",
         "status_plain": "It's {title}{by}.{at}",
@@ -214,6 +228,7 @@ _SAY: dict[str, dict[str, str]] = {
         "none_available": "Je n'ai trouvé aucun livre là-dessus qu'on puisse écouter. Je "
         "cherche un autre auteur ou sujet ?",
         "no_hours": "Il ne reste plus d'heures de livres ce mois-ci. Je mets la radio ?",
+        "books_off": "Je ne peux pas mettre de livres pour le moment. Je mets la radio ?",
         "status": "C'est {title}, de {author}. On en est à {chapter} : il reste "
         "{chapter_left} pour finir le chapitre et {book_left} pour finir le livre.",
         "status_plain": "C'est {title}{by}.{at}",

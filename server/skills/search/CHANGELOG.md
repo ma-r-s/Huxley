@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The news-article lane gets 1.5 s after the web search (was 0.6 s): it came too late in 4 of 26 searches, the article with that day's kick-off time among them.
+
 ## 0.2.0 (2026-10-13)
 
 T1.48: search that answers, measured on the production Pi (three rounds of 15 questions: the needed fact in the output 40% of the time before, 71% after).

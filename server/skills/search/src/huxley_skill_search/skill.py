@@ -102,8 +102,11 @@ _MIN_PAGE_BUDGET_S = 1.0
 _TOTAL_BUDGET_S = 10.0
 _HEADLINES_TIMEOUT_S = 2.5
 # Once the web search is back, the news-article lane gets this much more
-# before the page fetches start without it.
-_NEWS_GRACE_S = 0.6
+# before the page fetches start without it. At 0.6 s it came too late in 4
+# of 26 searches, both times he asked when that day's final started among
+# them (2026-12-13): the article that said so was never read. Its answers
+# take up to 2.1 s, the web search about 1.1 s.
+_NEWS_GRACE_S = 1.5
 _TITLE_MAX_CHARS = 160
 # News articles merged into the results: at most two, at most this old.
 _MAX_NEWS_HITS = 2
