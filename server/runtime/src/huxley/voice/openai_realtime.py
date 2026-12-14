@@ -223,7 +223,7 @@ class OpenAIRealtimeProvider:
         except websockets.InvalidStatus as exc:
             status = exc.response.status_code
             if status == 401:
-                msg = "Invalid OpenAI API key — check HUXLEY_OPENAI_API_KEY"
+                msg = "invalid_api_key: OpenAI refused the key, check HUXLEY_OPENAI_API_KEY"
                 raise RuntimeError(msg) from exc
             # The exception's text is only "HTTP 429"; the reason is in the
             # body. Name a refusal (no credit, a spend limit) in the error,

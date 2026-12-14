@@ -51,6 +51,54 @@ if TYPE_CHECKING:
 
 LAST_STATION_KEY = "last_id"
 
+# What someone who turned the radio on without choosing stations gets:
+# public broadcasters and listener-run stations, in a few languages.
+# Checked 2026-12-13. `stations` in the persona replaces the whole list.
+STARTER_STATIONS: tuple[dict[str, str], ...] = (
+    {
+        "id": "bbc",
+        "name": "BBC World Service",
+        "description": "World news, in English",
+        "url": "http://stream.live.vc.bbcmedia.co.uk/bbc_world_service",
+    },
+    {
+        "id": "npr",
+        "name": "NPR",
+        "description": "News and talk from the US, in English",
+        "url": "https://npr-ice.streamguys1.com/live.mp3",
+    },
+    {
+        "id": "paradise",
+        "name": "Radio Paradise",
+        "description": "Rock, pop and everything around it, no ads",
+        "url": "https://stream.radioparadise.com/mp3-128",
+    },
+    {
+        "id": "classical",
+        "name": "Radio Swiss Classic",
+        "description": "Classical music, almost no talking",
+        "url": "http://stream.srg-ssr.ch/m/rsc_de/mp3_128",
+    },
+    {
+        "id": "jazz",
+        "name": "Radio Swiss Jazz",
+        "description": "Jazz, soul and blues, almost no talking",
+        "url": "http://stream.srg-ssr.ch/m/rsj/mp3_128",
+    },
+    {
+        "id": "fip",
+        "name": "FIP",
+        "description": "Music of every kind, from Paris, in French",
+        "url": "https://icecast.radiofrance.fr/fip-midfi.mp3",
+    },
+    {
+        "id": "rfi",
+        "name": "RFI en español",
+        "description": "World news, in Spanish",
+        "url": "https://rfiespagnol96k.ice.infomaniak.ch/rfiespagnol-96k.mp3",
+    },
+)
+
 
 class RadioSkill:
     """Streams internet radio from a configured list of stations."""
@@ -272,6 +320,9 @@ class RadioSkill:
         cfg = ctx.config
         self._logger = ctx.logger
         self._storage = ctx.storage
+        if "stations" not in cfg and "default" not in cfg:
+            cfg = {**cfg, "stations": list(STARTER_STATIONS), "default": STARTER_STATIONS[0]["id"]}
+            await ctx.logger.ainfo("radio.starter_stations", count=len(STARTER_STATIONS))
 
         # Required config — fail fast at startup with a clear message.
         try:

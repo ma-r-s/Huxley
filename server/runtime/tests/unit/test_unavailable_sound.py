@@ -674,3 +674,46 @@ async def test_a_press_after_the_detach_keeps_its_turn_and_gets_no_sound(
     mocks["send_audio"].assert_not_awaited()
     statuses = [c.args[0] for c in mocks["send_status"].await_args_list]
     assert statuses[-1] == coordinator._status["listening"]
+
+
+@pytest.mark.parametrize(
+    ("message", "problem"),
+    [
+        # OpenAI closes the socket with this for a key it doesn't know.
+        ("received 3000 (registered) invalid_request_error.invalid_api_key", "key"),
+        ("OpenAI refused the session: credit_balance_exhausted (HTTP 429)", "credit"),
+        ("OpenAI refused the session: project_spend_limit_exceeded (HTTP 429)", "limit"),
+        ("no network", None),
+    ],
+)
+async def test_the_client_is_told_what_only_the_owner_can_fix(
+    clip_app: tuple[Application, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    problem: str | None,
+) -> None:
+    """With a wrong key the app looked healthy and a press got silence (T1.69)."""
+    application, _ = clip_app
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(application.server, "_send", AsyncMock(side_effect=sent.append))
+    monkeypatch.setattr(application, "_schedule_reconnect", AsyncMock())
+    connect = AsyncMock(side_effect=RuntimeError(message))
+    monkeypatch.setattr(application.provider, "connect", connect)
+
+    with structlog.testing.capture_logs() as logs:
+        await application.state_machine.trigger("wake_word")
+    (failed,) = _events(logs, "connection_failed")
+    assert failed["problem"] == problem
+    await application.on_ptt_start()
+    statuses = [m for m in sent if m["type"] == "status"]
+    assert statuses[-1].get("problem") == problem
+
+    # A session that opens clears a fixed key; only an answer clears credit.
+    connect.side_effect = None
+    monkeypatch.setattr(application.coordinator, "on_session_connected", AsyncMock())
+    await application.state_machine.trigger("wake_word")
+    last = [m for m in sent if m["type"] == "status"][-1]
+    assert last.get("problem") == (None if problem == "key" else problem)
+    monkeypatch.setattr(application.coordinator, "on_response_done", AsyncMock())
+    await application.provider._cb.on_response_done()
+    assert application.server.problem is None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -112,6 +113,49 @@ def test_a_rename_after_a_change_keeps_it_out_of_the_overlay(
     }
 
 
+def test_turned_off_and_on_again_it_is_as_it_was(cfg: FrontConfig, db: Database) -> None:
+    person = add(db)  # America/Los_Angeles
+    _write_settings(cfg, person, {"manage_skills": True})
+    render_person(cfg, person)
+    news = _running(cfg, person)["news"]
+    assert news["location"] == "San Francisco"
+    assert skills.starting_config(cfg, person, "chief", "news") == {}  # on already
+    _change(cfg, person, lambda block: block.pop("news"))
+    skills.keep(cfg, db, person, "chief")
+    back = skills.starting_config(cfg, person, "chief", "news")
+    assert back == news
+    _change(cfg, person, lambda block: block.update(news=back))
+    assert skills.keep(cfg, db, person, "chief") == ["news"]
+    assert load_settings(settings_path(cfg, person.id)).overlay == {}
+
+
+def test_a_skill_the_persona_lacks_follows_them_when_they_move(
+    cfg: FrontConfig, db: Database
+) -> None:
+    person = add(db)
+    _write_settings(cfg, person, {"manage_skills": True, "persona": "buddy"})
+    render_person(cfg, person)
+    path = skills.rendered_file(cfg, person.id, "buddy")
+
+    def running() -> dict[str, Any]:
+        loaded: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return loaded
+
+    raw = running()
+    assert "reminders" not in raw["skills"]
+    config = skills.starting_config(cfg, person, "buddy", "reminders")
+    assert config == {"timezone": "America/Los_Angeles"}
+    raw["skills"]["reminders"] = config
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    assert skills.keep(cfg, db, person, "buddy") == ["reminders"]
+    # Kept as "on", without pinning today's timezone.
+    assert load_settings(settings_path(cfg, person.id)).overlay == {
+        "buddy": {"skills": {"reminders": {}}}
+    }
+    render_person(cfg, replace(person, timezone="Europe/Madrid"))
+    assert running()["skills"]["reminders"] == {"timezone": "Europe/Madrid"}
+
+
 @pytest.fixture
 async def client(cfg: FrontConfig, db: Database) -> AsyncIterator[Any]:
     async with TestClient(TestServer(build_app(cfg, db=db, read_spend=False))) as c:
@@ -156,7 +200,15 @@ async def test_the_screen_works_only_for_who_manages_them(
     _change(cfg, person, lambda block: block.update(radio={}))
     path = settings_path(cfg, person.id)
     await _eventually(lambda: "radio" in path.read_text(encoding="utf-8"))
+    await ws.send_json({"type": "set_skill_enabled", "skill": "news", "enabled": False})
+    _change(cfg, person, lambda block: block.pop("news"))
+    await ws.send_json({"type": "set_skill_enabled", "skill": "news", "enabled": True})
+    await _eventually(lambda: len(fake.received) >= 4)
     await ws.close()
     await fake.stop()
-    kinds = [json.loads(m)["type"] for m in fake.received]
+    # News goes back on with its place, not empty.
+    last = json.loads(fake.received[-1])
+    assert last["type"] == "set_skill_config"
+    assert last["config"]["location"] == "San Francisco"
+    kinds = [json.loads(m)["type"] for m in fake.received[:2]]
     assert kinds == ["get_skills_state", "set_skill_enabled"]

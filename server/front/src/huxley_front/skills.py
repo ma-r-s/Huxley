@@ -21,7 +21,7 @@ from huxley_front.people import person_dir, render_persona, ring_personas, setti
 from huxley_front.person_file import load_settings
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from huxley_front.config import FrontConfig
@@ -55,18 +55,18 @@ def rendered_file(cfg: FrontConfig, person_id: str, persona: str) -> Path:
     return person_dir(cfg, person_id) / "personas" / persona / "persona.yaml"
 
 
-def keep(cfg: FrontConfig, db: Database, person: Person, persona: str) -> list[str]:
-    """Put the skills their Huxley runs now into their overlay. Returns
-    the skills whose overlay changed (nothing written when none did).
-    Blocking: run it in a thread, under the person's change lock."""
-    path = settings_path(cfg, person.id)
-    settings = load_settings(path)
+def _plain(
+    cfg: FrontConfig, person: Person, persona: str, with_skills: Iterable[str]
+) -> tuple[dict[str, Any], frozenset[str]]:
+    """Their skills as a render would write them had they never changed
+    one, plus `with_skills`; and the skills the persona itself comes with."""
+    settings = load_settings(settings_path(cfg, person.id))
+    source = ring_personas(cfg, settings) / persona / "persona.yaml"
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    own = frozenset(raw.get("skills") or {})
     overlay = dict(settings.overlay.get(persona) or {})
-    before = overlay.pop("skills", None) or {}
-    raw = yaml.safe_load(
-        (ring_personas(cfg, settings) / persona / "persona.yaml").read_text("utf-8")
-    )
-    plain = render_persona(
+    overlay["skills"] = {name: {} for name in with_skills if name not in own}
+    rendered = render_persona(
         raw,
         timezone=person.timezone,
         cfg=cfg,
@@ -74,8 +74,39 @@ def keep(cfg: FrontConfig, db: Database, person: Person, persona: str) -> list[s
         settings=settings,
         overlay=overlay,
     )
-    running = yaml.safe_load(rendered_file(cfg, person.id, persona).read_text("utf-8"))
-    after = difference(plain.get("skills") or {}, running.get("skills") or {})
+    return rendered.get("skills") or {}, own
+
+
+def _running(cfg: FrontConfig, person: Person, persona: str) -> dict[str, Any]:
+    text = rendered_file(cfg, person.id, persona).read_text(encoding="utf-8")
+    skills: dict[str, Any] = yaml.safe_load(text).get("skills") or {}
+    return skills
+
+
+def starting_config(cfg: FrontConfig, person: Person, persona: str, skill: str) -> dict[str, Any]:
+    """What `skill` starts with when they turn it on: the persona's own
+    settings for it, their timezone, their city. Their Huxley alone would
+    start it empty: turned off and on again, the news would have no place.
+    Empty when there is nothing to add, or when it is on already."""
+    if skill in _running(cfg, person, persona):
+        return {}
+    plain, _ = _plain(cfg, person, persona, [skill])
+    return plain.get(skill) or {}
+
+
+def keep(cfg: FrontConfig, db: Database, person: Person, persona: str) -> list[str]:
+    """Put the skills their Huxley runs now into their overlay. Returns
+    the skills whose overlay changed (nothing written when none did).
+    Blocking: run it in a thread, under the person's change lock."""
+    path = settings_path(cfg, person.id)
+    overlay = dict(load_settings(path).overlay.get(persona) or {})
+    before = overlay.pop("skills", None) or {}
+    running = _running(cfg, person, persona)
+    plain, own = _plain(cfg, person, persona, running)
+    after = difference(plain, running)
+    for name in running:
+        if name not in own:
+            after.setdefault(name, {})  # theirs, with nothing of its own set
     changed = sorted(k for k in {*before, *after} if before.get(k, ...) != after.get(k, ...))
     if not changed:
         return []

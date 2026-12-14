@@ -45,6 +45,16 @@ def find_refusal_code(*texts: str | None) -> str | None:
     return None
 
 
+def find_problem(*texts: str | None) -> str | None:
+    """What only the owner can fix, for a client to say (`problem` on
+    `status` and `hello`): `key` (OpenAI doesn't know the key), `credit`
+    or `limit`; None for anything else, such as a network blip."""
+    code = find_refusal_code(*texts)
+    if code is not None:
+        return "credit" if code in CREDIT_CODES else "limit"
+    return "key" if any(text and "invalid_api_key" in text for text in texts) else None
+
+
 class ServerEventType(Enum):
     """Server-sent event types we handle."""
 

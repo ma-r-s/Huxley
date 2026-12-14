@@ -39,8 +39,8 @@ Persona's `skills.radio` block:
 
 | Key             | Required | Default  | Notes                                                                                                                                                                                                   |
 | --------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stations`      | yes      | —        | List of `{id, name, url, description?}`                                                                                                                                                                 |
-| `default`       | yes      | —        | Station id played when `play_station` is called with no argument                                                                                                                                        |
+| `stations`      | no       | starters | List of `{id, name, url, description?}`                                                                                                                                                                 |
+| `default`       | with `stations` | — | Station id played when `play_station` is called with no argument                                                                                                                                        |
 | `language_code` | no       | `en`     | Switches tool descriptions between Spanish and English                                                                                                                                                  |
 | `ffmpeg`        | no       | `ffmpeg` | Path to ffmpeg binary                                                                                                                                                                                   |
 | `start_sound`   | no       | _none_   | Sound palette role (e.g. `radio_start`); omit for no chime                                                                                                                                              |
@@ -65,7 +65,12 @@ radio:
   start_sound: radio_start
 ```
 
-The skill validates at startup: missing `stations` / `default`, empty
+With neither `stations` nor `default`, it starts with seven public stations
+(`STARTER_STATIONS` in `skill.py`: BBC World Service, NPR, Radio Paradise,
+Radio Swiss Classic and Jazz, FIP, RFI en español), so turning the radio on
+from the app plays something.
+
+The skill validates at startup: only one of `stations` / `default`, empty
 station list, station entries missing `id`/`name`/`url`, or `default` not
 matching a station id all raise `ValueError` and crash the server with a
 clear message — bad config is caught at boot, not at first user interaction.

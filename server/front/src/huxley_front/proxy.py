@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiohttp
 import structlog
+import yaml
 from aiohttp import WSMsgType, web
 from yarl import URL
 
@@ -473,10 +474,36 @@ class Call:
             self.flush_audio()
         assert self.up is not None
         if kind in skills.WRITES:
+            data = await self.with_settings(kind, obj, data)
             self.front.keep_skills(self.person, self.persona)
         await self.up.send_str(data)
         self.frames_in += 1
         return True
+
+    async def with_settings(self, kind: str, obj: dict[str, Any], data: str) -> str:
+        """Turning a skill on sends its usual settings along (skills.starting_config)."""
+        name = obj.get("skill")
+        if (
+            kind != "set_skill_enabled"
+            or obj.get("enabled") is not True
+            or not isinstance(name, str)
+        ):
+            return data
+        try:
+            config = await asyncio.to_thread(
+                skills.starting_config, self.front.cfg, self.person, self.persona, name
+            )
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            logger.warning(
+                "front.skills.no_settings",
+                person=self.person.id,
+                skill=name[:40],
+                error=f"{type(exc).__name__}: {exc}"[:200],
+            )
+            return data
+        if not config:
+            return data
+        return json.dumps({"type": "set_skill_config", "skill": name, "config": config})
 
     async def up_to_client(self) -> None:
         assert self.up is not None

@@ -93,6 +93,9 @@ export interface ActiveStream {
   prerollMs: number;
 }
 
+// What only the owner can fix at OpenAI, while it lasts (docs/protocol.md).
+export type Problem = "key" | "credit" | "limit";
+
 type ServerMessage =
   | {
       type: "hello";
@@ -122,6 +125,7 @@ type ServerMessage =
       // reason when not ready (e.g., "persona 'foo' failed to load").
       session_ready?: boolean;
       session_error?: string | null;
+      problem?: Problem;
       // T1.21 — server-generated per-connection id, echoed back so
       // the PWA's diag panel can render it for cross-referencing
       // with server logs (which bind it via structlog contextvars).
@@ -144,7 +148,7 @@ type ServerMessage =
       runtime: Record<string, unknown>;
     }
   | { type: "state"; value: AppState }
-  | { type: "status"; message: string }
+  | { type: "status"; message: string; problem?: Problem }
   | { type: "transcript"; role: "user" | "assistant"; text: string }
   | { type: "model_speaking"; value: boolean }
   | { type: "set_volume"; level: number }
@@ -276,6 +280,7 @@ export function useWs(opts: UseWsOptions = {}) {
   // up, and only its hello says it can take a press.
   const [sessionReady, setSessionReady] = useState(!frontModeRef.current);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
 
   // Front mode. `frontStatus`: the latest `front` state worth showing
   // (waking, or a refusal with its message); cleared by hello.
@@ -903,6 +908,7 @@ export function useWs(opts: UseWsOptions = {}) {
                 setSessionReady(true);
                 setSessionError(null);
               }
+              setProblem(msg.problem ?? null);
               onHelloRef.current?.();
               break;
             case "audio":
@@ -922,6 +928,7 @@ export function useWs(opts: UseWsOptions = {}) {
               break;
             case "status":
               pushStatus(msg.message);
+              setProblem(msg.problem ?? null);
               break;
             case "transcript":
               setTranscript((prev) => [
@@ -1452,6 +1459,7 @@ export function useWs(opts: UseWsOptions = {}) {
     installState,
     sessionReady,
     sessionError,
+    problem,
     frontStatus,
     frontAllowance,
     frontHalt,

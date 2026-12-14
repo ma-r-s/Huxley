@@ -22,7 +22,7 @@ Protocol — server → client
     {"type": "audio",          "data": "<base64 PCM16 24 kHz>"}
     {"type": "audio_clear"}                               # drop queued audio
     {"type": "state",          "value": "IDLE"|"CONNECTING"|"CONVERSING"}
-    {"type": "status",         "message": "..."}
+    {"type": "status",         "message": "...", "problem": "key"|"credit"|"limit"}
     {"type": "transcript",     "role": "user"|"assistant", "text": "..."}
     {"type": "model_speaking", "value": bool}
     {"type": "set_volume",     "level": int}              # 0-100, client-controlled
@@ -751,6 +751,9 @@ class AudioServer:
         # running server can't grow unbounded.
         self._recent_conns: deque[_ConnInfo] = deque(maxlen=_DIAG_RECENT_CONNS_CAP)
         self._state = "IDLE"
+        # What only the owner can fix, while it lasts (`find_problem`): a
+        # client with a screen says it instead of staying silent (T1.69).
+        self.problem: str | None = None
         # Last-sent input mode — cached so a new client can be brought
         # up to the current mic policy on connect. Defaults to PTT
         # because a fresh client has no active claim by definition.
@@ -1717,6 +1720,8 @@ class AudioServer:
                     hello_payload.update(self._get_hello_extras())
                 except Exception:
                     await logger.aexception("hello_extras_failed")
+            if self.problem is not None:
+                hello_payload["problem"] = self.problem
             # Only for a client that asked for opus and got it; a PCM
             # client's hello stays exactly as it was.
             if conn.audio_format == "opus":
@@ -2435,8 +2440,11 @@ class AudioServer:
         await self._send({"type": "state", "value": state})
 
     async def send_status(self, message: str) -> None:
-        await logger.adebug("server.tx.status", message=message)
-        await self._send({"type": "status", "message": message})
+        await logger.adebug("server.tx.status", message=message, problem=self.problem)
+        payload: dict[str, object] = {"type": "status", "message": message}
+        if self.problem is not None:
+            payload["problem"] = self.problem
+        await self._send(payload)
 
     async def send_transcript(self, role: str, text: str) -> None:
         await self._send({"type": "transcript", "role": role, "text": text})

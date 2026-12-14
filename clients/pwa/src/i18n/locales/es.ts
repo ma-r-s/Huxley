@@ -121,7 +121,39 @@ const es = {
         viewLogs: "Ver logs",
       },
     },
+    // OpenAI refuses and only the owner can fix it (useWs Problem).
+    problem: {
+      key: "OpenAI no acepta la clave de este Huxley. En el computador donde corre, escribe: huxley-users key",
+      credit:
+        "Tu cuenta de OpenAI no tiene saldo. Agrega saldo en platform.openai.com.",
+      limit:
+        "Tu cuenta de OpenAI llegó a su límite de gasto. Puedes subirlo en platform.openai.com.",
+      guest:
+        "Huxley no puede responder ahora. Avísale a quien te envió el enlace.",
+    },
     skills: {
+      // What each shipped skill does, for someone who never read a manual.
+      plain: {
+        audiobooks:
+          "Te lee audiolibros y recuerda dónde ibas. Pon los archivos en la carpeta huxley-books del computador donde corre Huxley.",
+        news: "El clima y las noticias del día, para donde estés.",
+        phone:
+          "Te recuerda cargar tu teléfono Android. Necesita la app acompañante de Huxley en el teléfono.",
+        radio: "Pone emisoras de radio. Trae unas cuantas: pregunta cuáles.",
+        reminders:
+          "Te recuerda algo en un día y una hora, una vez o siempre. Lo oyes mientras la app está abierta.",
+        search: "Busca en internet y te cuenta lo que encontró.",
+        spotify:
+          "Pone tu Spotify. Necesita Premium y configurarse en el computador donde corre Huxley.",
+        stocks:
+          "Precios de acciones. Necesita una clave gratis de alphavantage.co.",
+        system: "Dice la hora y cambia el volumen.",
+        telegram:
+          "Mensajes y llamadas con tus contactos de Telegram. Hay que configurarlo en el computador donde corre Huxley.",
+        timers: "Te avisa cuando pasen diez minutos, o el tiempo que digas.",
+        whatsapp:
+          "Mensajes y notas de voz con tus contactos de WhatsApp. Hay que configurarlo en el computador donde corre Huxley.",
+      },
       detailEyebrow: "Habilidad",
       back: "Atrás",
       enabled: "Activa",
@@ -136,7 +168,6 @@ const es = {
       default: "Por defecto",
       unset: "Sin configurar",
       secretBadge: "Secreto",
-      toggleHint: "Activa o desactiva esta habilidad para la persona actual.",
       toggleAria: "Cambiar habilidad",
       save: "Guardar",
       saving: "Guardando…",

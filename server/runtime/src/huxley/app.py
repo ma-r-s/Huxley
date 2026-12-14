@@ -40,7 +40,7 @@ from huxley.storage.db import Storage
 from huxley.storage.secrets import JsonFileSecrets
 from huxley.storage.skill import NamespacedSkillStorage
 from huxley.turn import TurnCoordinator, turn_waits_forbidden
-from huxley.voice.openai_protocol import find_refusal_code
+from huxley.voice.openai_protocol import find_problem, find_refusal_code
 from huxley.voice.openai_realtime import OUTPUT_GAIN_DB, OpenAIRealtimeProvider
 from huxley.voice.provider import VoiceProviderCallbacks
 from huxley_sdk import AppState, InvalidTransitionError, SkillContext, SkillRegistry
@@ -745,6 +745,8 @@ class Application:
         )
         try:
             await self.provider.connect(language=self._resolved_persona.language_code)
+            # A session opens without credit too: only an answer clears that.
+            self.server.problem = find_problem(self._refusal_code)
             await self.state_machine.trigger("connected")
             await self.server.send_status(
                 _STATUS_CONNECTED.get(
@@ -756,10 +758,14 @@ class Application:
             # not a network blip: the next press plays the persona's
             # "unavailable" clip at once (T1.43). The messages huxley-watch
             # reads in the traceback, without its source lines.
-            refused = find_refusal_code(_exception_messages(exc))
+            messages = _exception_messages(exc)
+            refused = find_refusal_code(messages)
             if refused is not None:
                 self._refusal_code = refused
-            await logger.aexception("connection_failed", refused=refused)
+            # The status below, and every one after it, says what to fix.
+            problem = find_problem(messages)
+            self.server.problem = problem
+            await logger.aexception("connection_failed", refused=refused, problem=problem)
             await self.state_machine.trigger("failed")
             await self.server.send_status(
                 _STATUS_FAILED.get(self._resolved_persona.language_code, _STATUS_FAILED["en"])
@@ -868,6 +874,7 @@ class Application:
         if self._refusal_code is not None:
             await logger.ainfo("app.refusal_cleared", code=self._refusal_code)
             self._refusal_code = None
+            self.server.problem = None
         await self.coordinator.on_response_done()
 
     async def _on_response_refused(self, code: str) -> None:
@@ -879,6 +886,7 @@ class Application:
             # AudioServer, now the new persona's.
             return
         self._refusal_code = code
+        self.server.problem = find_problem(code)
         await self.coordinator.on_response_refused(code)
 
     async def _schedule_reconnect(self, trigger: str) -> None:

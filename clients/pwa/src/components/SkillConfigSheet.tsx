@@ -480,10 +480,9 @@ export function SkillConfigSheet({
                 : t("skills.disabled", "Disabled")}
             </span>
             <span style={S.enableLabelHint}>
-              {t(
-                "skills.toggleHint",
-                "Toggle to add or remove from the active persona.",
-              )}
+              {t(`skills.plain.${skill.name}`, {
+                defaultValue: skill.description ?? "",
+              })}
             </span>
           </div>
           <button

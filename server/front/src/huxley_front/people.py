@@ -226,6 +226,15 @@ def render_persona(
     person file's overlay for this persona, if any."""
     settings = settings or PersonSettings()
     data = dict(raw)
+    # A skill only the overlay has gets what a persona's own would (their
+    # timezone, their city); the overlay's settings for it still win below.
+    added: dict[str, dict[str, Any]] = {
+        name: {}
+        for name, block in ((overlay or {}).get("skills") or {}).items()
+        if block is not None and name not in (data.get("skills") or {})
+    }
+    if added:
+        data["skills"] = {**(data.get("skills") or {}), **added}
     if not settings.record:
         data.pop("recording", None)
     if settings.introduce:

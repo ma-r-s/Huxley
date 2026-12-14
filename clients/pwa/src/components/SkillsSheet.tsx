@@ -373,8 +373,11 @@ function SkillCard({ skill, onClick }: CardProps) {
         <span>{prettyLabel(skill.name)}</span>
       </div>
       <div style={S.cardDesc}>
-        {skill.description ??
-          t("skillsSheet.card.noDescription", "No description provided.")}
+        {t(`skills.plain.${skill.name}`, {
+          defaultValue:
+            skill.description ??
+            t("skillsSheet.card.noDescription", "No description provided."),
+        })}
       </div>
       <div style={S.cardMeta}>
         <span>{skill.author ?? "—"}</span>

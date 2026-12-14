@@ -130,7 +130,37 @@ const en = {
         viewLogs: "View logs",
       },
     },
+    // OpenAI refuses and only the owner can fix it (useWs Problem).
+    problem: {
+      key: "OpenAI doesn't accept this Huxley's key. On the computer running it, type: huxley-users key",
+      credit:
+        "Your OpenAI account has no credit left. Add some at platform.openai.com.",
+      limit:
+        "Your OpenAI account reached its spending limit. You can raise it at platform.openai.com.",
+      guest: "Huxley can't answer right now. Tell whoever sent you the link.",
+    },
     skills: {
+      // What each shipped skill does, for someone who never read a manual.
+      plain: {
+        audiobooks:
+          "Reads you audiobooks and remembers where you stopped. Put the files in the huxley-books folder of the computer running Huxley.",
+        news: "The weather and today's headlines, for where you are.",
+        phone:
+          "Reminds you to charge your Android phone. Needs Huxley's companion app on it.",
+        radio: "Plays radio stations. It comes with a few: ask which ones.",
+        reminders:
+          "Reminds you of something at a day and time, once or every time. You hear it while the app is open.",
+        search: "Looks things up on the web and tells you what it found.",
+        spotify:
+          "Plays your Spotify. Needs Premium, and setting up on the computer running Huxley.",
+        stocks: "Stock prices. Needs a free key from alphavantage.co.",
+        system: "Tells the time and changes the volume.",
+        telegram:
+          "Messages and calls with your Telegram contacts. Needs setting up on the computer running Huxley.",
+        timers: "Tells you when ten minutes are up, or any other time.",
+        whatsapp:
+          "Messages and voice notes with your WhatsApp contacts. Needs setting up on the computer running Huxley.",
+      },
       detailEyebrow: "Skill",
       back: "Back",
       enabled: "Enabled",
@@ -145,7 +175,6 @@ const en = {
       default: "Default",
       unset: "Not configured",
       secretBadge: "Secret",
-      toggleHint: "Toggle to add or remove from the active persona.",
       toggleAria: "Toggle skill",
       save: "Save",
       saving: "Saving…",

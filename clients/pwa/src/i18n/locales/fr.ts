@@ -121,7 +121,41 @@ const fr = {
         viewLogs: "Voir les logs",
       },
     },
+    // OpenAI refuses and only the owner can fix it (useWs Problem).
+    problem: {
+      key: "OpenAI refuse la clé de ce Huxley. Sur l'ordinateur où il tourne, tapez : huxley-users key",
+      credit:
+        "Votre compte OpenAI n'a plus de crédit. Ajoutez-en sur platform.openai.com.",
+      limit:
+        "Votre compte OpenAI a atteint sa limite de dépenses. Elle se change sur platform.openai.com.",
+      guest:
+        "Huxley ne peut pas répondre pour l'instant. Prévenez la personne qui vous a envoyé le lien.",
+    },
     skills: {
+      // What each shipped skill does, for someone who never read a manual.
+      plain: {
+        audiobooks:
+          "Lit des livres audio et se souvient où vous en étiez. Mettez les fichiers dans le dossier huxley-books de l'ordinateur où tourne Huxley.",
+        news: "La météo et les nouvelles du jour, pour là où vous êtes.",
+        phone:
+          "Vous rappelle de charger votre téléphone Android. Il faut l'application compagnon de Huxley.",
+        radio:
+          "Joue des stations de radio. Quelques-unes sont déjà là : demandez lesquelles.",
+        reminders:
+          "Vous rappelle quelque chose à un jour et une heure, une fois ou régulièrement. Vous l'entendez quand l'application est ouverte.",
+        search: "Cherche sur le web et vous dit ce qu'il a trouvé.",
+        spotify:
+          "Joue votre Spotify. Il faut Premium, et une installation sur l'ordinateur où tourne Huxley.",
+        stocks:
+          "Le cours des actions. Il faut une clé gratuite de alphavantage.co.",
+        system: "Donne l'heure et change le volume.",
+        telegram:
+          "Messages et appels avec vos contacts Telegram. À configurer sur l'ordinateur où tourne Huxley.",
+        timers:
+          "Vous prévient quand dix minutes sont passées, ou toute autre durée.",
+        whatsapp:
+          "Messages et notes vocales avec vos contacts WhatsApp. À configurer sur l'ordinateur où tourne Huxley.",
+      },
       detailEyebrow: "Compétence",
       back: "Retour",
       enabled: "Active",
@@ -136,8 +170,6 @@ const fr = {
       default: "Par défaut",
       unset: "Non configuré",
       secretBadge: "Secret",
-      toggleHint:
-        "Active ou désactive cette compétence pour la persona active.",
       toggleAria: "Basculer la compétence",
       save: "Enregistrer",
       saving: "Enregistrement…",

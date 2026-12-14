@@ -14,7 +14,7 @@ import pytest
 
 from huxley_sdk import AudioStream, CancelMedia
 from huxley_sdk.testing import make_test_context
-from huxley_skill_radio.skill import LAST_STATION_KEY, RadioSkill
+from huxley_skill_radio.skill import LAST_STATION_KEY, STARTER_STATIONS, RadioSkill
 
 from .conftest import FakeRadioPlayer
 
@@ -76,6 +76,15 @@ class TestSetup:
         skill = RadioSkill(player=FakeRadioPlayer())
         with pytest.raises(ValueError, match="missing required config"):
             await skill.setup(ctx)
+
+    async def test_nothing_configured_starts_with_public_stations(self, tmp_path: Path) -> None:
+        """Turned on from the app, with nothing chosen yet."""
+        skill = RadioSkill(player=FakeRadioPlayer())
+        await skill.setup(make_test_context(config={}, persona_data_dir=tmp_path))
+        listed = json.loads((await skill.handle("list_stations", {})).output)
+        assert listed["count"] == len(STARTER_STATIONS) == 7
+        assert listed["default"] == "bbc"
+        assert len({s["id"] for s in STARTER_STATIONS}) == 7
 
     async def test_default_must_match_a_station_id(self, tmp_path: Path) -> None:
         ctx = make_test_context(

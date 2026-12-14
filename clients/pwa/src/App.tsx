@@ -1208,7 +1208,22 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
               {effectiveOrbState === "idle" &&
                 booted &&
                 (ws.sessionReady ? (
-                  <div className="hux-hint">{t("orbHint")}</div>
+                  ws.problem === null ? (
+                    <div className="hux-hint">{t("orbHint")}</div>
+                  ) : (
+                    // OpenAI refuses: a press gets no answer, so say why.
+                    <div
+                      className="hux-hint"
+                      role="alert"
+                      style={{ color: "var(--hux-fg)", opacity: 0.9 }}
+                    >
+                      {t(
+                        isFront && !front.manageSkills
+                          ? "problem.guest"
+                          : `problem.${ws.problem}`,
+                      )}
+                    </div>
+                  )
                 ) : (
                   <div
                     className="hux-hint"
