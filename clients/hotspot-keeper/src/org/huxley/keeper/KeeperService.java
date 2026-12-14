@@ -1,6 +1,7 @@
 package org.huxley.keeper;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -84,6 +85,13 @@ public class KeeperService extends AccessibilityService {
     private static final int RING_AT_LEAST_PERCENT = 60;
     /** "I'm ready" only this soon after a restart: later he has already used it. */
     private static final long READY_WITHIN_MS = 10 * 60_000;
+    /** WhatsApp (WhatsappKeep): seen open after this long, and closed after the second. */
+    private static final long WHATSAPP_SEEN_MS = 7_000;
+    private static final long WHATSAPP_OPEN_MS = 25_000; // time to reach its servers on a slow link
+    private static final long WHATSAPP_LATER_MS = 60_000; // the phone was in use: look again
+    private static final String SETTINGS = "com.android.settings"; // res/xml/keeper_service.xml
+    /** Held 3.5 s, the button opened the power menu: 0 is "does nothing". */
+    private static final String VERY_LONG_PRESS = "power_button_very_long_press";
 
     /** The hotspot row's title on the settings page, per language. */
     private static final String[] TITLES = {
@@ -92,6 +100,9 @@ public class KeeperService extends AccessibilityService {
     };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** Fields, or the garbage collector lets go of them early. Both time out. */
+    private PowerManager.WakeLock whatsappAwake;
+    private PowerManager.WakeLock whatsappLit;
     private KeeperLog log;
     private int apState = -1;
     private int failures = 0;
@@ -179,6 +190,7 @@ public class KeeperService extends AccessibilityService {
                 + " pct=" + batteryPct + " plugged=" + plugged + " report=" + Reporter.configured(this)
                 + " uptime_s=" + SystemClock.elapsedRealtime() / 1000);
         Guard.ensure(this, "connected"); // no-op unless the setting was rewritten meanwhile
+        noPowerMenu();
         report("connected");
         sayReady();
         schedule("connected", FIRST_CHECK_MS);
@@ -223,12 +235,18 @@ public class KeeperService extends AccessibilityService {
                 + " src=" + src + " busy=" + busy + " failures=" + failures);
         batteryVoice();
         ringerFloor();
-        if (busy) return;
+        GuardListener.hush(Calendar.getInstance().get(Calendar.HOUR_OF_DAY), log);
+        noPowerMenu();
+        if (busy) {
+            setTick(TICK_OK_MS); // what is going on arms its own when it ends, if it ends
+            return;
+        }
         report(reason);
         AssistMode.check(this, reason, log);
         if (on == want) {
             failures = 0;
             setTick(TICK_OK_MS);
+            keepWhatsapp();
             return;
         }
         if (inCall()) {
@@ -437,6 +455,130 @@ public class KeeperService extends AccessibilityService {
         }
     }
 
+    /**
+     * Holding the button a little too long opened the power menu, where one
+     * touch turns the phone off. Every restart brings that back, and the
+     * cable that had set it is not there then (visit.sh).
+     */
+    private void noPowerMenu() {
+        if ("off".equals(AssistMode.state(this))) return; // the button isn't ours
+        try {
+            int was = Settings.Global.getInt(getContentResolver(), VERY_LONG_PRESS, -1);
+            if (was == 0) return;
+            Settings.Global.putInt(getContentResolver(), VERY_LONG_PRESS, 0);
+            log.i("power_menu.off was=" + was + " now="
+                    + Settings.Global.getInt(getContentResolver(), VERY_LONG_PRESS, -1));
+        } catch (RuntimeException e) {
+            log.w("power_menu.failed err=" + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+    }
+
+    // ---- WhatsApp, opened now and then so it stays linked (WhatsappKeep) ----
+
+    private void keepWhatsapp() {
+        SharedPreferences prefs = getSharedPreferences("whatsapp", MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (!WhatsappKeep.due(now, prefs.getLong("opened", 0), prefs.getLong("tried", 0), hour)) return;
+        if (getPackageManager().getLaunchIntentForPackage(WakeActivity.WHATSAPP) == null) return;
+        if (((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() || inUse()) return; // the next check
+        if (!Net.up(this)) return; // open with no signal, it can't reach its servers
+        prefs.edit().putLong("tried", now).apply();
+        busy = true;
+        log.i("whatsapp.open");
+        // His screen goes off after 15 s, and WhatsApp stops with it; and in
+        // a sleeping phone these delays would stand still.
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        whatsappAwake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keeper:whatsapp");
+        whatsappAwake.acquire(WHATSAPP_OPEN_MS + 10_000);
+        whatsappLit = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "keeper:whatsapp_screen");
+        whatsappLit.acquire(WHATSAPP_OPEN_MS + 2_000);
+        watch(SETTINGS, WakeActivity.WHATSAPP);
+        try {
+            startActivity(new Intent(this, WakeActivity.class)
+                    .putExtra(WakeActivity.EXTRA_OPEN, WakeActivity.OPEN_WHATSAPP)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (RuntimeException e) {
+            log.w("whatsapp.open_failed err=" + e);
+            watch(SETTINGS);
+            busy = false;
+            return;
+        }
+        handler.postDelayed(this::sawWhatsapp, WHATSAPP_SEEN_MS);
+    }
+
+    private void sawWhatsapp() {
+        String front = front();
+        if (WakeActivity.WHATSAPP.equals(front)) {
+            getSharedPreferences("whatsapp", MODE_PRIVATE).edit()
+                    .putLong("opened", System.currentTimeMillis()).apply();
+            log.i("whatsapp.opened");
+        } else {
+            log.w("whatsapp.not_opened front=" + front);
+        }
+        // Closed either way: it may be there without being seen.
+        handler.postDelayed(this::closeWhatsapp, WHATSAPP_OPEN_MS - WHATSAPP_SEEN_MS);
+    }
+
+    /**
+     * Never left as the top app: after the next unlock his fingers would be
+     * on a list of chats. If he pressed the button or a call came in, the
+     * screen is his now, and it closes once he is done.
+     */
+    private void closeWhatsapp() {
+        busy = false;
+        if (inUse()) {
+            handler.postDelayed(this::closeWhatsapp, WHATSAPP_LATER_MS);
+            return;
+        }
+        String front = front();
+        boolean lit = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
+        watch(SETTINGS);
+        // Somebody is using another app: leave them there.
+        if (lit && !WakeActivity.WHATSAPP.equals(front) && !"none".equals(front)) {
+            log.i("whatsapp.left front=" + front);
+            return;
+        }
+        // By intent, not GLOBAL_ACTION_HOME: that is a key, ignored with the screen off.
+        try {
+            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            log.i("whatsapp.closed lit=" + lit);
+        } catch (RuntimeException e) {
+            log.w("whatsapp.close_failed err=" + e);
+        }
+        if (lit) {
+            handler.postDelayed(() -> {
+                if (!inUse()) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+            }, 800);
+        }
+    }
+
+    /**
+     * Whose windows Android tells this service about: Settings', and
+     * WhatsApp's only while it is opened here. Without its events the
+     * "active window" stays an old one, and it is never seen open.
+     */
+    private void watch(String... packages) {
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        info.packageNames = packages;
+        setServiceInfo(info);
+    }
+
+    /** The app on the screen, or "none". */
+    private String front() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        return root == null || root.getPackageName() == null ? "none" : root.getPackageName().toString();
+    }
+
+    /** A call, a press, a book, or someone being listened to. */
+    private boolean inUse() {
+        AudioManager am = getSystemService(AudioManager.class);
+        return inCall() || TalkService.inSession || am.isMusicActive()
+                || !am.getActiveRecordingConfigurations().isEmpty();
+    }
+
     /** After a restart he can't tell the phone is back: it says so, in waking hours. */
     private void sayReady() {
         long up = SystemClock.elapsedRealtime();
@@ -448,7 +590,7 @@ public class KeeperService extends AccessibilityService {
         }
         prefs.edit().putInt("boot", boot).apply();
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        if (hour < BatteryVoice.WAKE_HOUR || hour >= BatteryVoice.QUIET_HOUR || inCall() || TalkService.inSession) {
+        if (BatteryVoice.night(hour) || inCall() || TalkService.inSession) {
             log.i("ready.skipped hour=" + hour);
             return;
         }
@@ -562,8 +704,11 @@ public class KeeperService extends AccessibilityService {
                 || mode == AudioManager.MODE_RINGTONE;
     }
 
+    /** At most until the night starts or ends: the sounds change then. */
     private void setTick(long delayMs) {
-        Ticks.arm(this, delayMs);
+        Calendar c = Calendar.getInstance();
+        long edge = BatteryVoice.toNightEdgeMs(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+        Ticks.arm(this, Math.min(delayMs, edge));
     }
 
     static String name(int state) {

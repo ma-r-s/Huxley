@@ -61,6 +61,19 @@ fi
 tar -xzf "$archive" -C /data/bin
 /data/bin/soloist --version || true
 
+# The key goes in on stdin and Soloist keeps it in /data/state. As an
+# argument (-k), anything that lists this container's processes printed it
+# (2026-12-13). Saved at every start, so a new key only needs a restart. A
+# build that can't save it still plays, the old way.
+mkdir -p /data/state
+if printf '%s\n' "$SOLOIST_API_KEY" | timeout 30 /data/bin/soloist setup-api-key --data-dir /data/state >/dev/null 2>&1; then
+  echo "entrypoint: key stored" >&2
+else
+  echo "entrypoint: this Soloist can't store its key; passing it as an argument" >&2
+  set -- -k "$SOLOIST_API_KEY" "$@"
+fi
+unset SOLOIST_API_KEY
+
 # Soloist logs a failed login and then sits there logged out: it never
 # tries again. Pass its output through; on "login failed" stop it, then end
 # the container after a pause that doubles with each failure in a row (30 s
@@ -69,7 +82,7 @@ tar -xzf "$archive" -C /data/bin
 # hammering Spotify over a key that will never work. Pairing runs as before.
 case " $* " in
   *" --pair "*)
-    exec /data/bin/soloist -n "$DEVICE_NAME" -k "$SOLOIST_API_KEY" \
+    exec /data/bin/soloist -n "$DEVICE_NAME" \
       -D /data/state -C /cache -w 0.0.0.0:9090 -i 100 "$@"
     ;;
 esac
@@ -77,7 +90,7 @@ fails_file=/data/login_failures
 out="$XDG_RUNTIME_DIR/soloist.out"
 rm -f "$out"
 mkfifo "$out"
-/data/bin/soloist -n "$DEVICE_NAME" -k "$SOLOIST_API_KEY" \
+/data/bin/soloist -n "$DEVICE_NAME" \
   -D /data/state -C /cache -w 0.0.0.0:9090 -i 100 "$@" >"$out" 2>&1 &
 pid=$!
 # Held open on fd 3 to the end: what Soloist says while it stops still has

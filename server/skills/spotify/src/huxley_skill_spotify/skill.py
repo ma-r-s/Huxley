@@ -148,6 +148,18 @@ MAX_PROBES = 4
 # A book played fine this recently: the hours aren't out, so a refusal
 # means the book isn't available, with no control check.
 HOURS_OK_FOR_S = 30 * 60
+# An account with no book access at all (its hours not renewed): Spotify
+# drops every book within 0.1 s, with no error and no "playing" (measured
+# 2026-12-13, while songs load). A play that says "nothing loaded" and has
+# nothing after this long was dropped.
+DROP_GRACE_S = 0.6
+# Once two books were dropped, none is offered for this long; then the next
+# ask tries again (about 2 s), so renewed hours work by themselves, and a
+# network cut mistaken for it is soon forgotten.
+BOOKS_OFF_FOR_S = 10 * 60
+# Music that stopped this recently may be wanted back: seeing that a known
+# book still loads would restart its list from the first song.
+MUSIC_WAITS_S = 10 * 60
 # Paused from a Spotify app for this long: end the stream (free the speaker).
 PAUSED_GRACE_S = 3.0
 # A fresh start that goes idle this soon was refused, not finished: an
@@ -637,6 +649,10 @@ class SpotifySkill:
         self._streams = 0
         # When a book last played fine (a stream or a check).
         self._hours_ok_at: float | None = None
+        # When Spotify was last seen dropping every book (BOOKS_OFF_FOR_S).
+        self._books_off_at: float | None = None
+        # When music last stopped streaming here (MUSIC_WAITS_S).
+        self._music_stopped_at: float | None = None
         self._sleep_s = DEFAULT_SLEEP_MINUTES * 60
         self._hours_per_month: float | None = None
         self._language = "en"
@@ -931,11 +947,12 @@ class SpotifySkill:
         Persona-neutral: no default genre or artist is ever guessed. With
         nothing to continue, ask instead of failing after the 10 s start
         timeout. Soloist keeps its last context across restarts; when that
-        is a book, the music comes from the skill's own record, since "pon
-        música" after a book must not continue the book (T1.40)."""
+        is a book, or a dropped book left nothing, the music comes from the
+        skill's own record, since "pon música" after a book must not
+        continue the book (T1.40)."""
         state = self._require_client().state
         context = state.context_uri
-        if context and _is_book(context):
+        if not context or _is_book(context):
             last = await self._require_memory().last_music()
             if last is None:
                 return await self._fail("nothing_to_resume")
@@ -952,8 +969,6 @@ class SpotifySkill:
                 output=json.dumps({"ok": True, "action": "restart"}),
                 side_effect=self._stream(start=again),
             )
-        if not context:
-            return await self._fail("nothing_to_resume")
         # Paused: a bare play resumes it. Idle: it ran out (a single song
         # ends that way), so start that context again by its URI rather
         # than send a bare play Soloist may have nothing to resume for.
@@ -1001,6 +1016,8 @@ class SpotifySkill:
             # Nothing to resume (a cut, a refusal, the end): a bare play
             # would do nothing for 10 s. Start it again by its URI.
             again = await self._book_to_restart()
+            if again is not None and (off := self._books_off()) is not None:
+                return self._then(off)
             if again is not None:
                 return ToolResult(
                     output=json.dumps(
@@ -1120,7 +1137,7 @@ class SpotifySkill:
     async def _play_book(
         self, title: str, *, from_beginning: bool, confirmed: bool, author: str = ""
     ) -> ToolResult:
-        blocked = self._unavailable()
+        blocked = self._unavailable() or self._books_off()
         if blocked:
             return self._then(blocked)
         memory = self._require_memory()
@@ -1489,9 +1506,9 @@ class SpotifySkill:
             )
             for b in open_books
         ]
-        offered, hours_out = await self._playable_only(candidates, OFFER_COUNT)
-        if hours_out:
-            return self._then("no_hours")
+        offered, none = await self._playable_only(candidates, OFFER_COUNT)
+        if none:
+            return self._then(none)
         if not offered:
             await log.ainfo("spotify.shelf_nothing", reason="none_playable", query="")
             return self._then("none_available")
@@ -1657,9 +1674,9 @@ class SpotifySkill:
                     about=b.pitch,
                 )
             )
-        offered, hours_out = await self._playable_only(candidates, OFFER_COUNT)
-        if hours_out:
-            return self._then("no_hours")
+        offered, none = await self._playable_only(candidates, OFFER_COUNT)
+        if none:
+            return self._then(none)
         if not offered:
             await log.ainfo("spotify.shelf_nothing", reason="none_playable", query=query or like)
             return self._then("none_available")
@@ -1787,9 +1804,9 @@ class SpotifySkill:
             await log.ainfo("spotify.shelf_nothing", reason="no_match", query=query)
             return await self._nothing(shelf, key="not_found")
         # Every edition of a title named gets its chance; one is offered.
-        offered, hours_out = await self._playable_only(named, 1 if titled else OFFER_COUNT)
-        if hours_out:
-            return self._then("no_hours")
+        offered, none = await self._playable_only(named, 1 if titled else OFFER_COUNT)
+        if none:
+            return self._then(none)
         if not offered:
             await log.ainfo("spotify.shelf_nothing", reason="none_playable", query=query)
             return self._then("none_available")
@@ -1951,9 +1968,9 @@ class SpotifySkill:
             if not candidates:
                 await self._log().ainfo("spotify.book_not_found", query=query)
                 return self._then("book_not_found")
-            books, hours_out = await self._playable_only(candidates, 3)
-            if hours_out:
-                return self._then("no_hours")
+            books, none = await self._playable_only(candidates, 3)
+            if none:
+                return self._then(none)
             if not books:
                 return self._then("none_available")
             infos = await asyncio.gather(
@@ -2084,33 +2101,40 @@ class SpotifySkill:
         await memory.mark_unavailable(uri)
         return "book_unavailable"
 
-    async def _explain_refusal(self, uri: str) -> None:
+    async def _explain_refusal(self, uri: str, *, dropped: bool = False) -> None:
         """A book known to play here was refused: after its stream has
         ended (a check needs the player, and with no stream reading it,
         nothing reaches a speaker), try a book known to play. It plays:
         the hours are there and this book isn't available. Refused too: the
         hours ran out. No other book to try: a book that really played here
-        means the hours, a check's "ok" alone means this book."""
+        means the hours, a check's "ok" alone means this book. Dropped too
+        (see DROP_GRACE_S): no book plays here now. Dropped with no other to
+        try: said as this book's, and not remembered."""
         for _ in range(60):  # the stream's finally, up to 3 s
             if self._streams == 0:
                 break
             await asyncio.sleep(0.05)
         memory = self._require_memory()
         client = self._require_client()
-        control = await memory.any_playable(besides=uri)
+        control = await memory.any_playable(besides=[uri])
         result = None
         if control is not None and self._streams == 0 and self._unavailable() is None:
             result = await self._probe(control)
             if self._streams == 0:
                 client.send("pause")
         if result == "ok":
-            self._hours_ok_at = time.monotonic()
+            self._book_plays()
             cause = "book_unavailable"
+        elif result == "dropped":
+            await self._set_books_off([uri, control])
+            cause = "book_none_now"
         elif result == "no":
             cause = "book_no_hours"
+        elif dropped:
+            cause = "book_unavailable"
         else:
             cause = "book_no_hours" if await memory.played(uri) else "book_unavailable"
-        if cause == "book_unavailable":
+        if cause == "book_unavailable" and (result == "ok" or not dropped):
             await memory.mark_unavailable(uri)
         await self._log().ainfo(
             "spotify.refusal_explained",
@@ -2121,13 +2145,20 @@ class SpotifySkill:
         )
         self._narrate(cause)
 
-    async def _playable_only(self, candidates: list[Match], want: int) -> tuple[list[Match], bool]:
+    async def _playable_only(
+        self, candidates: list[Match], want: int
+    ) -> tuple[list[Match], str | None]:
         """The first `want` candidates Spotify will play here: known ones
         from memory, the rest tried for a moment with nothing reaching a
         speaker (Soloist's sink has no reader between streams), then
-        whatever was loaded is put back. (books, hours_ran_out). A refusal
-        while a book known to play is refused too means no hours, not that
-        every candidate is unavailable."""
+        whatever was loaded is put back. (books, why there can be none:
+        "no_hours", "books_off" or None). A refusal while a book known to
+        play is refused too means no hours, not that every candidate is
+        unavailable; two books dropped mean no book plays here now, known
+        ones included (2026-12-13: he waited 16 s for three books that
+        couldn't play)."""
+        if (off := self._books_off()) is not None:
+            return [], off
         memory = self._require_memory()
         client = self._require_client()
         log = self._log()
@@ -2137,6 +2168,7 @@ class SpotifySkill:
         before = (client.state.context_uri, client.state.status)
         kept: list[Match] = []
         refused: list[Match] = []
+        dropped: list[Match] = []
         tried = 0
         try:
             for match in candidates:
@@ -2152,26 +2184,58 @@ class SpotifySkill:
                 tried += 1
                 result = await self._probe(match.uri)
                 if result == "ok":
-                    self._hours_ok_at = time.monotonic()
+                    self._book_plays()
                     await memory.mark_ok(match.uri, match.title, match.artist)
                     kept.append(match)
                 elif result == "no":
                     refused.append(match)
+                elif result == "dropped":
+                    dropped.append(match)
+                    if not self._hours_recently_ok() and len(dropped) == 2:
+                        break
+            if can_check and not self._hours_recently_ok() and not refused:
+                # Known books are offered without a check, so see that one
+                # still loads (0.3 s) before he picks from a list that can't
+                # play. Not while music waits to go on: there, the one he
+                # picks says it, within a second.
+                lost = [m.uri for m in dropped]
+                if not lost and kept and not self._music_waits():
+                    tried += 1
+                    if await self._probe(kept[0].uri, load_only=True) == "dropped":
+                        lost.append(kept.pop(0).uri)
+                if lost:
+                    # Only those, or every book? A book known to play tells.
+                    control = await memory.any_playable(besides=lost)
+                    found = None
+                    if control is not None:
+                        tried += 1
+                        found = await self._probe(control, load_only=True)
+                    if found == "dropped" or (control is None and len(lost) > 1):
+                        await self._set_books_off([*lost, control])
+                        return [], "books_off"
             if refused and not self._hours_recently_ok():
                 # Nothing played this round or lately: is it the books, or
                 # the month's hours? Try one book known to play.
-                control = await memory.any_playable(besides=refused[0].uri)
+                control = await memory.any_playable(besides=[m.uri for m in refused])
                 if control is not None:
                     tried += 1
-                    if await self._probe(control) == "no":
+                    found = await self._probe(control)
+                    if found == "no":
                         await log.awarning("spotify.book_hours_out", control=control)
-                        return [], True
-                    self._hours_ok_at = time.monotonic()
+                        return [], "no_hours"
+                    if found == "dropped":
+                        await self._set_books_off([control])
+                        return [], "books_off"
+                    if found == "ok":
+                        self._book_plays()
             for match in refused:
                 await memory.mark_unavailable(match.uri)
         finally:
             if tried:
-                await self._put_back(*before)
+                context, was = before
+                if self._books_off() is not None and _is_book(context or ""):
+                    context = None  # it would be dropped too, after 4 s
+                await self._put_back(context, was)
         await log.ainfo(
             "spotify.books_checked",
             candidates=len(candidates),
@@ -2179,26 +2243,64 @@ class SpotifySkill:
             kept=[m.title for m in kept],
             checked=can_check,
         )
-        return kept, False
+        return kept, None
+
+    def _books_off(self) -> str | None:
+        """ "books_off" while Spotify was lately seen dropping every book."""
+        at = self._books_off_at
+        return "books_off" if at is not None and time.monotonic() - at < BOOKS_OFF_FOR_S else None
+
+    async def _set_books_off(self, tried: list[str | None]) -> None:
+        self._books_off_at = time.monotonic()
+        await self._log().awarning(
+            "spotify.books_off", tried=[u for u in tried if u], recheck_s=BOOKS_OFF_FOR_S
+        )
+
+    def _book_plays(self) -> None:
+        """A book just played here: the hours are there."""
+        self._hours_ok_at = time.monotonic()
+        self._books_off_at = None
+
+    def _music_waits(self) -> bool:
+        """Music the press paused, or that stopped a moment ago."""
+        at = self._music_stopped_at
+        return at is not None and time.monotonic() - at < MUSIC_WAITS_S
 
     def _hours_recently_ok(self) -> bool:
         return (
             self._hours_ok_at is not None and time.monotonic() - self._hours_ok_at < HOURS_OK_FOR_S
         )
 
-    async def _probe(self, uri: str) -> str:
+    async def _probe(self, uri: str, *, load_only: bool = False) -> str:
         """Try a book for a moment: "ok" if it keeps playing, "no" if
-        Spotify stops it (it does within 0.3-1.2 s), "unknown" if it never
-        loaded."""
+        Spotify stops it (it does within 0.3-1.2 s), "dropped" if Spotify
+        wouldn't load it at all (DROP_GRACE_S), "unknown" if nothing came
+        back. `load_only`: "loaded" as soon as it starts."""
         client = self._require_client()
         errors = client.state.error_count
+        drops = client.state.dropped
+        # Already there, paused: its being there answers nothing.
+        already = client.state.context_uri == uri
         client.send("play", uri=uri)
         loaded = await client.wait_until(
-            lambda s: s.context_uri == uri or s.error_count > errors or not s.connected,
+            lambda s: (
+                (s.context_uri == uri and (not already or s.status == "playing"))
+                or s.error_count > errors
+                or s.dropped > drops
+                or not s.connected
+            ),
             PROBE_LOAD_S,
         )
-        if not loaded or client.state.context_uri != uri:
+        if already:  # "playing" may be said of it before it is dropped
+            await client.wait_until(lambda s: s.dropped > drops, DROP_GRACE_S)
+        if await self._was_dropped(uri, drops):
+            result = "dropped"
+        elif not loaded or client.state.context_uri != uri:
             result = "unknown"
+        elif load_only:
+            # Until it plays: a pause sent while it loads might not hold.
+            await client.wait_until(lambda s: s.status in ("playing", "idle"), PROBE_OK_S)
+            result = "loaded"
         else:
             # Refused: "playing", the first chapter, "buffering", then idle
             # within about a second. Accepted: still playing the book at the
@@ -2212,6 +2314,17 @@ class SpotifySkill:
             result = "no" if state.status == "idle" else "ok" if playing else "unknown"
         await self._log().ainfo("spotify.book_probe", uri=uri, result=result)
         return result
+
+    async def _was_dropped(self, uri: str, drops: int) -> bool:
+        """Whether the play sent when `state.dropped` was `drops` ended in
+        nothing loaded: said so, and still nothing a moment later."""
+        client = self._require_client()
+        state = client.state
+        if state.dropped == drops or not state.connected or not state.logged_in:
+            return False
+        return not await client.wait_until(
+            lambda s: _is_context(s.context_uri, uri) or not s.connected, DROP_GRACE_S
+        )
 
     async def _put_back(self, context: str | None, status: str) -> None:
         """Load again what was there before a check, paused: a book resumes
@@ -2448,6 +2561,8 @@ class SpotifySkill:
                 return
 
             errors_before = client.state.error_count
+            drops_before = client.state.dropped
+            book_uri = (start.uri if start else client.state.context_uri) if book_stream else None
             commands = list(before)
             if start is None and not before and goto is None:
                 commands.extend(self._resume_rewind())
@@ -2463,6 +2578,7 @@ class SpotifySkill:
                 client.send("play", uri=start.uri, generation=generation)
             else:
                 client.send("play", generation=generation)
+            asked = time.monotonic()
             progress["played"] = True
             if earcon and self._earcon:
                 yield self._earcon
@@ -2476,7 +2592,21 @@ class SpotifySkill:
                     start is None or _is_context(s.context_uri, start.uri)
                 )
 
-            await client.wait_until(started, START_TIMEOUT_S)
+            await client.wait_until(
+                lambda s: started(s) or (book_uri is not None and s.dropped > drops_before),
+                START_TIMEOUT_S,
+            )
+            if book_uri is not None and not started(client.state):
+                if await self._was_dropped(book_uri, drops_before):
+                    reason = "dropped"
+                    await log.awarning(
+                        "spotify.start_dropped", uri=book_uri, resumed=start is None
+                    )
+                    # After this stream ends: is it this book, or every book?
+                    self._spawn(self._explain_refusal(book_uri, dropped=True))
+                    return
+                left = START_TIMEOUT_S - (time.monotonic() - asked)
+                await client.wait_until(started, max(0.0, left))
             state = client.state
             if state.status != "playing" or (
                 start is not None and not _is_context(state.context_uri, start.uri)
@@ -2641,7 +2771,7 @@ class SpotifySkill:
                 audio_ms += CHUNK_MS
                 if ident is not None and not marked and audio_ms >= PLAYED_AFTER_MS:
                     marked = True
-                    self._hours_ok_at = time.monotonic()
+                    self._book_plays()
                     if ident[1]:  # never remember a book under an empty title
                         memory = self._require_memory()
                         self._spawn(memory.mark_played(*ident))
@@ -2660,6 +2790,8 @@ class SpotifySkill:
         finally:
             if counted:
                 self._streams -= 1
+                if ident is None:
+                    self._music_stopped_at = time.monotonic()
             if writer is not None:
                 writer.close()
             # Mid-move, the chapter it's on is no place to remember.

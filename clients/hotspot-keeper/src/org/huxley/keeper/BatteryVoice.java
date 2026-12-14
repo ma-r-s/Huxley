@@ -7,10 +7,12 @@ package org.huxley.keeper;
  * The server's reminders are heard only at his next press, so this one is
  * the phone's own, with no server and no signal needed.
  *
- * In waking hours only. Off the charger it speaks in the evening when the
- * phone wouldn't last the next day (it lost 3-4 % an hour), and at any hour
- * once it is low, three times at each level. Back on the charger
- * after a warning, it says so once: he can't see the charging light.
+ * By day only: in the home where he lives everyone sleeps by 20:00 (Mario,
+ * 2026-12-13), and the phone speaks out loud. Off the charger it speaks in
+ * the evening when the phone wouldn't last the next day (it lost 3-4 % an
+ * hour), and at any hour of the day once it is low, three times at each
+ * level. Back on the charger after a warning, it says so once: he can't see
+ * the charging light.
  *
  * Plain Java: tests/BatteryVoiceTest.java runs it on the Mac.
  */
@@ -18,8 +20,8 @@ final class BatteryVoice {
     enum Say { NOTHING, EVENING, LOW, VERY_LOW, CHARGING }
 
     static final int WAKE_HOUR = 7;
-    static final int QUIET_HOUR = 22;
-    static final int EVENING_HOUR = 20;
+    static final int QUIET_HOUR = 19;
+    static final int EVENING_HOUR = 17;
     /** Below this in the evening it won't last until the next one. */
     static final int EVENING_BELOW = 80;
     static final int LOW_AT = 30;
@@ -43,6 +45,17 @@ final class BatteryVoice {
     private boolean thanked; // "I'm charging" said since the last warning
     private long chargedAt; // when it was last seen charging; not saved here
 
+    /** People sleep: nothing on this phone makes a sound by itself, but a call. */
+    static boolean night(int hour) {
+        return hour < WAKE_HOUR || hour >= QUIET_HOUR;
+    }
+
+    /** From this time of day to a minute into the next start or end of the night. */
+    static long toNightEdgeMs(int hour, int minute) {
+        int edge = hour < WAKE_HOUR ? WAKE_HOUR : hour < QUIET_HOUR ? QUIET_HOUR : 24 + WAKE_HOUR;
+        return ((edge - hour) * 60L - minute + 1) * 60_000;
+    }
+
     /** What to say now. A warning returned counts as said: the caller says it. */
     Say next(int pct, boolean charging, long nowMs, int hour) {
         if (pct < 0) return Say.NOTHING; // unknown: nothing true to say
@@ -52,14 +65,14 @@ final class BatteryVoice {
         boolean charged = said != Say.NOTHING && pct >= saidPct + CHARGED_POINTS;
         if (charging) {
             chargedAt = nowMs;
-            // He plugged it in because of us: answer him, whatever the hour.
-            boolean thank = said != Say.NOTHING && !thanked && !charged;
+            // He plugged it in because of us: answer him, but wake nobody.
+            boolean thank = said != Say.NOTHING && !thanked && !charged && !night(hour);
             thanked = true;
             if (charged) forget();
             return thank ? Say.CHARGING : Say.NOTHING;
         }
         if (charged) forget();
-        if (hour < WAKE_HOUR || hour >= QUIET_HOUR) return Say.NOTHING;
+        if (night(hour)) return Say.NOTHING;
         long unplugged = nowMs - chargedAt;
         if (chargedAt != 0 && unplugged >= 0 && unplugged < AFTER_PLUG_MS) return Say.NOTHING;
         Say now;

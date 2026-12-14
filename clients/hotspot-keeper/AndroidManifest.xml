@@ -28,9 +28,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <!-- Assistant mode: falls back to Gemini only when it is installed. -->
+    <!-- Assistant mode: falls back to Gemini only when it is installed.
+         WhatsApp: opened now and then so it stays linked (WhatsappKeep). -->
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.whatsapp" />
     </queries>
 
     <application

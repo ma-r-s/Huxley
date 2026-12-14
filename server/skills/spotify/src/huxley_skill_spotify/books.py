@@ -305,8 +305,8 @@ class BookMemory:
         """It played here, or a check found it plays: it's included."""
         return await self.played(uri) or await self._get(f"book:ok:{_book_id(uri)}") is not None
 
-    async def any_playable(self, besides: str) -> str | None:
-        """A book known to play, other than `besides`: the control that
+    async def any_playable(self, besides: list[str]) -> str | None:
+        """A book known to play, none of `besides`: the control that
         tells "this book isn't available" from "no hours left"."""
         for prefix in ("book:played:", "book:ok:"):
             for _, raw in await self._storage.list_settings(prefix):
@@ -314,7 +314,7 @@ class BookMemory:
                     uri = json.loads(raw).get("uri")
                 except (ValueError, AttributeError):
                     continue
-                if uri and uri != besides:
+                if uri and uri not in besides:
                     return str(uri)
         return None
 

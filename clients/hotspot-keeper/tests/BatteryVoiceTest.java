@@ -18,11 +18,11 @@ final class BatteryVoiceTest {
         theDayItDied();
         BatteryVoice v = new BatteryVoice();
         T.eq(at(v, 60, false, 12), Say.NOTHING, "60 % at noon is fine");
-        T.eq(at(v, 85, false, 20), Say.NOTHING, "85 % in the evening lasts the next day");
-        T.eq(at(v, 60, false, 20), Say.EVENING, "60 % in the evening doesn't");
-        T.eq(at(v, 60, false, 20.5), Say.NOTHING, "not again 30 min later");
-        T.eq(at(v, 59, false, 20.75), Say.EVENING, "again after 45 min");
-        T.eq(at(v, 57, false, 22), Say.NOTHING, "quiet from 22:00");
+        T.eq(at(v, 85, false, 17), Say.NOTHING, "85 % in the evening lasts the next day");
+        T.eq(at(v, 60, false, 17), Say.EVENING, "60 % in the evening doesn't");
+        T.eq(at(v, 60, false, 17.5), Say.NOTHING, "not again 30 min later");
+        T.eq(at(v, 59, false, 17.75), Say.EVENING, "again after 45 min");
+        T.eq(at(v, 57, false, 19), Say.NOTHING, "quiet from 19:00: they sleep early there");
         T.eq(at(v, 8, false, 27), Say.NOTHING, "quiet at 3:00, even at 8 %");
         T.eq(at(v, 4, false, 31), Say.VERY_LOW, "and said at 7:00");
 
@@ -37,7 +37,22 @@ final class BatteryVoiceTest {
         T.eq(at(v, 10, false, 11.41), Say.NOTHING, "a slipping plug doesn't scold him at once");
         T.eq(at(v, 10, false, 11.8), Say.VERY_LOW, "left out, it does");
         T.eq(at(v, 40, true, 13), Say.NOTHING, "charged");
-        T.eq(at(v, 9, false, 19), Say.VERY_LOW, "and the next time down it warns again");
+        T.eq(at(v, 9, false, 18), Say.VERY_LOW, "and the next time down it warns again");
+
+        v = new BatteryVoice();
+        T.eq(at(v, 25, false, 18.5), Say.LOW, "said just before the night");
+        T.eq(at(v, 20, true, 21), Say.NOTHING, "plugged in at 21:00: nobody is woken");
+        T.eq(at(v, 24, true, 31.2), Say.NOTHING, "nor told about it the next morning");
+        for (int h = 0; h < 24; h++) {
+            v = new BatteryVoice();
+            boolean spoke = at(v, 5, false, h) != Say.NOTHING;
+            T.eq(spoke, h >= 7 && h < 19, "5 % at " + h + ":00");
+            T.eq(BatteryVoice.night(h), h < 7 || h >= 19, "night at " + h + ":00");
+            // The check armed for the edge finds the other side of it.
+            long at = h * 60L + 59 + BatteryVoice.toNightEdgeMs(h, 59) / 60_000;
+            T.eq(BatteryVoice.night((int) (at / 60 % 24)), !BatteryVoice.night(h), "edge after " + h + ":59");
+            T.eq(at % 60, 1L, "a minute past, from " + h + ":59");
+        }
 
         v = new BatteryVoice();
         T.eq(at(v, 50, true, 9), Say.NOTHING, "charging with no warning before: silence");
@@ -48,7 +63,7 @@ final class BatteryVoiceTest {
         for (double h = 8; h < 12; h += 0.25) at(v, 6, false, h);
         v = BatteryVoice.load(v.save(), 0);
         T.eq(at(v, 100, false, 15), Say.NOTHING, "back on, charged while it was off");
-        T.eq(at(v, 29, false, 19), Say.LOW, "the next discharge isn't silent");
+        T.eq(at(v, 29, false, 18), Say.LOW, "the next discharge isn't silent");
 
         // And a loose cable: 3 min off, 1 min on, for two hours.
         v = new BatteryVoice();
@@ -59,8 +74,8 @@ final class BatteryVoiceTest {
         T.check(loose >= 2 && loose <= 6, "a loose cable is not endless talk: " + loose);
 
         v = new BatteryVoice();
-        for (double h = 20; h < 22; h += 0.25) at(v, 60, false, h);
-        T.eq(at(v, 45, false, 44), Say.EVENING, "the next evening it asks again");
+        for (double h = 17; h < 19; h += 0.25) at(v, 60, false, h);
+        T.eq(at(v, 45, false, 41), Say.EVENING, "the next evening it asks again");
 
         v = new BatteryVoice();
         at(v, 25, false, 10);
@@ -72,9 +87,9 @@ final class BatteryVoiceTest {
         }
         v = new BatteryVoice();
         int said = 0;
-        for (double h = 8; h < 20; h += 0.25) if (at(v, 25, false, h) != Say.NOTHING) said++;
+        for (double h = 8; h < 18; h += 0.25) if (at(v, 25, false, h) != Say.NOTHING) said++;
         T.eq(said, 3, "three times, then it stops nagging");
-        T.eq(at(v, 9, false, 20), Say.VERY_LOW, "worse starts over");
+        T.eq(at(v, 9, false, 18), Say.VERY_LOW, "worse starts over");
 
         v = new BatteryVoice();
         at(v, 25, false, 18);
@@ -96,7 +111,7 @@ final class BatteryVoiceTest {
             if (s == Say.LOW) low++;
             if (s == Say.VERY_LOW) veryLow++;
         }
-        T.eq(first, 20.0, "that Friday: first told at 20:00, 16 hours before it died");
+        T.eq(first, 17.5, "that Friday: first told at 17:30, 19 hours before it died");
         T.check(evening >= 2, "more than once that evening: " + evening);
         T.eq(low, 3, "three times when low, the next morning");
         T.check(veryLow >= 1 && veryLow <= 3, "and at the end: " + veryLow);

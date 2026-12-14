@@ -8,12 +8,15 @@ import android.os.Bundle;
 /**
  * Invisible trampoline: wakes the screen, dismisses the lock screen (the
  * phone has no PIN, so nothing is asked) and opens the hotspot settings page
- * for KeeperService to click, or (EXTRA_OPEN = OPEN_GEMINI) Gemini, for a
- * power-button press Huxley couldn't take (TalkService; T1.67).
+ * for KeeperService to click, or, as EXTRA_OPEN says: Gemini, for a
+ * power-button press Huxley couldn't take (TalkService; T1.67); WhatsApp,
+ * so its linked device stays linked (WhatsappKeep; T1.70).
  */
 public class WakeActivity extends Activity {
     static final String EXTRA_OPEN = "open";
     static final String OPEN_GEMINI = "gemini";
+    static final String OPEN_WHATSAPP = "whatsapp";
+    static final String WHATSAPP = "com.whatsapp";
 
     /** Opens Gemini on the unlocked phone (the button already goes to it). */
     static void openGemini(android.content.Context ctx) {
@@ -56,8 +59,11 @@ public class WakeActivity extends Activity {
     }
 
     private void open(KeeperLog log, String keyguard) {
-        if (OPEN_GEMINI.equals(getIntent().getStringExtra(EXTRA_OPEN))) {
+        String what = getIntent().getStringExtra(EXTRA_OPEN);
+        if (OPEN_GEMINI.equals(what)) {
             openGemini(log, keyguard);
+        } else if (OPEN_WHATSAPP.equals(what)) {
+            openWhatsapp(log, keyguard);
         } else {
             openSettings(log, keyguard);
         }
@@ -71,6 +77,21 @@ public class WakeActivity extends Activity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
             log.w("ui.open_gemini_failed err=" + e);
+        }
+        finish();
+    }
+
+    private void openWhatsapp(KeeperLog log, String keyguard) {
+        log.i("ui.open_whatsapp keyguard=" + keyguard);
+        try {
+            Intent app = getPackageManager().getLaunchIntentForPackage(WHATSAPP);
+            if (app == null) {
+                log.w("ui.open_whatsapp_failed err=no_app");
+            } else {
+                startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        } catch (RuntimeException e) {
+            log.w("ui.open_whatsapp_failed err=" + e);
         }
         finish();
     }

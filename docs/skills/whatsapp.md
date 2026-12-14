@@ -52,6 +52,8 @@ A persona runs this skill or Telegram's, never both: they offer the same tool na
 
 The user is not told on his own that the account was logged out; the log has it as a warning (`whatsapp.state state=unlinked`).
 
+WhatsApp also logs a linked device out when its own app isn't used for about 14 days. His phone opens it every 4 days by itself ([`hotspot-keeper`](../../clients/hotspot-keeper/README.md#whatsapp-stays-linked)).
+
 ## Config
 
 ```yaml
