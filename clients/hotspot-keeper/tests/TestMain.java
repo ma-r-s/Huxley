@@ -11,6 +11,7 @@ final class TestMain {
         CompanionTest.run();
         QuietTest.run();
         WavTest.run();
+        WhatsappKeepTest.run();
         WsClientTest.run();
         System.out.println((T.failures == 0 ? "OK " : "FAILED ") + T.checks + " checks, "
                 + T.failures + " failures");

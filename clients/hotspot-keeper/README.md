@@ -105,8 +105,9 @@ next press: on 2026-12-12 the phone went flat with nobody told. So the app
 says it itself, from recorded phrases (`PhoneVoice`, no server or signal
 needed), when `BatteryVoice` decides:
 
-- 7:00 to 22:00 only, never over a call or a conversation with Huxley;
-- from 20:00 below 80 %, every 45 min ("ponme a cargar esta noche"): it
+- 7:00 to 19:00 only (where he lives everyone sleeps by 20:00), never over
+  a call or a conversation with Huxley;
+- from 17:00 below 80 %, every 45 min ("ponme a cargar esta noche"): it
   loses 3-4 % an hour, so less doesn't last the next day;
 - at 30 % every hour, at 10 % every 30 min;
 - three times at each level, then it stops until the level has risen 5
@@ -115,7 +116,7 @@ needed), when `BatteryVoice` decides:
   40 %). A loose cable doesn't start the count over;
 - during a book or the radio it is said in a pause of it;
 - not for 2 min after it leaves the charger (a plug that slips);
-- on the charger after a warning, once: "ya me estoy cargando" (any hour).
+- on the charger after a warning, once: "ya me estoy cargando" (not at night).
   Plugged in but not charging (a dead socket) counts as not charging.
 
 It plays at 60 % volume at least and puts his volume back after. A press
@@ -123,6 +124,33 @@ silences it. Log: `battery.say what= pct=`, `voice.say clip=`,
 `voice.failed`. The phrases are `server/personas/abuelos/sounds/phone_*.wav`
 (`scripts/render_persona_clip.py abuelos phone_battery_low`), packed by
 `build.sh`. Rules tested by `tests/BatteryVoiceTest.java`, that day included.
+
+## Quiet nights
+
+From 19:00 to 7:00 no message makes a sound: `GuardListener.hush` asks
+Android not to sound or vibrate notifications (a WhatsApp rang at full
+volume at any hour). They still arrive, calls still ring, and no volume or
+"do not disturb" changes, so if the app stops, the sounds are simply back.
+Checked at every check (15 min), so it can start or end that late. Log:
+`night.notifications silent=`. On the phone: `adb shell dumpsys notification
+| grep mListenerHints` (2 at night, 0 by day).
+
+## WhatsApp stays linked
+
+Huxley reads his messages as a linked device (docs/skills/whatsapp.md), and
+WhatsApp unlinks those when its own app isn't used for about 14 days. So
+every 4 days, between 10:00 and 17:00 with the screen off and nobody using
+the phone, the app opens WhatsApp for 25 s, then goes home and turns the
+screen off (`WhatsappKeep`, tested on the Mac). One that didn't open is tried
+again 3 h later. Log: `whatsapp.open`, `whatsapp.opened`,
+`whatsapp.not_opened front=`.
+
+## The power menu stays away
+
+Held 3.5 s, the power button opens the menu that turns the phone off. Every
+restart brings that back, so the app sets `power_button_very_long_press` to 0
+when it starts and at every check (`power_menu.off was= now=`). A hold of
+about 10 s still restarts the phone: that is in the hardware.
 
 ## Updates and logs with no cable
 
@@ -159,7 +187,7 @@ VERSION_CODE=29 ./build.sh && ./ota.sh offer   # the phone installs it within ab
 - **Ringer:** every check (15 min at most) puts the ringer back to the
   maximum if the volume keys took it under 60 % or to silent
   (`ringer.restored`). Never while it rings or in a call.
-- **After a restart** it says "ya estoy listo" (7:00 to 22:00, within
+- **After a restart** it says "ya estoy listo" (7:00 to 19:00, within
   10 min of the boot): he can't tell the phone is back (`voice.say clip=ready`).
 - **A short buzz** with the listening tone: it is listening, felt in the hand.
 
