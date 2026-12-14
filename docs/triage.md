@@ -5469,6 +5469,8 @@ Mario's retry: he heard "Es..." and then the music. The transcript was complete,
 
 **Status**: `in_progress` (2026-10-12) · **Effort**: M
 
+**2026-12-14, live (7f74a11b, 4889dd93): no book is offered that can't play.** His account's book hours ended (seen 2026-12-13) and Spotify drops every book in 0.1 s with no error: he waited 16 s, was offered three, picked one and waited 10 s more for nothing. Two books dropped now mean "no books", said at once for 10 min, then tried again, so renewed hours work by themselves. A fresh reviewer found 7 problems (the worst: checking a book restarted his paused music from the first song), all fixed with a test each. The player's key goes in on stdin: no process list shows it (checked on the Pi: 0 programs). Not seen yet: his next request for a book.
+
 **Ask** (Mario, after T1.39 worked): think as grandpa, the least technical user possible. A book that isn't available must be said clearly; "¿qué libros me recomiendas?" must get books he can actually play; next / previous chapter, start over, and so on; and Mario, testing, wants to erase a book's progress.
 
 **Facts that bound the design** (2026-10-12):
@@ -6012,6 +6014,8 @@ Five findings, all fixed with a regression test that fails without the fix:
 ## T1.48: Web search and news that actually answer grandpa
 
 **Status**: `in_progress` (2026-10-13: merged and live on the Pi; waiting on Mario's walkie smoke) · **Effort**: M (two skills + persona; no framework change)
+
+**2026-12-14, live (7f74a11b): the news lane gets 1.5 s instead of 0.6.** It was late in 4 of 26 production searches, the day of the final among them. Five real searches with the live code on the Pi: none late, 1.5 to 3.6 s in all.
 
 **Problem.** Search was almost never used, and failed when it was: the one production call (2026-10-12, "cartelera Trocál Parque") hit `search.timeout reason=deadline_exceeded:4.0s`. The persona told the model not to search "stable facts you already know", but its knowledge is stale (it would name the previous Colombian president). Only snippets reached the model, and snippets rarely hold a score, a price or today's plates. News came back as 8 headlines with every clustered headline run together as a "summary" (6.9 KB), `category: local` was the national feed, and the model narrated vaguely ("algo llamado sometimiento", "cada noticia tiene distintos enfoques").
 
@@ -6753,6 +6757,11 @@ Measured on his phone the same day (call log, usage stats):
   - The mic no longer opens by itself after a question (Mario: annoying): 9e0e1d74.
   - Audiobooks don't start: the account's book hours ended (Mario). Not a bug; until they are renewed it offers books it can't play, after about 15 s.
   - Seen working: date, weather, news, Radio Nacional, Caracol, Leo Dan, three calls, the spoken low-battery warning at 21 %.
+- **Quiet nights (keeper v39, on his phone since 2026-12-14 13:43; 06127ae3, 2774f583; Mario: no sound while the home sleeps, unless he's the one who interacts).**
+  - 19:00 to 7:00: notification sounds muted, no spoken battery reminders (the evening one moved to 17:00). Calls still ring, and the button answers at any hour: the talk code has no time rule. He asked the time at 2:59 that morning and got it.
+  - Also: no power menu after a restart, and WhatsApp opened every 4 days (T1.70).
+  - Critic (fresh agent): 5 problems, all fixed; the worst left WhatsApp open as the top app.
+  - **Updating over `ota.sh` met Play Protect**: it opens its own window behind the dark screen and, with no answer, allows the install after about 2 min. Forcing UpdateJob in those 2 min abandoned the first try. `adb install -r` over Tailscale went straight in (33 s, no sound, screen off). Open: UpdateJob should leave a pending install alone instead of replacing it.
 - **Left**:
   - The first real presses at his home, on his mobile data: read from the server log (`talk.done` and `talk.no_ack` in the keeper log need the phone back on the cable). Mobile data at Mario's can't carry it.
   - Then `clients/hotspot-keeper/handback.sh --huxley build/hotspot-keeper.apk` with a production build (wss, no injected speech). It turns the sound back on and removes the test files.
@@ -6771,7 +6780,7 @@ Measured on his phone the same day (call log, usage stats):
 **DoD**: [x] nothing sent without a plain yes, in code; [x] real account connected; [x] the real model through yes, no, a change, reading; [x] outages never stop Huxley; [ ] a real message received and read to him; [ ] a real one sent.
 
 **Left**:
-- WhatsApp unlinks a device when the phone's own WhatsApp goes unused for about 14 days. His icon is hidden: open it over adb now and then, or watch `whatsapp.state unlinked`.
+- ~~WhatsApp unlinks a device when the phone's own WhatsApp goes unused for about 14 days.~~ Done 2026-12-14 (keeper v39): the phone opens it for about 20 s every 4 days, by day, screen dark, and closes it. First one seen on his phone at 13:45.
 - Unofficial client: the account could be restricted.
 - Calls: incoming audio is broken in the library (meowcaller 22, 24, 36, 37, 40; PR 74 unmerged), and the phone app has no two-way call mode. Unfinished code in the worktree `agent-ad0dcd738aecbd56d`.
 
