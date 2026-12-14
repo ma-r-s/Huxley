@@ -1,49 +1,166 @@
-# Huxley at home: a Raspberry Pi and a phone (T1.69)
+# Huxley at home: the guide
 
-**Status: plan, 2026-12-13. Only step 1 has started; there is no installer yet.** Today's way in is the [README](../README.md) quick start: a browser on the same computer.
+For someone with a Raspberry Pi and a phone. Installing is in the [README](../README.md#install-it); this page is everything after: adding people, skills that need an account, what to do when something goes wrong, and how it's built.
 
-Mario, 2026-12-13: "we do need a way for like people to just have a Raspberry and a phone and to be able to install it and add a phone easily. ... Not for my grandpa because my grandpa won't need anything and I'm managing everything for him. But for a regular person to be able to do these things." And: "I want the abstraction to have like a default, like, hey, here's an app we made so you can use it, an Apple Watch app, and the device I published online, open source. But of course, I expect people to build their own things."
+## Everyday commands
 
-## Done looks like
+On the Pi, in the terminal:
 
-Someone who has never seen the repo, with a Raspberry Pi 4 or 5 (64-bit Raspberry Pi OS), a phone and an OpenAI key:
+```
+huxley-users add Ana              someone new: a message with a link to send them, and a QR code
+huxley-users link Ana --here      another phone of someone already there, next to you
+huxley-users list                 who uses it, when they last did, what it cost
+huxley-users set Ana --daily 1    the most Ana can use a day, in dollars
+huxley-users revoke Ana           signs Ana out everywhere and stops their Huxley (`restore` undoes it)
+huxley-users wipe Ana --yes       deletes Ana and everything of theirs, for good
+huxley-users key                  a new OpenAI key
+huxley-users key --check          is the saved key working?
+```
 
-1. runs one command on the Pi and answers a few questions;
-2. scans a QR code with the phone, types a name, talks;
-3. adds another phone with another QR code;
-4. updates with one command.
+A name works if only one person has it; otherwise use the id that `list` shows.
 
-No file edited by hand, and nothing that names Mario or his servers.
+**The monthly limit** is `monthly_all_usd` in `~/.config/huxley-front/front.toml`, for everyone together. After changing that file: `systemctl --user restart huxley-front`.
 
-## The shape
+**Updating** is the install command again. It keeps everyone's settings, skills and conversations, and waits until nobody is talking.
 
-- **No separate single-user mode.** The install is [huxley-front](./multi-user.md) with one person in it: the same people, person files and links Mario uses. A household is more rows.
-- **Three default clients, one contract.** The web app (the default: nothing to install), the Apple Watch app, the walkie (firmware and printed case). Anyone's own device speaks the same [protocol](./protocol.md).
-- **Monitoring isn't part of Huxley.** huxley-watch is Mario's own and moves to a private repo. Huxley keeps what it offers everyone: structured logs, `/health`, `huxley-users show --json`.
-- **The address is Tailscale Funnel.** Browsers give a page the microphone only over https. Funnel is free, gives the Pi an https name, works away from home and needs nothing on the phone. Against: it's in beta with unstated bandwidth limits, and the owner needs a Tailscale account and one approval in a browser. Rejected as the default: Tailscale Serve (the app on every phone), a Cloudflare tunnel (needs a domain; it's what Mario runs, and it keeps working), a local certificate (trusted by hand on each phone).
-- **Managing people is terminal only at first.** The People page can change any setting and stays off the public address. A Funnel owner already has a tailnet, so later it opens there, as it does for Mario.
+## Skills that need an account
 
-## Order
+Most skills turn on with a tap in the app. These need more:
 
-1. **Anyone's, not Mario's.**
-   - [x] The front's defaults, pages and refusals, and the app's words, name nobody (`test_nobodys_name.py`).
-   - [x] The shared persona rules in the persona's language (Mario's OK, 2026-12-13): the Spanish text as it was, except the one example that offered to tell Mario; an English set for every other language. Checked by composing every persona before and after: the production Spanish prompt is today's with that one phrase replaced; the English and French ones carried Spanish rules and now carry English. It reaches his server only with a deploy Mario approves.
-   - [ ] No lifetime allowance for the owner. `total_usd` defaults to $5 for good, so today an owner would be told to ask themselves for more. Daily and monthly caps stay, asked at install.
-   - [ ] Weather outside the 18 listed timezones falls back to New York; ask for the place instead.
-   - [ ] The watch app's server address is a build setting with no default.
-2. **By hand on a real Pi.** A small package (`huxley-home`: the runtime, the front and Chief's skills, no Telegram, whose `tgcrypto` has no prebuilt wheel), the web app prebuilt and attached to a release, only the Chief persona offered, Funnel to the front's port. Every step written down as it's done.
-3. **The installer is those steps**, safe to run twice, ending in a QR code. It tests the key with a real voice session, since listing models can pass on an account with no credit.
-4. **A second phone, then update**: `huxley-users add` and `link` print a QR code; an update waits until nobody is talking.
-5. **Monitoring out**, apart from the rest since it blocks nobody: the private repo first, then the Pi's `~/huxley-watch` checkout pointed at it, then alerts confirmed, and only then the deletion here. The other way round, the Pi's next `git pull` deletes the code that alerts Mario.
+- **Audiobooks.** Turn it on, then copy your books into the Pi's `~/huxley-books`, as `Author/Title.m4b`, or a folder of MP3 files per book ([how to lay them out](./skills/audiobooks.md#content-format)). From a Mac or Windows computer, `scp` or a USB stick both work. Turn the skill off and on to notice new books.
+- **Stocks.** Get a free key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key) and paste it in the app: Skills > Stocks.
+- **Spotify.** Needs Premium, a Spotify developer account and Docker on the Pi. [The guide](./skills/spotify.md#setup). Allow an hour.
+- **Telegram.** Needs a second phone number for Huxley to sign in with. [The guide](./skills/telegram.md#persona-config).
+- **WhatsApp.** Needs a separate program that speaks to WhatsApp, which Huxley doesn't install. [What it has to do](./skills/whatsapp.md#the-service).
+- **Phone.** Reminds someone to charge their Android phone. Needs [an app](../clients/hotspot-keeper/README.md) you build and install on it yourself.
 
-After that: the walkie set up from a browser, the watch app in the App Store, the People page on the owner's tailnet.
+Those guides were written for developers. Two things to know when following them here:
 
-## Rules for whoever builds it
+- Where they say to edit `persona.yaml`, edit **`~/huxley-people/<id>/person.yaml`** instead, or the next update undoes it. What you'd write under `skills:` goes under `overlay:`, then the persona's name:
 
-- **Funnel only the front (8790), in http mode.** Never a person's Huxley: with no device token a runtime trusts every connection, and a raw TCP Funnel would probably make a stranger look local.
-- **Never `connect_secret: false` or `lan: true`** in an installed person file.
-- **`huxley` starts the server** and the units run it, so it can't become the management command.
-- **The memory limits assume Mario's 16 GB Pi.** Use percentages, and check that the Pi has memory cgroups on at all.
-- **A container can't prove this.** User units, lingering, the clock wait and Funnel need an arm64 virtual machine and then a real Pi, with a phone on cellular.
+  ```yaml
+  overlay:
+    chief:
+      skills:
+        telegram:
+          contacts: { ana: "+34600000000" }
+  ```
 
-Not verified yet: Funnel with the front's socket, an iPhone's microphone on a `ts.net` page, the Telegram build on a fresh Pi, and the cgroup default of today's Raspberry Pi OS.
+  Then `huxley-users render <id> --restart`.
+
+- Where they say `<persona>/data/`, it's `~/huxley-people/<id>/personas/chief/data/` (or `librarian`, `buddy`).
+
+## Skills you wrote, or someone else did
+
+A skill is a Python package ([how to write one](./skills/authoring.md)). Put each on its own line in `~/.config/huxley-front/skills.txt`, as a folder's full path, a PyPI name or a git address:
+
+```
+/home/pi/my-lights-skill
+huxley-skill-example
+git+https://github.com/someone/huxley-skill-other.git
+```
+
+Run the install command again. They show up in the app under Skills, to turn on like the others, and every update keeps them. A skill runs with all of your user's permissions on the Pi: only add ones you trust.
+
+## Your own persona
+
+A persona is who you talk to: its name, voice, languages, instructions and starting skills, in one text file.
+
+1. Copy one: `cp -r ~/huxley/server/personas/chief ~/huxley/server/personas/ada`, and edit `persona.yaml` in the copy ([every field](./personas/README.md#fields)). Updates leave your copy alone.
+2. Offer it in the app: at the **end** of `~/.config/huxley-front/front.toml`, list every persona people can choose. `chief` has to stay in the list unless you change `default_persona`.
+
+   ```toml
+   [[personas]]
+   name = "chief"
+   label = "Chief"
+   blurb = "Quick and to the point."
+
+   [[personas]]
+   name = "ada"
+   label = "Ada"
+   blurb = "Mine."
+   ```
+
+3. `systemctl --user restart huxley-front`, then `huxley-users render --restart`.
+
+## When something goes wrong
+
+Running the install command again is always safe, and fixes most half-done installs.
+
+| What you see | What it is | What to do |
+| --- | --- | --- |
+| The installer stops with red text | It says which step; the details are in `~/huxley-install.log` | Do what it says, run the command again |
+| _"OpenAI doesn't know this key"_ | The key was copied wrong or deleted | Make a new one on [the keys page](https://platform.openai.com/api-keys), `huxley-users key` |
+| _"the account has no credit"_, or the app says so | OpenAI is prepaid | [Add credit](https://platform.openai.com/settings/organization/billing), wait a minute, `huxley-users key --check` |
+| The phone can't open the link | A new address can take 10 minutes to work everywhere | Wait. Then `sudo tailscale funnel status` should show the address and `127.0.0.1:8790` |
+| The app says _"No microphone on this address"_ | The page was opened without https | Open the personal link, the one starting with `https://` |
+| The app says _"Mic access denied"_ | The phone's browser was told no | iPhone: tap **aA** in Safari's address bar > Website Settings > Microphone > Allow. Android: the icon left of the address > Permissions |
+| _"Huxley reached its spending limit for this month"_ | The monthly limit | It comes back on the 1st, or raise it (above) |
+| It takes a while to answer, or cuts out | The Pi or its Wi-Fi is struggling | A network cable on the Pi helps most |
+| It hears you but doesn't remind you | Reminders are spoken by the open app | Keep the app open on the phone or tablet that should say it |
+
+Still stuck? What Huxley says about itself:
+
+```bash
+journalctl --user -u huxley-front -n 50 -o cat
+```
+
+```bash
+huxley-users show <id>
+```
+
+and [open an issue](https://github.com/ma-r-s/Huxley/issues) with what you find. Neither shows your key or a link; they do show names.
+
+## Removing it
+
+```bash
+huxley-users list   # for each person there: huxley-users wipe <id> --yes
+```
+
+```bash
+sudo tailscale funnel reset
+```
+
+```bash
+systemctl --user disable --now huxley-front
+```
+
+```bash
+rm -rf ~/huxley ~/huxley-people ~/.config/huxley-front ~/.local/share/huxley-front ~/.config/systemd/user/huxley-*; sudo rm -f /usr/local/bin/huxley-users
+```
+
+Your books in `~/huxley-books` stay. Delete the key at OpenAI too.
+
+## Your own https address
+
+If something already gives this computer an https address (a Cloudflare tunnel, Caddy or nginx with a domain), point it at `http://127.0.0.1:8790`, WebSockets included, and install without Tailscale:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | HUXLEY_ADDRESS=https://huxley.example.com bash
+```
+
+The same command with a new address moves an existing install. Forward only port 8790, never a person's own port.
+
+## What it puts where
+
+| | |
+| --- | --- |
+| `~/huxley` | The code. Don't edit it: an update stops if you did |
+| `~/huxley-people/<id>` | One person: settings (`person.yaml`), conversations, reminders, skills' keys, logs. Back this up |
+| `~/huxley-books` | Audiobooks, shared by everyone |
+| `~/.config/huxley-front` | `front.toml` (settings), `openai.env` (your key, readable only by you), `skills.txt` (skills you added) |
+| `~/.local/share/huxley-front` | Who has access, what it cost. Back this up too |
+| `~/.config/systemd/user/huxley-*` | The services that start it with the computer |
+
+Plus uv, bun, Tailscale and some system packages (the list is `PACKAGES` in [install.sh](../install.sh)), and the command `huxley-users`.
+
+## How it's built
+
+- **The same thing Mario runs.** The install is [huxley-front](./multi-user.md) with one person in it. No separate single-user mode: a household is more rows. Its security is [described there](./multi-user.md#is-it-secure): personal links, one sign-in per device, each person's Huxley reachable only through the front.
+- **People on a home box can change their skills** (`new_people = "home"` in `front.toml`, which sets `manage_skills`). They can't install packages or restart anything from the app.
+- **Tailscale Funnel gives the address**, because browsers give a page the microphone only over https. It's free, works away from home, and the phone needs nothing. Against: it's in beta, with bandwidth limits Tailscale doesn't state. Rejected as the default: Tailscale Serve (needs the app on every phone), a Cloudflare tunnel (needs a domain), a local certificate (trusted by hand on each phone).
+- **Only the front is public** (port 8790). Never forward a person's port, and never set `connect_secret: false` or `lan: true` in their file.
+- **The installer is the updater**, and safe to run at any point. It tries the OpenAI key with a real answer, since a lighter check passes on an account with no credit. It installs every skill and builds the web app on the Pi: nothing to publish with each version, and no skill is ever missing.
+- **Monitoring isn't included.** `server/watch` is Mario's own tool and will move out (T1.69). What Huxley offers is structured logs, `/health` and `huxley-users show --json`.
+
+**Tested** on a clean Debian 13 (arm64) virtual machine, from the one command to a person using the app, through updates and restarts. **Not yet tested:** a physical Raspberry Pi, and Tailscale's part from start to end with a phone on cellular.

@@ -70,9 +70,9 @@ dependencies = [
 stocks = "huxley_skill_stocks.skill:StocksSkill"
 ```
 
-That's it for the standalone-skill case — your `pyproject.toml` declares a versioned PyPI dep on `huxley-sdk` and `uv add huxley-skill-yourtool` from any venv resolves the chain.
+That's it for the standalone-skill case — your `pyproject.toml` declares a versioned PyPI dep on `huxley-sdk` and `uv add --package huxley huxley-skill-yourtool` in a Huxley checkout resolves the chain.
 
-If you're developing a skill INSIDE the Huxley monorepo as a workspace member (the path the 9 first-party skills take), the workspace's root `pyproject.toml` adds a `[tool.uv.sources]` entry that locally resolves `huxley-sdk` to the workspace member instead of fetching from PyPI — pure dev-time convenience. Your `dependencies` line stays the same versioned pin so the wheel METADATA is correct for downstream consumers.
+If you're developing a skill INSIDE the Huxley monorepo as a workspace member (the path the first-party skills take), the workspace's root `pyproject.toml` adds a `[tool.uv.sources]` entry that locally resolves `huxley-sdk` to the workspace member instead of fetching from PyPI — pure dev-time convenience. Your `dependencies` line stays the same versioned pin so the wheel METADATA is correct for downstream consumers.
 
 The full file also configures `ruff`, `mypy --strict`, and `pytest-asyncio` — copy as-is unless you have a reason to deviate.
 

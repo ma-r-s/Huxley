@@ -74,11 +74,13 @@ Huxley/                              # repo root
 │   ├── skill-marketplace.md         # T1.14 spec: v1/v2 split, secrets layout, schema versioning
 │   ├── remote-operation.md          # T1.43 plan: grandpa's walkie run from afar (prod server, reach, OTA, recording, alerts)
 │   ├── multi-user.md                # T1.60: other people on their phones, one Huxley per person behind huxley-front
-│   ├── self-hosting.md              # T1.69 plan: a regular person with a Raspberry Pi and a phone
+│   ├── self-hosting.md              # T1.69: the guide for a regular person with a Raspberry Pi and a phone (after install.sh)
+│   ├── development.md               # running Huxley from source on a laptop
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
 │   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders,whatsapp}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
 │   └── research/sonic-ux.md
+├── install.sh                       # T1.69: the one command for a Raspberry Pi; running it again updates
 ├── scripts/                         # One-off ops + synth_sounds.py + smoke_t114.py + launchd plist
 └── CLAUDE.md                        # this file
 

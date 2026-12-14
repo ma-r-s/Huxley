@@ -240,7 +240,7 @@ Identity at the top, behavior in the middle, big stuff (skills, i18n blocks) at 
 The framework validates personas at startup. Common failures:
 
 - **Missing required field.** Error names the field. Fix it and restart.
-- **Skill not installed.** Error names the skill. `uv add huxley-skill-<name>` and restart.
+- **Skill not installed.** Error names the skill. `uv add --package huxley huxley-skill-<name>` and restart.
 - **YAML syntax error.** Error gives line and column. Fix indentation.
 - **Invalid timezone.** Error names the bad value. Check IANA list.
 - **Invalid voice.** OpenAI rejects on first session creation, not at startup. You'll see it in the first turn.

@@ -1,5 +1,5 @@
 "use client";
-// Install + footer. Centered, calm close. Five-line install snippet.
+// Install + footer. Centered, calm close. The one install command.
 
 import { useTranslation } from "react-i18next";
 import { useRegisterSection } from "../lib/voiceThread";
@@ -66,27 +66,14 @@ export function Install() {
             lineHeight: 1.8,
             color: "var(--hux-fg)",
             overflowX: "auto",
-            // pre-wrap lets long words like the GitHub URL wrap on mobile so
-            // nothing clips. Desktop keeps the original block layout.
-            whiteSpace: isMobile ? "pre-wrap" : "pre",
+            // Wraps, so the command is never cut off.
+            whiteSpace: "pre-wrap",
             wordBreak: isMobile ? "break-all" : "normal",
             textAlign: "left",
-            maxWidth: 640,
+            maxWidth: 800,
           }}
         >
-          {isMobile
-            ? `$ git clone https://github.com/ma-r-s/Huxley.git && cd Huxley
-$ echo "HUXLEY_OPENAI_API_KEY=sk-..." > server/runtime/.env
-# terminal 1
-$ uv sync && cd server/runtime && uv run huxley
-# terminal 2
-$ cd clients/pwa && bun install && bun dev
-$ open http://localhost:5174`
-            : `$ git clone https://github.com/ma-r-s/Huxley.git && cd Huxley
-$ echo "HUXLEY_OPENAI_API_KEY=sk-..." > server/runtime/.env
-$ uv sync && cd server/runtime && uv run huxley   # terminal 1
-$ cd clients/pwa && bun install && bun dev         # terminal 2
-$ open http://localhost:5174   # hold the button, speak.`}
+          {`curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | bash`}
         </pre>
         <div
           style={{
@@ -105,7 +92,7 @@ $ open http://localhost:5174   # hold the button, speak.`}
           </a>
           <a
             style={{ ...chipGhost, padding: "14px 24px", fontSize: 13 }}
-            href="/docs"
+            href="/docs/getting-started/at-home"
           >
             {t("install.ctaDocs")}
           </a>
@@ -162,12 +149,6 @@ export function Footer() {
           </a>
           <a style={linkStyle} href="https://github.com/ma-r-s/Huxley/issues">
             {t("footer.linkIssues")}
-          </a>
-          <a
-            style={linkStyle}
-            href="https://github.com/ma-r-s/Huxley/discussions"
-          >
-            {t("footer.linkDiscussions")}
           </a>
           <a style={linkStyle} href="/docs">
             {t("footer.linkDocs")}

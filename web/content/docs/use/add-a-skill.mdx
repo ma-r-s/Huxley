@@ -7,7 +7,7 @@ A skill is a Python package. Installing one means: add it to your dependencies, 
 
 ## The first-party skills
 
-Huxley ships with these skills. You don't install them separately — they're part of the workspace and `uv sync` brings them in:
+Huxley ships with these skills. You don't install them separately — they're part of the workspace and `uv sync --all-packages` brings them in:
 
 | Skill                  | Provides                                                  |
 |------------------------|-----------------------------------------------------------|
@@ -21,6 +21,8 @@ Huxley ships with these skills. You don't install them separately — they're pa
 | `huxley-skill-reminders` | Scheduled reminders with retries, persistent           |
 | `huxley-skill-spotify` | Spotify Premium via Spotify Soloist ([setup](/docs/use/connect-spotify)) |
 | `huxley-skill-stocks`  | Stock quotes (reference third-party-shaped skill)          |
+| `huxley-skill-phone`   | The battery of someone's Android phone                     |
+| `huxley-skill-whatsapp` | Messages and voice notes, through a local service         |
 
 To use one in a persona, list it under `skills:`:
 
@@ -47,11 +49,17 @@ Each skill defines what config keys it accepts. Read the skill's README, or see 
 Third-party skills come from PyPI, GitHub, or any other Python package source. Install with `uv add` from the workspace root:
 
 ```bash
-uv add huxley-skill-example              # from PyPI
-uv add git+https://github.com/foo/huxley-skill-bar.git  # from git
+uv add --package huxley huxley-skill-example              # from PyPI
+uv add --package huxley git+https://github.com/foo/huxley-skill-bar.git  # from git
 ```
 
-`uv add` updates `pyproject.toml` and `uv.lock`. The skill becomes available to all personas in this workspace.
+`--package huxley` says which part of the workspace gets it; without it, uv refuses. This updates `server/runtime/pyproject.toml` and `uv.lock`.
+
+<Callout type="info">
+  On a Raspberry Pi set up with the [install command](/docs/getting-started/at-home), list the skill in `~/.config/huxley-front/skills.txt` and run the command again instead ([how](https://github.com/ma-r-s/Huxley/blob/main/docs/self-hosting.md#skills-you-wrote-or-someone-else-did)).
+</Callout>
+
+The skill becomes available to all personas in this workspace.
 
 To use it, list it in `persona.yaml`:
 
@@ -101,7 +109,7 @@ Restart. The skill stops loading. Its data on disk (the SQLite rows it owns) sta
 To remove the package entirely:
 
 ```bash
-uv remove huxley-skill-foo
+uv remove --package huxley huxley-skill-foo
 ```
 
 Make sure no remaining persona references it; otherwise startup fails.
@@ -116,7 +124,7 @@ Tool names must also be unique across loaded skills. Two skills both exposing a 
 
 There's no central registry yet. Today, skills live:
 
-- In the Huxley monorepo (the seven first-party ones).
+- In the Huxley monorepo (the twelve first-party ones).
 - In Mario's personal Huxley extensions repo (eventually).
 - On PyPI under names starting with `huxley-skill-`.
 

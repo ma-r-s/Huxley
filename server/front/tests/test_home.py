@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -10,14 +11,13 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from huxley_front import openai_key
+from huxley_front.cli import main
 from huxley_front.config import config_from_dict
 from huxley_front.people import ZONE_TAB, _zone_places, invite, place_for, settings_path
 from huxley_front.person_file import PersonSettings, load_settings
 from tests.conftest import REPO
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from huxley_front.config import FrontConfig
     from huxley_front.db import Database
 
@@ -151,3 +151,51 @@ def test_saving_the_key_keeps_the_rest(tmp_path: Path) -> None:
 def test_the_key_is_tried_on_the_model_huxley_uses() -> None:
     config = (REPO / "server/runtime/src/huxley/config.py").read_text(encoding="utf-8")
     assert f'openai_model: str = "{openai_key.MODEL}"' in config
+
+
+# -- from the terminal ---------------------------------------------------
+
+
+@pytest.fixture
+def config(cfg: FrontConfig, tmp_path: Path) -> str:
+    path = tmp_path / "conf" / "front.toml"
+    path.parent.mkdir()
+    path.write_text(
+        f'public_origin = "https://pi.example.ts.net"\ndb_path = "{cfg.db_path}"\n'
+        f'people_root = "{cfg.people_root}"\nrepo_root = "{cfg.repo_root}"\n'
+        'systemctl = false\nnew_people = "home"\n',
+        encoding="utf-8",
+    )
+    return str(path)
+
+
+def test_a_phone_in_the_room_gets_just_the_link(
+    config: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--config", config, "add", "Sam", "--here"]) == 0
+    out = capsys.readouterr().out
+    assert "https://pi.example.ts.net/join/" in out
+    assert "message to send" not in out
+    assert main(["--config", config, "link", "Sam"]) == 0
+    assert "message to send" in capsys.readouterr().out
+
+
+def test_the_key_is_asked_until_one_works(
+    config: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    typed = iter(["", "hello", "sk-wrong", " sk-right\n"])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(typed))
+
+    async def check(key: str) -> openai_key.Verdict:
+        ok = key == "sk-right"
+        return openai_key.Verdict(ok, "works" if ok else "no", refused=not ok)
+
+    monkeypatch.setattr(openai_key, "check", check)
+    assert main(["--config", config, "key"]) == 0
+    path = Path(config).parent / "openai.env"
+    assert path.read_text(encoding="utf-8") == "HUXLEY_OPENAI_API_KEY=sk-right\n"
+    out = capsys.readouterr().out
+    assert "sk-" in out  # says what a key looks like
+    assert "sk-wrong" not in out
+    assert "sk-right" not in out
+    assert main(["--config", config, "key", "--check"]) == 0

@@ -2,6 +2,8 @@
 
 This is the operator-side guide: you have a Huxley checkout running a persona, and you want to add a skill (first-party, third-party, or one you wrote yourself). For writing your own skill, see [`authoring.md`](authoring.md). For the architectural contract, see [`docs/skill-marketplace.md`](../skill-marketplace.md).
 
+> **On a Raspberry Pi set up with the [install command](../../README.md#install-it)**, skills are turned on in the app, and ones Huxley doesn't ship go in `skills.txt`: see [the home guide](../self-hosting.md#skills-you-wrote-or-someone-else-did). This page is for a source checkout.
+
 > **Audience**: contributors and self-hosting operators. Not the AbuelOS end user (who never installs anything).
 
 ## How install works (one paragraph)
@@ -16,7 +18,7 @@ Three install scenarios, in increasing order of separation:
 
 ### A. Workspace member — already installed
 
-`huxley-skill-audiobooks`, `huxley-skill-news`, `huxley-skill-radio`, `huxley-skill-reminders`, `huxley-skill-search`, `huxley-skill-stocks`, `huxley-skill-system`, `huxley-skill-telegram`, `huxley-skill-timers`. These live at `server/skills/<name>/` in the Huxley repo. `uv sync` from the repo root installs them all into the workspace venv. **Skip to "Enable on a persona"** below.
+`huxley-skill-audiobooks`, `huxley-skill-news`, `huxley-skill-phone`, `huxley-skill-radio`, `huxley-skill-reminders`, `huxley-skill-search`, `huxley-skill-spotify`, `huxley-skill-stocks`, `huxley-skill-system`, `huxley-skill-telegram`, `huxley-skill-timers`, `huxley-skill-whatsapp`. These live at `server/skills/<name>/` in the Huxley repo. `uv sync --all-packages` from the repo root installs them all into the workspace venv. **Skip to "Enable on a persona"** below.
 
 The framework itself depends on none of them — they're discovered at runtime via Python entry points. The workspace is a development convenience; canonical distribution is PyPI.
 
@@ -32,11 +34,11 @@ Edit the workspace root `pyproject.toml` to add a `uv` source pointing at your l
 huxley-skill-mytool = { path = "../huxley-skill-mytool", editable = true }
 ```
 
-Then `uv add huxley-skill-mytool` from a persona's runtime venv (or, if you want the skill always present, add it to a workspace member's deps).
+Then `uv add --package huxley huxley-skill-mytool`.
 
 ### C. Published on PyPI (steady-state)
 
-`uv add huxley-skill-<name>`. No workspace edits, no path deps. The package's wheel METADATA pulls `huxley-sdk` (currently `>=0.1.1,<0.2`) from PyPI automatically. This is how every external user installs a skill into their Huxley persona.
+`uv add --package huxley huxley-skill-<name>` (the repo root is only a workspace, so without `--package` uv refuses). No workspace edits, no path deps. The package's wheel METADATA pulls `huxley-sdk` (currently `>=0.1.1,<0.2`) from PyPI automatically. This is how every external user installs a skill into their Huxley persona.
 
 All 9 first-party skills (`huxley-skill-audiobooks`, `huxley-skill-news`, `huxley-skill-radio`, `huxley-skill-reminders`, `huxley-skill-search`, `huxley-skill-stocks`, `huxley-skill-system`, `huxley-skill-telegram`, `huxley-skill-timers`) are on PyPI alongside `huxley-sdk` itself.
 

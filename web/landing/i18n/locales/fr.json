@@ -12,7 +12,7 @@
     "subtitle": "Composez le vôtre en Python. Personas en YAML, skills comme paquets installables avec `pip`. Audio temps réel, auto-hébergé.",
     "ctaInstall": "Installer Huxley",
     "ctaSeeHow": "Comment ça marche",
-    "installSnippet": "git clone github.com/ma-r-s/Huxley && uv run huxley",
+    "installSnippet": "curl -fsSL …/install.sh | bash",
     "status": {
       "idle": {
         "line": "Maintien attendu pour parler.",
@@ -272,19 +272,18 @@
   },
   "install": {
     "eyebrow": "Démarrer",
-    "titleA": "Cinq lignes.",
+    "titleA": "Une commande.",
     "titleB": "Votre propre voix.",
-    "cost": "Fonctionne sur OpenAI Realtime : environ 0,06 $/min en écoute, 0,24 $/min en parole. Vous payez OpenAI directement — Huxley ne prend aucune marge. Au repos c’est gratuit.",
+    "cost": "Sur un Raspberry Pi à la maison, puis scannez le code avec votre téléphone. Vous payez OpenAI à l'usage, environ un demi-centime de dollar par réponse : Huxley n'ajoute rien, et le silence est gratuit.",
     "ctaGitHub": "GitHub ↗",
-    "ctaDocs": "Lire les docs"
+    "ctaDocs": "Guide d'installation"
   },
   "footer": {
     "builtBy": "Créé par",
     "license": "Licence MIT",
-    "personasCount": "Deux personas publiées",
+    "personasCount": "Cinq personas publiées",
     "linkRepo": "GitHub",
     "linkIssues": "Issues",
-    "linkDiscussions": "Discussions",
     "linkDocs": "Docs"
   },
   "hx1": {

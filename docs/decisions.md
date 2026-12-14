@@ -857,7 +857,9 @@ Alternatives: make a user turn acquire DIALOG in the FocusManager (the AVS way, 
 
 **Context**: Mario wants a regular person with a Raspberry Pi and a phone to install Huxley and add phones easily. Today only his Mac can install the front, onto his Pi, behind his domain. Phones give a page the microphone only over https.
 
-**Decision**: no separate single-user mode: the install is huxley-front with one person in it. Tailscale Funnel is the default address. People are managed from the terminal at first; the People page stays off the public address. Monitoring (huxley-watch) is Mario's own and leaves this repo. Nothing shipped names him or his servers. The plan: [self-hosting.md](./self-hosting.md).
+**Decision**: no separate single-user mode: the install is huxley-front with one person in it. Tailscale Funnel is the default address. People are managed from the terminal at first; the People page stays off the public address. Monitoring (huxley-watch) is Mario's own and leaves this repo. Nothing shipped names him or his servers. [self-hosting.md](./self-hosting.md).
+
+**As built (2026-12-14)**: the plan had a separate small package without Telegram and a prebuilt web app per release. Instead the installer clones the repo, installs every skill and builds the app on the Pi: about three minutes on a virtual machine with four cores, nothing to publish per version, and no skill missing when someone turns it on. The cost is a C compiler on the Pi (`tgcrypto`). People on a home box turn skills on and off from the app; packages they add go in `skills.txt`, since a plain install would be undone by the next update.
 
 **Alternatives**: Tailscale Serve (the app on every phone), a Cloudflare tunnel (needs a domain), a local certificate (trusted by hand on every phone), the People page inside the owner's signed-in app (it can change any setting, behind a 180-day cookie on a public address).
 

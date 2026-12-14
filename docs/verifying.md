@@ -19,7 +19,7 @@ The framework has been tested on macOS. Linux should work; Windows is untested.
 git clone <repo-url> huxley
 cd huxley
 uv sync --all-packages
-echo "HUXLEY_OPENAI_API_KEY=sk-..." > .env
+printf 'HUXLEY_OPENAI_API_KEY=sk-...\nHUXLEY_PERSONA=abuelos\n' > server/runtime/.env
 ```
 
 `--all-packages` matters — workspace skills register their `huxley.skills` entry points only when installed, and without the flag `uv sync` only installs the root.
@@ -66,7 +66,7 @@ session_connected   model=gpt-realtime-2.1-mini
 state_transition   from_state=CONNECTING   to_state=CONVERSING   trigger=connected
 ```
 
-If you see `connection_failed` with `invalid_request_error.invalid_api_key`, your `HUXLEY_OPENAI_API_KEY` doesn't have Realtime access.
+If you see `connection_failed` with `invalid_request_error.invalid_api_key`, OpenAI doesn't know the key in `server/runtime/.env` (`problem=key`).
 
 `catalog_loaded count=0` on a fresh clone is expected — the persona's audiobook dir is gitignored. Drop some `.m4b` files into `server/personas/abuelos/data/audiobooks/` (optionally in `Author/Title.m4b` subfolders) and restart to populate.
 

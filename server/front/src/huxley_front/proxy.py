@@ -117,7 +117,7 @@ def call_buckets() -> dict[str, Bucket]:
 QUOTA_MESSAGES = {
     "daily": "That's today's time with Huxley. It resets at midnight.",
     "total": "You've used all the time on this invite. Ask {owner} if you'd like more.",
-    "all": "Huxley's time is used up this month. Ask {owner}.",
+    "all": "Huxley reached its spending limit for this month. {owner} can raise it.",
 }
 ACCESS_MESSAGES = {
     "no_cookie": "Huxley is invite-only. Open the personal link you were sent.",
@@ -204,10 +204,11 @@ class Call:
         allowance = db.allowance(self.person)
         if allowance.total_usd >= allowance.total_limit_usd:
             return "total"
-        if allowance.today_usd >= allowance.daily_usd:
-            return "daily"
+        # Before the day's: at home both are one number, and it isn't back at midnight.
         if db.month_usd() >= self.front.cfg.monthly_all_usd:
             return "all"
+        if allowance.today_usd >= allowance.daily_usd:
+            return "daily"
         return None
 
     async def end_over_quota(self, reason: str) -> None:

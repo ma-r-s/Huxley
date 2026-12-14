@@ -1,0 +1,60 @@
+---
+title: Install at home
+description: A Raspberry Pi, your phone, one command.
+---
+
+Huxley runs on a Raspberry Pi at home and you talk to it from your phone: hold the circle, talk, let go. About 15 minutes, most of it waiting.
+
+## What you need
+
+- **A Raspberry Pi 4 or 5** with 2 GB of memory or more, running [Raspberry Pi OS (64-bit)](https://www.raspberrypi.com/software/). Any computer with Debian or Ubuntu that stays on works too.
+- **An OpenAI account with some credit.** You pay OpenAI for what you use, about half a cent an answer. $5 is plenty to start.
+- **A phone.** Nothing to install on it.
+- **A free [Tailscale](https://tailscale.com) account**, which gives your Pi the secure address your phone needs. You can make one during the install.
+
+## Install
+
+<Steps>
+
+<Step>
+
+### Run one command on the Pi
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | bash
+```
+
+It installs everything first.
+
+</Step>
+
+<Step>
+
+### Answer four things
+
+- **Your OpenAI key.** Add credit on the [billing page](https://platform.openai.com/settings/organization/billing), then create a key on the [keys page](https://platform.openai.com/api-keys). It is tried right away.
+- **Your Tailscale sign-in.** A link to open on any device. If a second link appears, press **Enable** there.
+- **Your name.**
+- **The most to spend in a month.** Huxley stops answering when it gets there.
+
+</Step>
+
+<Step>
+
+### Scan the code with your phone
+
+Open the link, allow the microphone, hold the circle and ask *"What's the weather today?"*
+
+</Step>
+
+</Steps>
+
+## Then
+
+- **Skills**, at the top of the app, is where you turn on radio, reminders, audiobooks and the rest.
+- **Someone else's phone:** `huxley-users add Ana` on the Pi prints a link to send them. Everyone gets their own Huxley.
+- **To update**, run the install command again.
+
+<Callout type="info">
+  [The full guide](https://github.com/ma-r-s/Huxley/blob/main/docs/self-hosting.md) covers Spotify and the other skills that need an account, what to do when something goes wrong, using your own domain, and removing it.
+</Callout>

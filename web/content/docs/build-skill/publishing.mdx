@@ -188,7 +188,7 @@ uv publish       # uploads to PyPI (you'll need an API token)
 Once published, anyone can:
 
 ```bash
-uv add huxley-skill-bike-trainer
+uv add --package huxley huxley-skill-bike-trainer
 ```
 
 And reference it in their persona.
@@ -197,10 +197,10 @@ And reference it in their persona.
 
 PyPI is convention, not requirement. Skills can come from:
 
-- A git repo: `uv add git+https://github.com/you/huxley-skill-bike-trainer.git`.
-- A path: `uv add /path/to/skill` (useful for local dev and monorepos).
+- A git repo: `uv add --package huxley git+https://github.com/you/huxley-skill-bike-trainer.git`.
+- A path: `uv add --package huxley /path/to/skill` (useful for local dev and monorepos).
 - A private PyPI mirror.
-- A wheel file: `uv add huxley_skill_bike_trainer-0.1.0-py3-none-any.whl`.
+- A wheel file: `uv add --package huxley huxley_skill_bike_trainer-0.1.0-py3-none-any.whl`.
 
 All of these end up the same way: the entry point gets registered, Huxley discovers the skill, your persona can use it.
 

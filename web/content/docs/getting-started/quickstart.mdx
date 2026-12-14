@@ -1,24 +1,25 @@
 ---
-title: Quickstart
-description: From git clone to your first conversation in five minutes.
+title: On your laptop
+description: Run Huxley from its source, to change it or write a skill.
 ---
 
-This page gets you from zero to a working voice agent on your laptop. By the end you'll be holding a button in your browser, speaking to your agent, and hearing it speak back.
+This page is for developers: it runs Huxley from its source on a Mac or Linux laptop. To use Huxley every day, from your phone, [install it at home](/docs/getting-started/at-home) instead.
 
 ## Prerequisites
 
-You need three things on your machine:
+You need four things on your machine:
 
 <Files>
   <File name="uv" icon={null} />
   <File name="bun" icon={null} />
-  <File name="An OpenAI API key with Realtime access" icon={null} />
+  <File name="ffmpeg" icon={null} />
+  <File name="An OpenAI API key, on an account with credit" icon={null} />
 </Files>
 
-If you don't have `uv` yet: `curl -LsSf https://astral.sh/uv/install.sh | sh`. If you don't have `bun`: `curl -fsSL https://bun.sh/install | bash`. The OpenAI key needs the Realtime API enabled — most paid accounts have it.
+If you don't have `uv` yet: `curl -LsSf https://astral.sh/uv/install.sh | sh`. If you don't have `bun`: `curl -fsSL https://bun.sh/install | bash`. `ffmpeg` plays radio and audiobooks: `brew install ffmpeg` or `sudo apt install ffmpeg`. On Linux, also `sudo apt install unzip build-essential python3-dev`. Create the key on [OpenAI's keys page](https://platform.openai.com/api-keys).
 
 <Callout type="warn">
-  Huxley does not run a free-tier model. The OpenAI Realtime API charges per minute of listening and speaking. Idle sessions are free. For typical hobby use, expect a few cents per conversation.
+  OpenAI charges your account for each answer, about half a cent with the default voice. When nobody talks, nothing is spent.
 </Callout>
 
 ## Five steps
@@ -30,7 +31,7 @@ If you don't have `uv` yet: `curl -LsSf https://astral.sh/uv/install.sh | sh`. I
 ### Clone the repo
 
 ```bash
-git clone https://github.com/ma-r-s/Huxley.git
+git clone --depth 1 https://github.com/ma-r-s/Huxley.git
 cd Huxley
 ```
 
@@ -47,7 +48,7 @@ HUXLEY_PERSONA=basic
 EOF
 ```
 
-The server loads this file at startup. Both variables are required: the repo ships two personas (`abuelos` and `basic`), and the loader requires you to choose explicitly when more than one is available.
+The server loads this file at startup. `HUXLEY_PERSONA` is one of the five in the repo: `basic`, `chief`, `librarian`, `buddy`, or `abuelos`, which speaks Spanish and is the one you get without this line.
 
 </Step>
 
@@ -56,12 +57,12 @@ The server loads this file at startup. Both variables are required: the repo shi
 ### Install Python and JavaScript dependencies
 
 ```bash
-uv sync                         # installs the Python workspace
+uv sync --all-packages --frozen # installs Python, the framework and every skill
 cd clients/pwa && bun install   # installs the dev client
 cd ../..
 ```
 
-`uv sync` installs the framework, the SDK, and every first-party skill in one shot. The PWA client is a small Vite + React app — it's the dev tool you talk to.
+The PWA client is a small Vite + React app — it's the dev tool you talk to.
 
 </Step>
 
@@ -74,7 +75,7 @@ cd server/runtime
 uv run huxley
 ```
 
-You should see `app.starting`, `persona.loaded name=basic`, and `server.listening port=8765`. Leave this running.
+It's ready when it logs `huxley_ready`. Leave this running.
 
 </Step>
 
@@ -95,7 +96,7 @@ Open the URL it prints (usually `http://localhost:5174`). You'll see a one-butto
 
 ## Your first conversation
 
-Hold the button in the middle of the page and speak. Try one of these:
+Hold the circle (or the space bar) and speak. Try one of these:
 
 > What time is it?
 
@@ -175,22 +176,30 @@ You're up. Now learn how it works.
 ## Troubleshooting
 
 <Accordions>
-  <Accordion title="The server logs persona.load_failed">
+  <Accordion title="I hold the circle and nothing happens">
+    Look for `connection_failed` in terminal 1. `problem=key` means OpenAI
+    doesn't know the key in `server/runtime/.env`; `problem=credit` means the
+    account has no credit. The page says so too.
+  </Accordion>
+  <Accordion title="Can I open it on my phone?">
+    Not at your laptop's address: browsers give a page the microphone only over
+    https, or on localhost. [Install it at home](/docs/getting-started/at-home)
+    sets that up for you.
+  </Accordion>
+  <Accordion title="The server stops at startup">
     The persona file at `server/personas/<your-persona>/persona.yaml` is
     missing or invalid. If you cloned cleanly and haven't edited it, file
     an issue. If you've been editing it, check for YAML indentation
     problems.
   </Accordion>
   <Accordion title="The browser shows 'Connecting...' and never moves">
-    The server isn't reachable. Check terminal 1 — does it say
-    `server.listening port=8765`? If not, look for `app.startup_failed`
-    above. Most often: missing `HUXLEY_OPENAI_API_KEY` in `server/runtime/.env`.
+    The server isn't reachable. Check terminal 1: does it say
+    `huxley_ready`? If not, the reason is in its last lines. Most often:
+    `HUXLEY_OPENAI_API_KEY` is missing from `server/runtime/.env`.
   </Accordion>
   <Accordion title="The orb pulses but I never hear anything">
     Speaker permissions. The browser may have blocked audio playback —
-    look for a small icon in the address bar. Also check that your
-    OpenAI key has Realtime API access enabled (the dashboard calls it
-    "gpt-4o realtime preview").
+    look for a small icon in the address bar.
   </Accordion>
   <Accordion title="I get 'PTT too short' errors">
     Presses under 133 ms of audio are treated as accidental taps, and

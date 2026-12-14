@@ -2,7 +2,7 @@
 
 **Status**: `live` (2026-12-05, v3) at https://try.ma-r-s.com on the Pi; Mario is its first tester. v4 (2026-12-09): people sign themselves up from an invite with the name Huxley should call them, can change it in the app, and Mario manages everyone from a People page on his phone ([What Mario does](#what-mario-does)). [What's left](#whats-left) lists the rest before the first invite. v1 was a TestFlight plan; Mario's calls the same day reshaped it: no TestFlight, a web app; the home server behind Cloudflare; testers' OpenAI spend in a project of grandpa's org; a real multi-user shape with painless sign-up, control over who gets in, and a quota per person. v2 (Cloudflare Access sign-in, Huxleys started on demand) was replaced after a critic pass and research on iPhone web apps; [Decisions](#decisions) says why.
 
-Installing this on your own Raspberry Pi, for people who aren't Mario: the plan is [self-hosting.md](./self-hosting.md) (T1.69).
+Installing this on your own Raspberry Pi, for people who aren't Mario: [self-hosting.md](./self-hosting.md) (T1.69).
 
 ## The goal
 

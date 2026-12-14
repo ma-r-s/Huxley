@@ -19,11 +19,11 @@ interface Metric {
 }
 
 const METRICS: Metric[] = [
-  { id: "tests", value: "678" },
-  { id: "loc", value: "15K" },
-  { id: "skills", value: "6" },
-  { id: "personas", value: "2" },
-  { id: "adrs", value: "17" },
+  { id: "tests", value: "2,851" },
+  { id: "loc", value: "53K" },
+  { id: "skills", value: "12" },
+  { id: "personas", value: "5" },
+  { id: "adrs", value: "44" },
   { id: "license", value: "MIT" },
 ];
 

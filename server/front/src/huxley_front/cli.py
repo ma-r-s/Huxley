@@ -140,21 +140,34 @@ def _person(db: Database, key: str) -> Person:
     return found[0]
 
 
-def _print_link(cfg: FrontConfig, person: Person, token: str) -> None:
+HERE = "their phone is next to you: just the QR code and the link, no message to send"
+
+
+def _print_link(cfg: FrontConfig, person: Person, token: str, *, here: bool = False) -> None:
+    if here:
+        # Their phone is in the room: the code, and the link to type or copy.
+        if _print_qr(f"{cfg.public_origin}/join/{token}", "Point the phone's camera at this:"):
+            print("\nOr open this on the phone:")
+        else:
+            print("Open this on the phone:")
+        print(f"\n  {cfg.public_origin}/join/{token}\n")
+        print(f"It's a personal link: it signs in up to {cfg.invite_uses} devices.")
+        return
     print("--- message to send ---")
     print(invite_message(cfg, person, token))
     print("-----------------------")
-    _print_qr(f"{cfg.public_origin}/join/{token}")
+    _print_qr(f"{cfg.public_origin}/join/{token}", "Or point the phone's camera at this:")
 
 
-def _print_qr(link: str) -> None:
+def _print_qr(link: str, say: str) -> bool:
     """The link as a QR code, at a terminal with qrencode installed. The
     link goes in on stdin: a command line is readable by every process."""
     program = shutil.which("qrencode")
     if program is None or not sys.stdout.isatty():
-        return
-    print("\nOr point the phone's camera at this:\n", flush=True)
-    subprocess.run([program, "-t", "ANSIUTF8", "-m", "2"], input=link, text=True, check=False)
+        return False
+    print(f"\n{say}\n", flush=True)
+    command = [program, "-t", "ANSIUTF8", "-m", "2"]
+    return subprocess.run(command, input=link, text=True, check=False).returncode == 0
 
 
 def cmd_key(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
@@ -216,11 +229,12 @@ def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
         expires_on=_date(args.until),
         timezone=_tz(args.timezone),
     )
-    print(
-        f"invited {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
-        f"${person.total_usd:g} in all; their Huxley starts when they join"
-    )
-    _print_link(cfg, person, token)
+    if not args.here:
+        print(
+            f"invited {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
+            f"${person.total_usd:g} in all; their Huxley starts when they join"
+        )
+    _print_link(cfg, person, token, here=args.here)
 
 
 def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -229,7 +243,7 @@ def cmd_link(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         msg = f"{person.id} is {person.status} (huxley-users restore {person.id})"
         raise CliError(msg)
     token = db.create_invite(person.id, days=cfg.invite_days, max_uses=cfg.invite_uses)
-    _print_link(cfg, person, token)
+    _print_link(cfg, person, token, here=args.here)
 
 
 def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> None:
@@ -1026,6 +1040,7 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--total", type=float)
     add.add_argument("--until", help="last day, YYYY-MM-DD")
     add.add_argument("--timezone", help="IANA name; otherwise their phone's, at first visit")
+    add.add_argument("--here", action="store_true", help=HERE)
     add.set_defaults(func=cmd_add)
 
     ky = sub.add_parser("key", help="the OpenAI key: asked for, tried with a real answer, saved")
@@ -1040,6 +1055,8 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("who")
+        if func is cmd_link:
+            p.add_argument("--here", action="store_true", help=HERE)
         p.set_defaults(func=func)
 
     adopt = sub.add_parser(

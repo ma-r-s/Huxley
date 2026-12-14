@@ -1,145 +1,120 @@
 # Huxley
 
-**A framework for composable, self-hosted voice AI agents — bring a persona YAML and Python skills; Huxley handles the rest.**
+**A voice assistant that runs at home, on a Raspberry Pi. Open it on your phone, hold the circle, talk, let go: it answers out loud.**
 
-## Quick start
+It tells you the weather and the news, looks things up, plays the radio and audiobooks, sets timers and reminders. You choose who it is and what it can do, and you can teach it new things in Python. It only listens while you hold the button.
 
-**Terminal 1 — server:**
+[What you need](#what-you-need) · [Install it](#install-it) · [Skills](#choose-what-it-can-do) · [More phones, a watch, a walkie-talkie](#more-phones-a-watch-a-walkie-talkie) · [Cost and privacy](#cost-and-privacy) · [For developers](#for-developers)
+
+## What you need
+
+- **A Raspberry Pi 4 or 5** with 2 GB of memory or more, running [Raspberry Pi OS (64-bit)](https://www.raspberrypi.com/software/), connected to the internet. Any computer with Debian or Ubuntu that stays on works too.
+- **An OpenAI account with some credit.** Huxley's voice is OpenAI's, and you pay them for what you use: about half a cent an answer. $5 is plenty to start.
+- **A phone.** iPhone or Android: nothing to install on it.
+- **A free [Tailscale](https://tailscale.com) account.** It gives your Pi the secure address your phone needs. You can make one during the install.
+
+About 15 minutes, most of it waiting.
+
+## Install it
+
+**1.** On the Raspberry Pi, open the **Terminal** (or connect to it with `ssh`). Paste this and press Enter:
 
 ```bash
-git clone https://github.com/ma-r-s/Huxley.git && cd Huxley
-echo "HUXLEY_OPENAI_API_KEY=sk-..." > server/runtime/.env
-uv sync && cd server/runtime && uv run huxley
+curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | bash
 ```
 
-**Terminal 2 — browser client:**
+**2.** It installs everything first, then asks you for four things:
+
+| It asks for                  | What to do                                                                                                                                                                                                                                                |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your OpenAI key              | Add credit on [OpenAI's billing page](https://platform.openai.com/settings/organization/billing), create a key on the [keys page](https://platform.openai.com/api-keys), paste it. It is tried right away, so a wrong key or an empty account shows here. |
+| Your Tailscale sign-in       | Open the link it shows, on any device, and sign in. If a second link appears, open it and press **Enable**.                                                                                                                                               |
+| Your name                    | What Huxley calls you.                                                                                                                                                                                                                                    |
+| The most to spend in a month | Huxley stops answering when it gets there, until the next month. Press Enter for $10.                                                                                                                                                                     |
+
+**3.** It ends with a **QR code**. Point your phone's camera at it, open the link, allow the microphone, hold the circle and ask _"What's the weather today?"_
+
+On the phone, **Share > Add to Home Screen** makes it look and open like an app. It works away from home too.
+
+If something doesn't go like this, run the same command again: it continues where it stopped. Then see [when something goes wrong](./docs/self-hosting.md#when-something-goes-wrong).
+
+## Choose what it can do
+
+In the app, tap **Skills** at the top. Tap one to turn it on or off; it's ready in a few seconds.
+
+| Skill                                              | What it does                                  | What it needs                                                                     |
+| -------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
+| **News**                                           | Weather and headlines for where you are       | Nothing                                                                           |
+| **Search**                                         | Looks things up on the web                    | Nothing                                                                           |
+| **Timers**                                         | "Tell me in ten minutes"                      | Nothing                                                                           |
+| **Reminders**                                      | At a day and time, once or repeating          | The app open, to hear them                                                        |
+| **System**                                         | The time, the volume                          | Nothing                                                                           |
+| **Radio**                                          | Comes with seven stations                     | Nothing                                                                           |
+| **Audiobooks**                                     | Reads your books, remembers where you stopped | Your audio files in the Pi's `huxley-books` folder                                |
+| **Stocks**                                         | Stock prices                                  | A [free key](https://www.alphavantage.co/support/#api-key), pasted in the app     |
+| **Spotify**, **Telegram**, **WhatsApp**, **Phone** | Music, messages, calls, your phone's battery  | [More setup](./docs/self-hosting.md#skills-that-need-an-account), in the terminal |
+
+The name at the top right is who you're talking to: **Chief** (quick and to the point), **Librarian** (calm, for reading and research) or **Buddy** (for kids). Tap it to change. [Make your own](./docs/self-hosting.md#your-own-persona) with one text file.
+
+## More phones, a watch, a walkie-talkie
+
+Each person gets their own Huxley: their own name, skills, reminders and conversations. On the Pi:
 
 ```bash
-cd clients/pwa && bun install && bun dev
+huxley-users add Ana
 ```
 
-Open [http://localhost:5174](http://localhost:5174), hold the button, speak.
+prints a message with a link to send, and a QR code. For another phone or a tablet of someone already there: `huxley-users link Ana --here`.
 
-## What Huxley handles
+- **Apple Watch:** there is [an app](./clients/watchos/README.md), not in the App Store yet. You build it yourself, which needs a Mac with Xcode, and repeat it every 7 days with a free Apple account.
+- **Walkie-talkie:** a [3D-printed device](./clients/firmware/README.md) with one big button, for someone who won't use a phone. It's a soldering and printing project.
+- **Anything else:** whatever can open a WebSocket can be a Huxley. [The protocol](./docs/protocol.md) is one page.
 
-- **Persona-as-config** — swap `persona.yaml`, get a different agent; voice, language, personality, skill list, all in one file
-- **Behavioral constraints** — personas declare `never_say_no`, `confirm_destructive`, etc.; skills opt in to respecting them
-- **Turn coordination** — one audio channel, strict sequencing; mid-sentence interrupts handled correctly, no audio artifacts
-- **Proactive speech** — skills fire turns without user input (`ctx.inject_turn()`)
-- **Audio bridging** — skills claim mic + speaker for full-duplex use (calls, voice memos, any external audio)
+## Cost and privacy
 
-## Architecture
+**What it costs.** Huxley is free. OpenAI charges your account for each answer, around half a cent with the default voice; when nobody talks, nothing is spent. Your monthly limit is for everyone on your Pi together. `huxley-users list` shows who spent what.
 
-```mermaid
-flowchart LR
-    P["persona.yaml\nidentity · constraints · skills"] --> R
+**What leaves your home.** What you say while holding the button goes to OpenAI, which answers. Web searches, weather and radio go to those services. Everything else (conversations, reminders, settings) stays on the Pi. Nobody can use your Huxley without a personal link from you.
 
-    subgraph R["Huxley Runtime"]
-        direction TB
-        SES[session] --> TC[turn coordinator]
-        TC --> FM[focus manager]
-    end
+**Update it:** run the install command again. **Remove it:** [four commands](./docs/self-hosting.md#removing-it).
 
-    R --> V["Voice provider\nOpenAI Realtime"]
-    R --> SK["Skills  (huxley_sdk)"]
-    R --> C["Client\nbrowser · ESP32 · any WebSocket"]
-```
+## For developers
 
-> Skills and the voice provider never communicate directly — all routing goes through the runtime. The focus manager prevents audio collisions between model speech, skill audio streams, and full-duplex input claims.
-
-## Shipped skills
-
-All 9 are independently published to PyPI; install any of them with `uv add huxley-skill-<name>` and enable with one line in `persona.yaml`.
-
-| Skill                                                                          | What it does                                                            |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [`huxley-skill-audiobooks`](https://pypi.org/project/huxley-skill-audiobooks/) | Local `.m4b`/`.mp3` library — pause, resume, rewind, position persisted |
-| [`huxley-skill-radio`](https://pypi.org/project/huxley-skill-radio/)           | HTTP/Icecast radio via ffmpeg, buffered with auto-reconnect             |
-| [`huxley-skill-news`](https://pypi.org/project/huxley-skill-news/)             | Weather (Open-Meteo) + headlines (Google News RSS), cached              |
-| [`huxley-skill-search`](https://pypi.org/project/huxley-skill-search/)         | DuckDuckGo web search, no API key needed                                |
-| [`huxley-skill-timers`](https://pypi.org/project/huxley-skill-timers/)         | Countdown timers (relative — "in 10 minutes"), SQLite-persisted         |
-| [`huxley-skill-reminders`](https://pypi.org/project/huxley-skill-reminders/)   | Calendar-time reminders with retry escalation if unacknowledged         |
-| [`huxley-skill-system`](https://pypi.org/project/huxley-skill-system/)         | Volume control, current time                                            |
-| [`huxley-skill-telegram`](https://pypi.org/project/huxley-skill-telegram/)     | Full-duplex voice calls + text messages via Telegram                    |
-| [`huxley-skill-stocks`](https://pypi.org/project/huxley-skill-stocks/)         | Voice-controlled stock quotes via Alpha Vantage — the reference skill   |
-
-Browse the registry feed at [huxley-registry/index.json](https://raw.githubusercontent.com/ma-r-s/huxley-registry/main/index.json) or its human-readable mirror at [`docs/skills/index.md`](./docs/skills/index.md). The SDK every skill builds against is [`huxley-sdk`](https://pypi.org/project/huxley-sdk/) — `uv add huxley-sdk` if you're writing a new one.
-
-## Writing a skill
-
-Skills are Python packages registered via entry points. The framework never imports skill code directly — it loads them at startup through `huxley.skills` entry points.
+Huxley is a Python framework. A **persona** (one YAML file) says who the agent is; **skills** (Python packages) say what it can do; the runtime handles the voice session, turns, interruptions, sounds and speaking first. No skill is built into it.
 
 ```python
-from huxley_sdk import ToolDefinition, ToolResult, SkillContext
+from huxley_sdk import SkillContext, ToolDefinition, ToolResult
+
 
 class LightsSkill:
-    @property
-    def name(self) -> str: return "lights"
-
-    @property
-    def tools(self) -> list[ToolDefinition]:
-        return [ToolDefinition(
+    name = "lights"
+    tools = [
+        ToolDefinition(
             name="set_lights",
             description="Turn the lights on or off.",
-            parameters={"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]},
-        )]
+            parameters={
+                "type": "object",
+                "properties": {"on": {"type": "boolean"}},
+                "required": ["on"],
+            },
+        )
+    ]
 
-    async def setup(self, ctx: SkillContext) -> None:
-        self._api_key = ctx.config["api_key"]
+    async def setup(self, ctx: SkillContext) -> None: ...
 
     async def handle(self, tool_name: str, args: dict) -> ToolResult:
-        on = args["on"]
-        await call_lights_api(self._api_key, on)
-        return ToolResult(output="Lights turned on." if on else "Lights turned off.")
+        return ToolResult(output="Lights on." if args["on"] else "Lights off.")
 
     async def teardown(self) -> None: ...
 ```
 
-`ToolResult.output` is a string the voice model reads aloud — what the agent says after using the tool.
+- **[Run it on your laptop](./docs/development.md)**, change it, run the tests
+- **[Write a skill](./docs/skills/authoring.md)**, start to finish
+- **[Write a persona](./docs/personas/README.md)**
+- **[How it works](./docs/architecture.md)**, and [all the docs](./docs/README.md) (also at [huxley.ma-r-s.com/docs](https://huxley.ma-r-s.com/docs))
 
-```toml
-# pyproject.toml
-[project.entry-points."huxley.skills"]
-lights = "my_package.skill:LightsSkill"
-```
-
-Enable in `persona.yaml`:
-
-```yaml
-skills:
-  lights:
-    api_key: "..."
-```
-
-- **SDK reference** — [`docs/skills/README.md`](./docs/skills/README.md): every primitive (`ctx.storage`, `ctx.secrets`, `ctx.inject_turn`, `InputClaim`, ...).
-- **Build-your-first-skill walkthrough** — [`docs/skills/authoring.md`](./docs/skills/authoring.md): annotates `huxley-skill-stocks` line by line.
-- **Operator-side install + smoke** — [`docs/skills/installing.md`](./docs/skills/installing.md): how to drop a skill into a persona.
-- **Architectural contract** — [`docs/skill-marketplace.md`](./docs/skill-marketplace.md): v1/v2 split, on-disk shapes, conventions you can rely on.
-
-## Requirements
-
-- Python 3.13+
-- [uv](https://docs.astral.sh/uv/)
-- [bun](https://bun.sh) (dev client only)
-- [ffmpeg](https://ffmpeg.org/download.html) on PATH (radio and Telegram skills)
-- libopus, for clients that ask for Opus audio (the ESP32 walkie): `brew install opus` on macOS, `apt install libopus0` on Debian/Ubuntu (Orange Pi). Without it the server still runs and serves those clients PCM.
-- OpenAI API key with Realtime API access
-
-Linux and macOS supported. Windows untested.
-
-## Contributing
-
-```bash
-uv sync --all-packages
-uv run ruff check server/ && uv run mypy server/sdk/src server/runtime/src
-uv run pytest server/
-cd clients/pwa && bun run check
-```
-
-## Docs
-
-Full documentation at [huxley.ma-r-s.com/docs](https://huxley.ma-r-s.com/docs) — architecture, SDK reference, persona guide, wire protocol, observability, and roadmap.
+Huxley began as a voice assistant for one elderly blind man.
 
 ---
 
-MIT License · pre-1.0 — runs end-to-end, in daily use
+MIT License

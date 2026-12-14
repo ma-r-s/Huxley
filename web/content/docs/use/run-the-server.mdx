@@ -3,6 +3,10 @@ title: Run the Server
 description: From dev loop to a real assistant on a real machine.
 ---
 
+<Callout type="info">
+  Want Huxley on a Raspberry Pi and your phone? [Install it at home](/docs/getting-started/at-home) does all of this with one command. This page is for running a server yourself, for one persona.
+</Callout>
+
 The server is one Python process. You can run it from a checkout, daemonize it on Linux, run it on a Mac under launchd, or wrap it in a systemd unit on a Raspberry Pi. This page covers the common shapes.
 
 ## Dev loop
@@ -14,7 +18,7 @@ cd server/runtime
 uv run huxley
 ```
 
-This loads `.env` from the current directory, reads `HUXLEY_PERSONA`, and listens on `:8765`. With multiple personas in `server/personas/` (the repo ships `abuelos` and `basic`), set `HUXLEY_PERSONA` explicitly. Restart between code changes — there's no hot reload for the server (skills hold state; reloads would lose it).
+This loads `.env` from the current directory, reads `HUXLEY_PERSONA`, and listens on `:8765`. With multiple personas in `server/personas/` (the repo ships five), set `HUXLEY_PERSONA`; without it you get `abuelos`, which speaks Spanish. Restart between code changes — there's no hot reload for the server (skills hold state; reloads would lose it).
 
 For development with a different persona running side by side:
 
@@ -35,7 +39,7 @@ The server reads a small set of env vars. The full list lives in [Reference: Env
 | Variable                     | Default              | Purpose                                    |
 |------------------------------|----------------------|--------------------------------------------|
 | `HUXLEY_OPENAI_API_KEY`      | (required)           | Your OpenAI key with Realtime access       |
-| `HUXLEY_PERSONA`             | auto-detected        | Which persona to load. Auto-selected when only one persona directory exists; required when multiple exist. |
+| `HUXLEY_PERSONA`             | `abuelos`            | Which persona to load.                     |
 | `HUXLEY_SERVER_PORT`         | `8765`               | WebSocket port                             |
 | `HUXLEY_OPENAI_MODEL`        | `gpt-realtime-2.1-mini` | Override the Realtime model. Must be an OpenAI Realtime model — standard chat models will not work. Check OpenAI docs for current model names. |
 | `HUXLEY_OPENAI_VOICE`        | (from persona.yaml)  | Override the persona's voice               |
@@ -97,11 +101,7 @@ Logs land at `~/Library/Logs/Huxley/server.log` by default.
 
 ## On a Raspberry Pi
 
-A Pi 4 or 5 runs Huxley fine. The bottleneck is OpenAI Realtime latency, not local compute. A few tips:
-
-- **Use a wired network if you can.** Audio jitter shows up over flaky Wi-Fi.
-- **Run as a systemd unit, not in a tmux session.** Reboots happen; you want it back up automatically.
-- **Use a USB sound card** for any client running on the Pi. The on-board Pi audio is bad. (This is a *client* concern, not a server concern — the server has no audio hardware.)
+[One command](/docs/getting-started/at-home) installs it, keeps it running and gives your phone a secure address. A Pi 4 or 5 runs Huxley fine: the wait is OpenAI's answer, not the Pi. Use a network cable if you can, since audio suffers on flaky Wi-Fi.
 
 ## Persistence
 
@@ -119,17 +119,11 @@ The skill database survives restarts. A timer scheduled before a restart will fi
 
 ## Health checks
 
-Huxley doesn't expose an HTTP health endpoint — the WebSocket *is* the API. To check liveness, attempt a WebSocket handshake:
+`GET /health` on the server's port answers when it's up, and says whether it is connected to OpenAI:
 
 ```bash
-# Returns "HTTP/1.1 101 Switching Protocols" on success
-curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
-  -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
-  -H "Sec-WebSocket-Version: 13" \
-  http://localhost:8765/
+curl -s http://localhost:8765/health
 ```
-
-For systemd-style health, the process being alive (`systemctl is-active huxley`) is usually sufficient. If the server crashed, systemd restarts it. If it's hung, `Restart=on-failure` plus a timeout works.
 
 ## Logs and debugging
 
@@ -153,7 +147,7 @@ Pull the new code, restart the server:
 
 ```bash
 git pull
-uv sync                        # picks up dependency changes
+uv sync --all-packages --frozen  # picks up dependency changes
 sudo systemctl restart huxley  # or your equivalent
 ```
 
