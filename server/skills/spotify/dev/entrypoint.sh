@@ -65,7 +65,8 @@ tar -xzf "$archive" -C /data/bin
 # argument (-k), anything that lists this container's processes printed it
 # (2026-12-13). Saved at every start, so a new key only needs a restart. A
 # build that can't save it still plays, the old way.
-if printf '%s\n' "$SOLOIST_API_KEY" | /data/bin/soloist setup-api-key --data-dir /data/state >/dev/null 2>&1; then
+mkdir -p /data/state
+if printf '%s\n' "$SOLOIST_API_KEY" | timeout 30 /data/bin/soloist setup-api-key --data-dir /data/state >/dev/null 2>&1; then
   echo "entrypoint: key stored" >&2
 else
   echo "entrypoint: this Soloist can't store its key; passing it as an argument" >&2

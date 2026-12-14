@@ -572,7 +572,7 @@ class TestRecommendations:
         assert "«Por ahora no puedo poner libros. ¿Pongo la radio?»" in _out(result)["then"]
         assert len(_events(skill, "spotify.books_off")) == 1
         tried = len(_plays(client))
-        assert tried == 2
+        assert tried == 3  # two of those found, then one known to play
         for uri in client.dropped:
             assert not await memory.unavailable(uri)  # not filed: they may be back
 
@@ -600,6 +600,151 @@ class TestRecommendations:
         await memory.mark_played(PEDRO.uri, PEDRO.title, PEDRO.artist)
         client.dropped = {BOOK.uri, PEDRO.uri}
         assert _out(await skill.handle("find_books", {"query": "novela"}))["reason"] == "books_off"
+
+    async def test_a_known_book_that_no_longer_loads_is_left_out(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, client, _, memory = await _skill(tmp_path, pcm_server, others=[PEDRO])
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        await memory.mark_played(PEDRO.uri, PEDRO.title, PEDRO.artist)
+        client.dropped = {BOOK.uri}
+        result = await skill.handle("find_books", {"query": "novela"})
+        assert [b["title"] for b in _out(result)["books"]] == [PEDRO.title]
+        assert skill._books_off() is None
+
+    async def test_music_waiting_to_go_on_is_not_touched_for_known_books(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """Putting music back restarts its list: asked at song 7, it came
+        back at song 1."""
+        skill, client, _, memory = await _skill(tmp_path, pcm_server)
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        client.state.context_uri, client.state.status = "spotify:album:leo", "paused"
+        skill._music_stopped_at = time.monotonic()
+        result = await skill.handle("find_books", {"query": "novela"})
+        assert [b["title"] for b in _out(result)["books"]] == [BOOK.title]
+        assert client.commands() == []
+
+    async def test_a_book_paused_there_is_checked_too(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """Loaded from before the hours ended: its being there proved
+        nothing, and putting it back waited 4 s for nothing."""
+        skill, client, _, memory = await _skill(tmp_path, pcm_server)
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        await memory.mark_played(PEDRO.uri, PEDRO.title, PEDRO.artist)
+        client.load(1, 60_000)
+        client.dropped = {BOOK.uri, PEDRO.uri}
+        began = time.monotonic()
+        result = await skill.handle("find_books", {"query": "cien años de soledad"})
+        assert _out(result)["reason"] == "books_off"
+        assert time.monotonic() - began < 1
+        assert [c["uri"] for c in _plays(client)] == [BOOK.uri, PEDRO.uri]  # not put back
+
+    async def test_a_check_never_leaves_a_book_playing(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """A pause sent while the book still loads may not hold."""
+        skill, client, _, memory = await _skill(tmp_path, pcm_server)
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        send = client.send
+
+        def slow(command: str, *, generation: int | None = None, **fields: Any) -> None:
+            if command == "pause" and client.state.status == "buffering":
+                client.sent.append({"command": command})
+                return  # lost
+            send(command, generation=generation, **fields)
+            if command == "play":
+                client.state.status = "buffering"
+                asyncio.get_running_loop().call_later(
+                    0.05, lambda: asyncio.ensure_future(client._update(status="playing"))
+                )
+
+        client.send = slow  # type: ignore[method-assign]
+        assert _out(await skill.handle("find_books", {"query": "novela"}))["books"]
+        await asyncio.sleep(0.1)
+        assert client.state.status == "paused"
+
+    async def test_sigue_says_there_are_no_books(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, client, _, memory = await _skill(tmp_path, pcm_server)
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        client.state.context_uri, client.state.status = BOOK.uri, "idle"
+        skill._books_off_at = time.monotonic()
+        result = await skill.handle("music_control", {"action": "resume"})
+        assert _out(result)["reason"] == "books_off"
+        assert result.side_effect is None
+
+    async def test_a_paused_book_dropped_on_sigue_is_told_at_once(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        pcm_server.hold_open.set()
+        skill, client, recorded, memory = await _skill(tmp_path, pcm_server)
+        await memory.mark_played(BOOK.uri, BOOK.title, BOOK.artist)
+        await memory.mark_played(PEDRO.uri, PEDRO.title, PEDRO.artist)
+        client.load(1, 60_000)
+        client.dropped = {BOOK.uri, PEDRO.uri}
+        client.start_playing = False
+        began = time.monotonic()
+        result = await skill.handle("music_control", {"action": "resume"})
+        stream = result.side_effect.factory()  # type: ignore[union-attr]
+        asyncio.get_running_loop().call_later(
+            0.1,
+            lambda: asyncio.ensure_future(
+                client._update(status="idle", context_uri=None, dropped=client.state.dropped + 1)
+            ),
+        )
+        async for _ in stream:
+            pass
+        await _settle()
+        await asyncio.sleep(0.3)
+        assert time.monotonic() - began < 2
+        assert [key for _, key in recorded.injected] == ["spotify:book_none_now"]
+
+    async def test_no_answer_at_all_still_gives_up_once(
+        self, tmp_path: Path, pcm_server: PcmServer, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It waited the start timeout twice: 20 s of silence."""
+        monkeypatch.setattr(skill_module, "START_TIMEOUT_S", 0.5)
+        pcm_server.hold_open.set()
+        skill, client, recorded, _ = await _skill(tmp_path, pcm_server)
+        client.start_playing = False
+        result = await skill.handle("play_book", {"title": "cien años de soledad"})
+        began = time.monotonic()
+        async for _ in result.side_effect.factory():  # type: ignore[union-attr]
+            pass
+        assert time.monotonic() - began < 0.9
+        await _settle()
+        assert [key for _, key in recorded.injected] == ["spotify:book_failed"]
+
+    async def test_a_title_dropped_with_no_other_known_is_only_that_one(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        pcm_server.hold_open.set()
+        skill, client, recorded, memory = await _skill(tmp_path, pcm_server)
+        client.dropped = {BOOK.uri}
+        result = await skill.handle("play_book", {"title": "cien años de soledad"})
+        async for _ in result.side_effect.factory():  # type: ignore[union-attr]
+            pass
+        await _settle()
+        await asyncio.sleep(0.2)
+        assert [key for _, key in recorded.injected] == ["spotify:book_unavailable"]
+        assert skill._books_off() is None
+        assert not await memory.unavailable(BOOK.uri)  # nothing showed it's this book
+
+    async def test_music_comes_back_after_a_dropped_book(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """A dropped book leaves nothing loaded: "pon música" is the last
+        music, not "¿qué artista?"."""
+        skill, client, _, memory = await _skill(tmp_path, pcm_server)
+        await memory.set_last_music(
+            Match(uri="spotify:artist:leo", kind="artist", title="Leo Dan", artist=None)
+        )
+        client.state.context_uri, client.state.status = None, "idle"
+        result = await skill.handle("play_music", {})
+        assert _out(result)["action"] == "restart"
 
     async def test_one_book_dropped_is_only_that_book(
         self, tmp_path: Path, pcm_server: PcmServer

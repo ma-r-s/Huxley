@@ -155,14 +155,18 @@ loaded"; no error, no "playing"), while songs play (measured 2026-12-13).
 That used to read as "no answer yet": he waited 16 s, was offered three
 known books, and the one he picked failed after 10 s. Now a play with
 nothing loaded 0.6 s after Spotify said so is `dropped`
-(`PlayerState.dropped`, `_was_dropped`). Two books dropped mean no book
-plays here (`spotify.books_off`): `find_books` and `play_book` say "por ahora
-no puedo poner libros" at once for 30 min, then the next ask tries again
-(about 2 s), so renewed hours work with no restart. One book dropped while
-another loads is only that book. Known books are offered after seeing that
-the first still loads (about 0.3 s, not within 30 min of a book playing).
-A title asked for directly is dropped the same way (`spotify.start_dropped`,
-then `refusal_explained cause=book_none_now`).
+(`PlayerState.dropped`, `_was_dropped`). Two books dropped, one of them
+known to play here if there is one, mean no book plays
+(`spotify.books_off`): `find_books`, `play_book` and "sigue" on a book say
+"por ahora no puedo poner libros" at once for 10 min, then the next ask
+tries again (about 2 s), so renewed hours work with no restart. One book
+dropped while another loads is only that book; one dropped with no other to
+try is said to be unavailable, and not remembered. Known books are offered
+after seeing that the first still loads (about 0.3 s): not within 30 min of
+a book playing, nor within 10 min of music, whose list would restart from
+its first song when put back. A title asked for, or a paused book resumed,
+is dropped the same way (`spotify.start_dropped`, then `refusal_explained
+cause=book_none_now`).
 
 **Seeks go after "play".** A seek sent before "play" lands after Soloist
 has played about a second from its buffer (Mario heard the old spot, a
