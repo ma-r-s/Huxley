@@ -6831,3 +6831,15 @@ Measured on his phone the same day (call log, usage stats):
 **Tests**: `server/front/tests/test_nobodys_name.py`.
 
 **Docs**: `docs/self-hosting.md`, `docs/decisions.md`, `docs/multi-user.md`, `docs/README.md`, `CLAUDE.md`, `front.example.toml`.
+
+## T1.71: Rides with Uber, to and from places (2026-12-19)
+
+**Status**: `in_progress` (research done; probe waiting on a developer app on Mario's Uber account) · **Effort**: M (4-5 days for a skill, if the probe passes)
+
+**Validated**: Mario, 2026-12-19: "How hard will it be for Huxley to be able to take someone from and to places using Uber?" A feature question, not a bug: Gate 1 is the probe proving the API books from here.
+
+**Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged, but works without Uber's review for the app's developer and 5 registered developers: one Huxley per person can book on its owner's account. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: no.
+
+**Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking).
+
+**Open, Mario's call**: who rides (his account or grandpa's own), and whether grandpa goes alone at all.
