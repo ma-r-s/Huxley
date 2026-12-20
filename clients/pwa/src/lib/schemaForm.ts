@@ -202,3 +202,27 @@ export function parseValue(kind: FieldKind, raw: unknown): unknown | undefined {
       return raw;
   }
 }
+
+// What a Save sends: each field's value. An empty field (nothing, "",
+// []) that held a value goes as `null` (the server unsets it); one
+// that was empty already is left out, so a front laying the save over
+// a skill's settings keeps what it holds there (set aside while the
+// skill was off, T1.69).
+export function savePayload(
+  fields: FieldDescriptor[],
+  drafts: Record<string, unknown>,
+  current: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    if (f.kind === "secret") continue;
+    const parsed = parseValue(f.kind, drafts[f.name]);
+    const empty =
+      parsed === undefined ||
+      parsed === "" ||
+      (Array.isArray(parsed) && parsed.length === 0);
+    if (!empty) out[f.name] = parsed;
+    else if (current[f.name] !== undefined) out[f.name] = null;
+  }
+  return out;
+}

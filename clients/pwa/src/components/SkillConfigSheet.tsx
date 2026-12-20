@@ -25,6 +25,7 @@ import {
   type FieldDescriptor,
   formatValue,
   parseValue,
+  savePayload,
   prettyLabel,
   topLevelFields,
 } from "../lib/schemaForm.js";
@@ -460,18 +461,7 @@ export function SkillConfigSheet({
       setSaving(true);
       return;
     }
-    const out: Record<string, unknown> = {};
-    for (const f of plainFields) {
-      const parsed = parseValue(f.kind, drafts[f.name]);
-      if (parsed !== undefined) {
-        out[f.name] = parsed;
-      } else if (skill.current_config[f.name] !== undefined) {
-        // Emptied: `null` unsets it. A field that was empty is left out,
-        // so a front laying the save over the skill's settings keeps
-        // what it holds there (set aside while the skill was off).
-        out[f.name] = null;
-      }
-    }
+    const out = savePayload(plainFields, drafts, skill.current_config);
     // Snapshot the drafts AT save time so the post-reload reconciliation
     // can tell which fields the user touched after Save fired (those
     // diverge from the snapshot and should be preserved).
