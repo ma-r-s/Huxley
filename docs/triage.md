@@ -6838,7 +6838,7 @@ Measured on his phone the same day (call log, usage stats):
 
 **Validated**: Mario, 2026-12-19: "How hard will it be for Huxley to be able to take someone from and to places using Uber?" A feature question, not a bug: Gate 1 is the probe proving the API books from here.
 
-**Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged, but works without Uber's review for the app's developer and 5 registered developers: one Huxley per person can book on its owner's account. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: no.
+**Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged. The scopes page says it works without review for the app's developer and 5 registered developers, but the Riders introduction now says the whole API "requires approval from Uber", and the dashboard (2026-12-19) has no Riders product, only partner "API suites" under an organization: the side door is probably shut. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: no.
 
 **Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking).
 

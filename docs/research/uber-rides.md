@@ -5,28 +5,29 @@
 ## TL;DR
 
 - **There is no open door.** Uber has no public way for a third-party app to book rides for whoever uses it. Booking (`request` scope) is a privileged scope that needs Uber's review ("Full Access") before anyone but the developer can use it.
-- **There is a side door that fits Huxley.** Privileged scopes work without review for the app's own developer and up to 5 registered developers. Huxley is self-hosted, one Huxley per person: whoever runs it registers one Uber app and books on their own account. That is enough for grandpa plus a few people, not for testers at large.
+- **The side door is probably shut.** The scopes page still says privileged scopes work without review for the app's own developer and up to 5 registered developers, which would fit one Huxley per person. But the Riders introduction now opens with "Access to this API endpoint requires approval from Uber" and sends you to a Business Development contact; the dashboard no longer has a Riders product (apps are made under an "API suite" and an organization); and the Riders change log stops in 2018. Only creating an app settles it (see Probe results).
 - **Uber's own agent route isn't there yet.** The official Uber Rides MCP server (the one in Claude's and ChatGPT's connector lists) does fare estimates only; booking, payment methods and cancel are "coming soon", it is a developer preview behind an allowlist, and its listing says United States only.
 - **The business route has the right shape but a gate.** Uber Central's Guest Rides API books for someone who has no app (name, phone, pickup, dropoff) and texts them updates. It needs an Uber for Business account and Uber allowlisting the app.
 - **Agents booking Uber is barely a thing.** On the Q3 2026 earnings call Uber's CFO said agents booked 4 rides in Halloween week, against about 320 million trips.
 - **Uber works in Villavicencio** (city page, and the April 2026 expansion to 1,100 Colombian municipalities), under Colombia's "car rental with driver" model.
 
-**Effort if the probe passes**: about 4 to 5 days for a `rides` skill on the side door. The API calls are the easy part; the work is saying the right things at the right time while a car is on its way.
+**Effort if Uber grants access**: about 4 to 5 days for a `rides` skill.
+**Without Uber's yes**: half a day for the deep-link route (a person confirms the ride on their phone), nothing more. The API calls are the easy part; the work is saying the right things at the right time while a car is on its way.
 
 ## The six routes
 
 | Route                           | What it is                                                            | Who can use it                                                           | Books a ride?               | Effort                      | Verdict                                 |
 | ------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------- | --------------------------- | --------------------------------------- |
-| Riders API, own account         | `POST /v1.2/requests` with the `request` scope                        | The app's developer + 5 registered developers, no review                 | Yes                         | 4-5 days                    | **Try first** (probe)                   |
+| Riders API, own account         | `POST /v1.2/requests` with the `request` scope                        | Docs disagree: scopes page says the developer + 5, no review; Riders intro says Uber's approval for everyone | Yes | 4-5 days | Probe pending, likely closed |
 | Riders API, Full Access         | Same API for any Uber user                                            | Needs Uber's review: privacy policy, screenshots or a video walk-through | Yes                         | Same + review               | Unlikely for a hobby project            |
-| Guest Rides API (Uber Central)  | A business books for a guest with no app; guest gets SMS              | Uber for Business customers Uber allowlists                              | Yes                         | 4-5 days + business account | Ask Uber if the side door fails         |
+| Guest Rides API (Uber Central)  | A business books for a guest with no app; guest gets SMS              | Uber for Business customers Uber allowlists                              | Yes                         | 4-5 days + business account | Ask Uber: closest fit for a caregiver   |
 | Uber Rides MCP                  | Uber's official agent connector                                       | Allowlisted developers (`3p.rides.mcp` scope)                            | **Not yet**: estimates only | Hours, later                | Watch it                                |
 | Deep link to a person           | `m.uber.com/ul/?action=setPickup&...` prefilled, a human taps Confirm | Anyone                                                                   | Through a human             | Half a day                  | Fallback with a caregiver in the loop   |
 | Driving m.uber.com in a browser | Unofficial automation (community MCP servers do this)                 | Anyone, against Uber's terms                                             | Yes, until it breaks        | Days, forever               | **No**: ToS, account bans, 2FA, fragile |
 
 Uber also runs a newer partner platform (third-party rides demand, with its own booking API and the MCP server on top). Onboarding goes through an Uber contact, and its pages are marked confidential, so it is out of reach until Uber says yes to a partnership.
 
-## Riders API, the side door, in detail
+## Riders API, in detail
 
 - **Endpoints that matter**: `GET /products` (what's available at a point), `POST /requests/estimate` (fare with a `fare_id` the request then uses, plus pickup ETA), `POST /requests`, `GET /requests/{id}` (status, driver, vehicle, location), `DELETE /requests/{id}` (cancel), `GET /requests/{id}/receipt`.
 - **Auth**: OAuth authorization code at `auth.uber.com/oauth/v2/authorize`. Tokens last 30 days and come with a refresh token. Server tokens are no longer issued, so even `/products` needs a user token now.
@@ -50,11 +51,18 @@ For a 90-year-old who can't see and forgets, the hard parts are off the screen: 
 
 ## Probe results
 
-Pending: needs a developer app on Mario's Uber account.
+**2026-12-19, developer.uber.com with Mario's account (Chrome):**
+
+- The dashboard's Create Application flow has four steps: API suite, organization, application, next instructions. The 24 suites are partner products (Eats Marketplace, Uber Pay, Family, Financial Services, 3PL Consumer APIs, ...); there is no Riders or Ride Requests suite. "Others" is described as the suite to pick "if no other API Suite is valid". Each app also asks Testing or Production.
+- An app needs an organization: a name, a postal address of at least 5 words and an email.
+- The old create page (`/dashboard/create`) returns 404.
+- The Riders introduction page carries the banner: access "requires approval from Uber", contact "your Uber Business Development representative".
+
+Not yet run: creating the organization and app, then `scripts/uber_probe.py auth` to see which scopes an "Others" testing app actually gets.
 
 ## Sources
 
-- Uber Riders API: [scopes](https://developer.uber.com/docs/riders/guides/scopes), [API reference](https://developer.uber.com/docs/riders/references/api), [ride request tutorial](https://developer.uber.com/docs/riders/ride-requests/tutorials/api/curl), [sandbox](https://developer.uber.com/docs/riders/guides/sandbox)
+- Uber Riders API: [introduction (approval banner)](https://developer.uber.com/docs/riders/introduction), [change log](https://developer.uber.com/docs/riders/change-log), [scopes](https://developer.uber.com/docs/riders/guides/scopes), [API reference](https://developer.uber.com/docs/riders/references/api), [ride request tutorial](https://developer.uber.com/docs/riders/ride-requests/tutorials/api/curl), [sandbox](https://developer.uber.com/docs/riders/guides/sandbox)
 - Guest Rides: [introduction](https://developer.uber.com/docs/guest-rides/introduction), [build guide](https://developer.uber.com/docs/guest-rides/guest-ride-api-build-guide/overview), [sandbox](https://developer.uber.com/docs/guest-rides/guides/sandbox)
 - Uber Rides MCP: [introduction](https://developer.uber.com/docs/third-party-rides-demand-mcp/introduction), [getting started](https://developer.uber.com/docs/third-party-rides-demand-mcp/getting-started), [directory listing review](https://agentman.ai/agentskills/connections/mcp-server/uber)
 - Deep links: [introduction](https://developer.uber.com/docs/deep-linking)
