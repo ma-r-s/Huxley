@@ -6838,12 +6838,12 @@ Measured on his phone the same day (call log, usage stats):
 
 ## T1.71: Rides with Uber, to and from places (2026-12-19)
 
-**Status**: `in_progress` (research done; probe waiting on a developer app on Mario's Uber account) · **Effort**: M (4-5 days for a skill, if the probe passes)
+**Status**: `blocked` (2026-12-19: needs Uber to grant scopes; a new app on Mario's account gets none) · **Effort**: M (4-5 days for a skill once Uber says yes; half a day for the deep-link route without)
 
 **Validated**: Mario, 2026-12-19: "How hard will it be for Huxley to be able to take someone from and to places using Uber?" A feature question, not a bug: Gate 1 is the probe proving the API books from here.
 
 **Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged. The scopes page says it works without review for the app's developer and 5 registered developers, but the Riders introduction now says the whole API "requires approval from Uber", and the dashboard (2026-12-19) has no Riders product, only partner "API suites" under an organization: the side door is probably shut. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: no.
 
-**Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking).
+**Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking). Result 2026-12-19: created org "Huxley" and a test app on Mario's account; Authorization Code and Client Credentials both say the app has no scopes and to contact Uber business development; no agreement to sign. The probe can't run until Uber grants `profile request`.
 
 **Open, Mario's call**: who rides (his account or grandpa's own), and whether grandpa goes alone at all.

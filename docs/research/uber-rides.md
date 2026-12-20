@@ -5,7 +5,7 @@
 ## TL;DR
 
 - **There is no open door.** Uber has no public way for a third-party app to book rides for whoever uses it. Booking (`request` scope) is a privileged scope that needs Uber's review ("Full Access") before anyone but the developer can use it.
-- **The side door is probably shut.** The scopes page still says privileged scopes work without review for the app's own developer and up to 5 registered developers, which would fit one Huxley per person. But the Riders introduction now opens with "Access to this API endpoint requires approval from Uber" and sends you to a Business Development contact; the dashboard no longer has a Riders product (apps are made under an "API suite" and an organization); and the Riders change log stops in 2018. Only creating an app settles it (see Probe results).
+- **The side door is shut (tested 2026-12-19).** The scopes page still says privileged scopes work without review for the app's own developer and up to 5 registered developers. In practice a new app on Mario's account gets no scopes at all, for either grant type, and the dashboard says to contact an Uber business development representative. Nothing about Uber rides works from Huxley without Uber saying yes.
 - **Uber's own agent route isn't there yet.** The official Uber Rides MCP server (the one in Claude's and ChatGPT's connector lists) does fare estimates only; booking, payment methods and cancel are "coming soon", it is a developer preview behind an allowlist, and its listing says United States only.
 - **The business route has the right shape but a gate.** Uber Central's Guest Rides API books for someone who has no app (name, phone, pickup, dropoff) and texts them updates. It needs an Uber for Business account and Uber allowlisting the app.
 - **Agents booking Uber is barely a thing.** On the Q3 2026 earnings call Uber's CFO said agents booked 4 rides in Halloween week, against about 320 million trips.
@@ -18,7 +18,7 @@
 
 | Route                           | What it is                                                            | Who can use it                                                           | Books a ride?               | Effort                      | Verdict                                 |
 | ------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------- | --------------------------- | --------------------------------------- |
-| Riders API, own account         | `POST /v1.2/requests` with the `request` scope                        | Docs disagree: scopes page says the developer + 5, no review; Riders intro says Uber's approval for everyone | Yes | 4-5 days | Probe pending, likely closed |
+| Riders API, own account         | `POST /v1.2/requests` with the `request` scope                        | Nobody without Uber's approval: a new app gets no scopes (tested) | Yes | 4-5 days | **Closed** |
 | Riders API, Full Access         | Same API for any Uber user                                            | Needs Uber's review: privacy policy, screenshots or a video walk-through | Yes                         | Same + review               | Unlikely for a hobby project            |
 | Guest Rides API (Uber Central)  | A business books for a guest with no app; guest gets SMS              | Uber for Business customers Uber allowlists                              | Yes                         | 4-5 days + business account | Ask Uber: closest fit for a caregiver   |
 | Uber Rides MCP                  | Uber's official agent connector                                       | Allowlisted developers (`3p.rides.mcp` scope)                            | **Not yet**: estimates only | Hours, later                | Watch it                                |
@@ -58,7 +58,16 @@ For a 90-year-old who can't see and forgets, the hard parts are off the screen: 
 - The old create page (`/dashboard/create`) returns 404.
 - The Riders introduction page carries the banner: access "requires approval from Uber", contact "your Uber Business Development representative".
 
-Not yet run: creating the organization and app, then `scripts/uber_probe.py auth` to see which scopes an "Others" testing app actually gets.
+Then created an organization ("Huxley") and a test app under "Others":
+
+- The app is a **TEST APP** with a client secret and a 30-day token TTL. Uber's next steps: sign the organization's API legal agreement for sandbox access, finish the integration, request verification (a queue of variable length), and only then create a production app.
+- **Access Token tab, Authorization Code**: "Your application currently does not have access to Authorization Code scopes", contact "your Uber business development representative". No `profile`, no `request`: nothing can sign in as Mario.
+- **Client Credentials**: the same message, no scopes.
+- **Agreements tab**: "No agreements for this application", so there is nothing to sign that would unlock even the sandbox.
+
+`scripts/uber_probe.py` therefore can't run: its `auth` step needs the `profile request` scopes. It stays for the day Uber grants them.
+
+**Verdict**: every working route needs Uber's approval (Riders, Guest Rides, or the Rides MCP once it books). Until then, only the deep link with a person confirming works.
 
 ## Sources
 

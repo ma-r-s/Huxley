@@ -7,6 +7,9 @@ what an app made on developer.uber.com can really do from here.
 It never books a real ride: `ride` only talks to Uber's sandbox, where the
 trip is simulated and nobody is charged.
 
+Status 2026-12-19: a new app gets no scopes at all until Uber's business
+development team grants them, so `auth` fails until then (see the doc).
+
 Setup:
   1. developer.uber.com -> create an app, add redirect URI
      http://localhost:8789/callback, note the client id and secret.
