@@ -47,6 +47,20 @@ quiet() {
   fi
 }
 
+# Like quiet, for a part only one skill needs: a failure is said, not fatal.
+optional() {
+  local what="$1"
+  shift
+  printf '  %s...' "$what"
+  printf '\n== %s\n' "$what" >>"$LOG"
+  local started=$SECONDS
+  if "$@" >>"$LOG" 2>&1 </dev/null; then
+    printf ' done (%ss)\n' "$((SECONDS - started))"
+  else
+    printf ' failed: only rides need it (the log: %s)\n' "$LOG"
+  fi
+}
+
 # With `curl | bash`, the script itself is on stdin: ask the terminal.
 ask() {
   local answer
@@ -103,7 +117,16 @@ get_code() {
     quiet "Downloading the latest Huxley" git -C "$DIR" fetch --depth 1 "$REPO" "$BRANCH"
     git -C "$DIR" reset -q --hard FETCH_HEAD
   fi
-  quiet "Installing its parts" uv sync --project "$DIR" --all-packages --no-dev --frozen
+  quiet "Installing its parts" uv sync --project "$DIR" --all-packages --extra web --no-dev --frozen
+  # Rides (T1.71) work Uber's web page in a browser with no screen:
+  # Playwright's headless Chromium and the system parts it lists as
+  # missing (the password only when something is).
+  local pw="$DIR/.venv/bin/playwright"
+  if "$pw" install-deps --dry-run chromium-headless-shell 2>/dev/null | grep -q '^Missing system dependencies'; then
+    sudo -v </dev/tty
+    optional "Installing the browser's system parts" sudo "$pw" install-deps chromium-headless-shell
+  fi
+  optional "Getting the browser rides use" "$pw" install chromium-headless-shell
   # Skills that aren't Huxley's own, one package, git address or folder a line.
   if [ -s "$CONFIG/skills.txt" ]; then
     quiet "Installing your own skills" uv pip install --python "$DIR/.venv/bin/python" -r "$CONFIG/skills.txt"

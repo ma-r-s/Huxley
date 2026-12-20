@@ -60,7 +60,7 @@ Nothing in it is one person's by default: Uber's page opens in the persona's lan
 
 **Secrets**: `uber_session` (Playwright's storage state, JSON) in the persona's secrets for `rides`. Uber rotates cookies; the skill writes it back as it goes. Made by `scripts/uber_web_spike.py login` (the person signs in themselves, in a visible window).
 
-**Install**: `uv sync --all-packages --extra web`, then `uv run playwright install chromium-headless-shell`. Chromium takes 370 to 560 MB while in use, so behind huxley-front the person needs `memory_mb: 1024` (the `home` preset has it, for someone on their own server) or `protected: true`. It closes after 5 minutes unused.
+**Install**: `install.sh` does it (T1.77); by hand, `uv sync --all-packages --extra web`, then `uv run playwright install chromium-headless-shell` (and `sudo .venv/bin/playwright install-deps chromium-headless-shell` on a bare system). Chromium takes 370 to 560 MB while in use, so behind huxley-front the person needs `memory_mb: 1024` (the `home` preset has it, for someone on their own server) or `protected: true`. It closes after 5 minutes unused.
 
 ## Logs
 
