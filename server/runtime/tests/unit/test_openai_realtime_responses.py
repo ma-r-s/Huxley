@@ -58,6 +58,10 @@ class FakeWS:
     async def send(self, msg: str) -> None:
         self.sent.append(json.loads(msg))
 
+    async def recv(self) -> str:
+        """Answers `session.update` the way OpenAI does (T1.75)."""
+        return json.dumps({"type": "session.updated", "session": {"tools": []}})
+
     async def close(self) -> None:
         self.closed = True
         self._done.set()

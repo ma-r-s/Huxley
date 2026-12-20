@@ -9,6 +9,7 @@ transcript persistence across disconnect.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from typing import TYPE_CHECKING, Any
@@ -221,17 +222,32 @@ class TestSessionEndSummary:
         await storage.close()
 
 
-class _FakeRealtimeWS:
-    """Captures sends; yields no server events so the receive loop exits."""
+_CREATED = {"type": "session.created", "session": {"id": "sess_1"}}
+_UPDATED = {"type": "session.updated", "session": {"tools": [{"name": "get_time"}]}}
 
-    def __init__(self) -> None:
+
+class _FakeRealtimeWS:
+    """Captures sends; `recv()` gives the scripted replies OpenAI sends after
+    `session.update` (by default `session.created`, then `session.updated`)
+    and then waits forever; iterating yields nothing, so the receive loop
+    exits."""
+
+    def __init__(self, replies: list[dict[str, Any]] | None = None) -> None:
         self.sent: list[dict[str, Any]] = []
+        self.replies = list(replies if replies is not None else [_CREATED, _UPDATED])
+        self.closed = False
 
     async def send(self, msg: str) -> None:
         self.sent.append(json.loads(msg))
 
+    async def recv(self) -> str:
+        if self.replies:
+            return json.dumps(self.replies.pop(0))
+        await asyncio.Event().wait()
+        raise AssertionError  # unreachable
+
     async def close(self) -> None:
-        return None
+        self.closed = True
 
     def __aiter__(self) -> _FakeRealtimeWS:
         return self
@@ -566,3 +582,91 @@ class TestSuspendResume:
 
         await provider._handle_server_event({"type": "response.output_audio.done"})
         callbacks.on_audio_done.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+class TestSessionConfigConfirmed:
+    """T1.75: one bad field makes OpenAI drop the whole `session.update`, and
+    the session runs as its stock assistant (no persona, no tools, its own
+    speech detection; probe 2026-12-20). connect() must not report a session
+    it never got."""
+
+    async def _connect(
+        self,
+        provider_deps: dict[str, Any],
+        monkeypatch: pytest.MonkeyPatch,
+        fake_ws: _FakeRealtimeWS,
+    ) -> OpenAIRealtimeProvider:
+        await provider_deps["storage"].init()
+
+        async def fake_connect(_url: str, **_kwargs: Any) -> _FakeRealtimeWS:
+            return fake_ws
+
+        monkeypatch.setattr("huxley.voice.openai_realtime.websockets.connect", fake_connect)
+        return OpenAIRealtimeProvider(**provider_deps)
+
+    async def test_applied_config_connects(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_ws = _FakeRealtimeWS()
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with structlog.testing.capture_logs() as logs:
+            await provider.connect()
+        assert provider.is_connected
+        configured = [e for e in logs if e["event"] == "session.configured"]
+        assert configured and configured[0]["tools"] == 1
+        await provider.disconnect(save_summary=False)
+        await provider_deps["storage"].close()
+
+    async def test_rejected_config_fails_the_connect(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rejected = {
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "code": "invalid_value",
+                "param": "session.audio.output.voice",
+                "message": "Invalid value: 'no_such_voice'.",
+            },
+        }
+        fake_ws = _FakeRealtimeWS([_CREATED, rejected])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with (
+            structlog.testing.capture_logs() as logs,
+            pytest.raises(
+                RuntimeError,
+                match="session_config_rejected: invalid_value at session.audio.output.voice",
+            ),
+        ):
+            await provider.connect()
+        assert not provider.is_connected
+        assert fake_ws.closed
+        assert provider._receive_task is None
+        assert [e["event"] for e in logs if e["log_level"] == "error"] == [
+            "session.config_rejected"
+        ]
+        assert not any(e["event"] == "session_connected" for e in logs)
+        await provider_deps["storage"].close()
+
+    async def test_unconfirmed_config_fails_the_connect(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("huxley.voice.openai_realtime._SESSION_APPLY_TIMEOUT_S", 0.05)
+        fake_ws = _FakeRealtimeWS([_CREATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(RuntimeError, match="session_config_unconfirmed"):
+            await provider.connect()
+        assert not provider.is_connected
+        assert fake_ws.closed
+        await provider_deps["storage"].close()
+
+    async def test_events_before_the_answer_are_skipped(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rate_limits = {"type": "rate_limits.updated", "rate_limits": []}
+        fake_ws = _FakeRealtimeWS([_CREATED, rate_limits, _UPDATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        await provider.connect()
+        assert provider.is_connected
+        await provider.disconnect(save_summary=False)
+        await provider_deps["storage"].close()

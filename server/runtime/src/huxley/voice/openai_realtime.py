@@ -73,6 +73,11 @@ _GENERATION_KEY = "huxley_gen"
 # Tool outputs are logged up to this many characters.
 _TOOL_OUTPUT_LOG_CHARS = 300
 
+# How long connect() waits for OpenAI to confirm the session config
+# (`session.updated`) or refuse it. Measured 2026-12-20: the answer comes
+# well under a second after `session.update`.
+_SESSION_APPLY_TIMEOUT_S = 10.0
+
 # Output audio is PCM16 mono at 24 kHz.
 _PCM_BYTES_PER_SECOND = 24_000 * 2
 
@@ -263,6 +268,14 @@ class OpenAIRealtimeProvider:
             ClientEventType.SESSION_UPDATE,
             {"session": self._session_config(instructions, voice)},
         )
+        try:
+            await self._await_session_applied(voice)
+        except BaseException:
+            ws, self._ws = self._ws, None
+            if ws is not None:
+                with contextlib.suppress(Exception):
+                    await ws.close()
+            raise
 
         # The receive loop outlives whichever client connection happened
         # to open this session. Inheriting that handler's `conn_id` stamped
@@ -281,6 +294,70 @@ class OpenAIRealtimeProvider:
             model=model,
             language=self._resolved.language_code,
         )
+
+    async def _await_session_applied(self, voice: str) -> None:
+        """Wait until OpenAI confirms the session config, or fail the connect.
+
+        One bad field (a voice the model lacks, a tool name, a retired
+        transcription model) makes OpenAI drop the WHOLE update, and the
+        session then runs as its stock assistant: an English default
+        prompt, no tools, no transcription and its own speech detection
+        (probe 2026-12-20, T1.75). Carrying on would answer the user with
+        a stranger and leave one error line as the only trace. Failing
+        here hands it to the app's connect-failure path instead: the
+        failed status, the reconnect loop, the persona's "unavailable"
+        clip on a press and huxley-watch's `connection_failed` alert.
+
+        Runs before the receive loop starts, so nothing else reads the
+        socket yet; `session.created` and anything else that comes first
+        is skipped.
+        """
+        ws = self._ws
+        if ws is None:  # the send found the socket closed; it logged why
+            msg = "session_config_unconfirmed: the socket closed before the config was sent"
+            raise RuntimeError(msg)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _SESSION_APPLY_TIMEOUT_S
+        while True:
+            try:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise TimeoutError
+                raw = await asyncio.wait_for(ws.recv(), remaining)
+            except TimeoutError:
+                await logger.aerror(
+                    "session.config_unconfirmed", timeout_s=_SESSION_APPLY_TIMEOUT_S
+                )
+                msg = (
+                    "session_config_unconfirmed: no session.updated within "
+                    f"{_SESSION_APPLY_TIMEOUT_S:g} s"
+                )
+                raise RuntimeError(msg) from None
+            data = json.loads(raw)
+            kind = data.get("type")
+            if kind == ServerEventType.SESSION_UPDATED.value:
+                session = data.get("session") or {}
+                await logger.ainfo(
+                    "session.configured",
+                    tools=len(session.get("tools") or []),
+                    sent_tools=len(self._skills.get_all_tool_definitions()),
+                    voice=voice,
+                )
+                return
+            if kind == ServerEventType.ERROR.value:
+                error = data.get("error") or {}
+                code = error.get("code")
+                param = error.get("param")
+                message = error.get("message")
+                await logger.aerror(
+                    "session.config_rejected",
+                    code=code,
+                    param=param,
+                    message=message,
+                    error_type=error.get("type"),
+                )
+                msg = f"session_config_rejected: {code} at {param}: {message}"
+                raise RuntimeError(msg)
 
     def _session_config(self, instructions: str, voice: str) -> dict[str, Any]:
         """The GA `session.update` payload.
