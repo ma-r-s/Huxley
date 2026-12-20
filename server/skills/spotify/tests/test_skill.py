@@ -108,6 +108,136 @@ async def _play(skill: SpotifySkill, query: str = "x") -> AudioStream:
     return stream
 
 
+def _album(n: int, by: str = "Los Panchos") -> Match:
+    return Match(uri=f"spotify:album:{n}", kind="album", title=f"Disco {n}", artist=by)
+
+
+class TestAnotherRecord:
+    """2026-12-15: "cambia el disco" seven times; the same Los Panchos album
+    came back three times, once while it was the one playing."""
+
+    async def _change(self, skill: SpotifySkill, query: str = "Los Panchos") -> str:
+        result = await skill.handle("play_music", {"query": query, "kind": "album"})
+        return str(json.loads(result.output)["playing"])
+
+    async def test_each_change_is_an_album_not_just_heard(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, _, _ = await _skill(
+            tmp_path, pcm_server, match=_album(1), others=[_album(2), _album(3)]
+        )
+        heard = [await self._change(skill) for _ in range(3)]
+        assert heard == ["Disco 1", "Disco 2", "Disco 3"]
+        # All heard: the one heard longest ago comes back first.
+        assert await self._change(skill) == "Disco 1"
+
+    async def test_the_album_playing_now_counts_as_heard(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """Started from a Spotify app or before a restart: not in the list."""
+        skill, client, _ = await _skill(tmp_path, pcm_server, match=_album(1), others=[_album(2)])
+        client.state.context_uri = "spotify:album:1"
+        assert await self._change(skill) == "Disco 2"
+
+    async def test_a_named_album_plays_even_if_just_heard(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, _, _ = await _skill(tmp_path, pcm_server, match=_album(1), others=[_album(2)])
+        await self._change(skill)
+        assert await self._change(skill, "Caminemos Los Panchos") == "Disco 1"
+
+    async def test_other_artists_albums_are_never_picked_to_rotate(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """A tribute band whose name contains his artist's is not his artist."""
+        skill, _, _ = await _skill(
+            tmp_path, pcm_server, match=_album(1), others=[_album(2, by="Los Panchos de México")]
+        )
+        await self._change(skill)
+        assert await self._change(skill) == "Disco 1"
+
+    async def test_an_album_by_several_artists_counts_for_each(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, _, _ = await _skill(
+            tmp_path,
+            pcm_server,
+            match=_album(1),
+            others=[_album(2, by="Eydie Gormé, Los Panchos")],
+        )
+        await self._change(skill)
+        assert await self._change(skill) == "Disco 2"
+
+    async def test_heard_albums_go_last_among_the_alternatives(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, _, _ = await _skill(
+            tmp_path, pcm_server, match=_album(1), others=[_album(2), _album(3), _album(4)]
+        )
+        await self._change(skill)
+        result = await skill.handle("play_music", {"query": "Los Panchos", "kind": "album"})
+        assert [a["title"] for a in json.loads(result.output)["alternatives"]] == [
+            "Disco 3",
+            "Disco 4",
+        ]
+
+    async def test_more_albums_are_asked_for_to_choose_from(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        many = [_album(n) for n in range(2, 12)]
+        skill, _, _ = await _skill(tmp_path, pcm_server, match=_album(1), others=many)
+        for _ in range(6):
+            await self._change(skill)
+        assert await self._change(skill) == "Disco 7"
+
+    async def test_the_answer_keeps_two_alternatives(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill, _, _ = await _skill(
+            tmp_path, pcm_server, match=_album(1), others=[_album(n) for n in range(2, 6)]
+        )
+        result = await skill.handle("play_music", {"query": "Los Panchos", "kind": "album"})
+        assert [a["title"] for a in json.loads(result.output)["alternatives"]] == [
+            "Disco 2",
+            "Disco 3",
+        ]
+
+
+class TestUsualMusic:
+    """2026-12-15..18: "Nelson Ned" was heard as "Nelson McLean", "Menudo"
+    and "Nelson Velasquez" before it played. The persona names what its
+    person usually asks for; the model is told those names."""
+
+    async def _setup(self, tmp_path: Path, pcm: PcmServer, usual: Any) -> SpotifySkill:
+        skill = SpotifySkill(client=FakeSoloist(), search=FakeSearch(ARTIST))  # type: ignore[arg-type]
+        config: dict[str, Any] = {"pcm": pcm.address, "usual_music": usual}
+        await skill.setup(make_ctx(tmp_path, Recorded(), config=config))
+        return skill
+
+    @staticmethod
+    def _play_text(skill: SpotifySkill) -> str:
+        return next(t.description for t in skill.tools if t.name == "play_music")
+
+    async def test_the_names_reach_the_model(self, tmp_path: Path, pcm_server: PcmServer) -> None:
+        skill = await self._setup(tmp_path, pcm_server, ["Nelson Ned", " Los guaduales "])
+        assert "Nelson Ned; Los guaduales." in self._play_text(skill)
+
+    async def test_none_leaves_the_text_as_it_was(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        skill = await self._setup(tmp_path, pcm_server, [])
+        assert self._play_text(skill) == skill_module.TEXT[skill._lang()]["play_music"]
+
+    async def test_a_bad_list_never_takes_spotify_down(
+        self, tmp_path: Path, pcm_server: PcmServer
+    ) -> None:
+        """YAML reads a song called "No" as false; music and books stay."""
+        skill = await self._setup(tmp_path, pcm_server, "Nelson Ned")
+        assert self._play_text(skill) == skill_module.TEXT[skill._lang()]["play_music"]
+        skill = await self._setup(tmp_path, pcm_server, ["Nelson Ned", False, 1985, None])
+        assert "Nelson Ned; 1985." in self._play_text(skill)
+
+
 class TestPlay:
     async def test_play_streams_the_match_with_earcon(
         self, tmp_path: Path, pcm_server: PcmServer
