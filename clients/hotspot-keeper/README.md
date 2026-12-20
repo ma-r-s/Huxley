@@ -335,7 +335,16 @@ he stops talking.
 - **The answer** plays on the loudspeaker at the media volume (the volume
   keys change it while Huxley talks; "súbele el volumen" sets it through the
   server's `set_volume`, never below 20 %, so he can't turn Huxley into
-  silence). The app reports its real level (`system.volume`) at each
+  silence). When a press starts a session, and again before every
+  listening tone, the volume is lifted to 60 % at least, unmuted first
+  (v40): the volume keys sit just above the power
+  button, his fingers took it to nothing several times a day, and the old
+  20 % floor left the tone at -34 dB at the mic (-11 dB from 40 % up). He
+  didn't hear it and waited in silence: 46 % of those presses were dropped,
+  18 % over 80 % (his first five days). A level he asked for by voice holds
+  for 12 h instead, quieter or louder. `talk.press` and `talk.end` log the
+  volume (`vol=7/15`, `m` when muted), `talk.volume_key` every change of it
+  during a session, with the ms since his press. The app reports its real level (`system.volume`) at each
   connect and after each change, so "louder" steps from what the phone is
   at, keys included, not from the last level the server sent. It listens only when he
   presses, after a question too: he presses and answers. (Until v37 a
