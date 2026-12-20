@@ -75,6 +75,8 @@ Uber also runs a newer partner platform (third-party rides demand, with its own 
 
 `scripts/uber_probe.py` can't run until Uber grants `profile request`.
 
+**Web booking, same day, Mario's Chrome**: m.uber.com books from Colombia with the account's saved card. A quote between two public places in Villavicencio listed Prioridad, Economy, Moto and Espera y Ahorra with prices in COP and pickup times, then a single "Pedir" button (not pressed). The page state lives in the URL (`m.uber.com/go/product-selection?pickup=...&drop[0]=...&vehicle=...`), so a prefilled web link leaves one tap, and a browser driving it would be one click from booking. The "Para mí" menu also books for someone else.
+
 ## Sources
 
 - Uber Riders API: [introduction (approval banner)](https://developer.uber.com/docs/riders/introduction), [change log](https://developer.uber.com/docs/riders/change-log), [scopes](https://developer.uber.com/docs/riders/guides/scopes), [API reference](https://developer.uber.com/docs/riders/references/api), [ride request tutorial](https://developer.uber.com/docs/riders/ride-requests/tutorials/api/curl)
