@@ -7021,4 +7021,12 @@ Tests: front 297 (server zone used, theirs wins, the system's zone from `/etc/ti
 4. **Location from the phone app.** Only the watch answers `location.wanted`; most people would use the phone. The app answers it with the browser's location (asked the first time, foreground only, https), the same message the watch sends.
 5. **Turning it on.** The Skills page already shows `config_schema` (T1.69): ride type and fare cap; the session comes from step 1, never typed.
 
+**Decided** (Mario, 2026-12-20): sign-in from the phone, falling back to a computer if Uber balks. **It balks**: in headless Chromium with a fresh profile, `auth.uber.com/v2/` answers with Cloudflare Turnstile ("Performing security verification"), no sign-in form (quotes on `m.uber.com` pass with a signed-in session). Getting past it would mean disguising the browser, which Huxley doesn't do. So: from a computer.
+
+**Design (computer sign-in), for the critic:**
+- The phone's Skills page, on rides' `uber_session` field (`format: secret`, marked as made on a computer with the helper's URL), shows "Sign in on a computer": the front gives that person a one-time code (8 characters, 15 minutes, one use, `POST /api/me/handoff` {skill, key}); the page shows the command (`uv run <helper URL>`), the front's address and the code.
+- The helper (`scripts/rides_login.py`, inline dependencies so `uv run` needs nothing installed) opens the computer's own Chrome (Playwright, `channel="chrome"`; its Chromium if there is none), they sign in to Uber themselves, it saves the session and asks for the address and the code, and uploads the session to `POST /api/handoff/<code>` (no cookie: the code is the key; 256 KB at most; failed codes counted and limited for everyone).
+- The front only holds it in memory for that person until their phone takes it (`GET /api/me/handoff/<code>`, cookie, same person); the phone sends the usual `set_skill_secret` to their Huxley, so the front never writes into anyone's data. The sheet says "Signed in to Uber" when the secret is set.
+- Generic: any skill's secret made on another device can use it; the front knows nothing of Uber.
+
 **Risk to say on the skill's page**: it drives Uber's own web page with each person's account, not an API Uber offers; Uber can change the page or refuse it, and a booking is real money. The fare cap and the plain-yes rule stay.
