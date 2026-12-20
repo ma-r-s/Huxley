@@ -6838,11 +6838,11 @@ Measured on his phone the same day (call log, usage stats):
 
 ## T1.71: Rides with Uber, to and from places (2026-12-19)
 
-**Status**: `blocked` (2026-12-19: needs Uber to grant scopes; a new app on Mario's account gets none) · **Effort**: M (4-5 days for a skill once Uber says yes; half a day for the deep-link route without)
+**Status**: `in_progress` (2026-12-19: design in [`docs/rides.md`](./rides.md); spike [`scripts/uber_web_spike.py`](../scripts/uber_web_spike.py) quotes headless with his session) · **Effort**: L (about 6 days: watch location 1, the skill on a fake provider 2, Uber's web page 2 to 3)
 
 **Validated**: Mario, 2026-12-19: "How hard will it be for Huxley to be able to take someone from and to places using Uber?" A feature question, not a bug: Gate 1 is the probe proving the API books from here.
 
-**Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged. The scopes page says it works without review for the app's developer and 5 registered developers, but the Riders introduction now says the whole API "requires approval from Uber", and the dashboard (2026-12-19) has no Riders product, only partner "API suites" under an organization: the side door is probably shut. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: no.
+**Research**: [`docs/research/uber-rides.md`](./research/uber-rides.md). Booking (`request` scope) is privileged. The scopes page says it works without review for the app's developer and 5 registered developers, but the Riders introduction now says the whole API "requires approval from Uber", and the dashboard (2026-12-19) has no Riders product, only partner "API suites" under an organization: the side door is probably shut. Uber's own agent connector (Rides MCP) does estimates only, booking "coming soon", US listing. Guest Rides (Uber Central) books for someone with no app but needs a business account and Uber's allowlist. Browser automation of m.uber.com: works from Colombia (2026-12-19, below).
 
 **Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking). Result 2026-12-19: created org "Huxley" and a test app on Mario's account; Authorization Code and Client Credentials both say the app has no scopes and to contact Uber business development; no agreement to sign. The probe can't run until Uber grants `profile request`.
 
@@ -6850,4 +6850,16 @@ Measured on his phone the same day (call log, usage stats):
 
 **Who books Ubers today** (2026-12-19): Amazon (Alexa+, partner, US) and Google (Gemini on Android, by operating the Uber app's screen, US/Korea); OpenAI's ChatGPT Uber app does not book (hands off to the Uber app); Uber's own MCP quotes only. Uber cut public API access on 2019-06-13 except for existing partnerships. Booking access is partner-only: one developer asking for it is asking for more than OpenAI has.
 
-**Open, Mario's call**: the deep link he confirms (half a day, saves little), driving Uber's app or site like Gemini does (days, against Uber's terms, his account at risk), or nothing until Uber's MCP books.
+**Decided** (Mario, 2026-12-19): on his watch, "order an Uber to X" books by driving m.uber.com with his own session, on a plain spoken yes. No push notifications and no iPhone app: Huxley speaks the trip while he's in the app, and when he comes back it tells him the trip as it is now. The watch sends its location. Design: [`docs/rides.md`](./rides.md) (three layers: a `location` device fact, the `rides` skill, a `RideService` provider with `UberWeb` and `FakeRides`).
+
+**Checked 2026-12-19** (his Chrome, no booking): the quote page takes plain coordinates for both ends and names the pickup street itself; Uber's own place search ranks matches near the pickup first; the page's calls are `PudoLocationSearch`, `Products` and `GetStatus` (it polls status itself).
+
+## T1.72: Through the front, a turn counts as heard when the watch never got it (2026-12-19)
+
+**Status**: `queued` · **Effort**: S (half a day: the front answers pings only with the client's pong; a test with a client that stops answering)
+
+**Validated** (code, 2026-12-19, found by the T1.71 critic): the server counts an injected turn as heard when its WebSocket ping is answered after the audio (`client_received_all`, `server/runtime/src/huxley/server/server.py:878`, T1.44). Through huxley-front that ping reaches the front's own upstream socket, opened with `autoping=True` (`server/front/src/huxley_front/proxy.py:368`), so the front answers it at once whatever the watch did. The front pings the watch only every 25 s (`proxy.py:577`, `heartbeat=25.0`), and the watch's network path dies silently about 36 s after the wrist drops in Always On (`clients/watchos/Huxley/TalkModel.swift`, "36 s"). So a reminder, a WhatsApp message read aloud, or "your driver is here" (T1.71) can be marked DELIVERED into a dead connection and never said again. Every front user's proactive turns are affected, not only rides; grandpa's walkie connects to his own Huxley directly and is not.
+
+**Solution**: the front's upstream socket with `autoping=False`; a ping from the server is passed to the client, and the front pongs upstream only when the client's pong comes back (or the connection is dropped after the server's own timeout). Test: a fake client that stops answering after the audio, and the inject outcome is not DELIVERED.
+
+**Why it matters now**: T1.71's "tell me when I come back" relies on "heard" being true; until this lands, the rides skill also re-says an unheard change on the next connection.

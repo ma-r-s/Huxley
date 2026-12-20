@@ -19,7 +19,8 @@ Single source of truth for what Huxley is, what it does, and how it's built. Cod
 13. [**remote-operation.md**](./remote-operation.md): running a device nobody can touch: production server, reach across the internet, remote firmware updates, recording, alerts (the plan for grandpa's walkie)
 14. [**multi-user.md**](./multi-user.md): letting other people use Huxley from their phones: one always-on Huxley per person behind huxley-front, personal invite links, allowances, what they see, how to run it (T1.60)
     - [**self-hosting.md**](./self-hosting.md): the guide for a regular person with a Raspberry Pi and a phone, after the one command in the README (T1.69)
-15. [**development.md**](./development.md): running Huxley on your laptop to change it
+15. [**rides.md**](./rides.md): ordering an Uber from the watch by voice: the watch's location, the rides skill, a provider that drives Uber's web page (T1.71, design)
+16. [**development.md**](./development.md): running Huxley on your laptop to change it
 
 ## Worked examples
 

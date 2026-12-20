@@ -1,6 +1,6 @@
 # Uber rides from Huxley: research
 
-**Date**: 2026-12-19 · **Probe**: [`scripts/uber_probe.py`](../../scripts/uber_probe.py) · **Question**: how hard is it for Huxley to book Ubers for its user (Mario's own use first)?
+**Date**: 2026-12-19 · **Probe**: [`scripts/uber_probe.py`](../../scripts/uber_probe.py) · **Question**: how hard is it for Huxley to book Ubers for its user (Mario's own use first)? · **Design**: [`docs/rides.md`](../rides.md)
 
 ## TL;DR
 
