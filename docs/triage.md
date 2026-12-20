@@ -6996,7 +6996,7 @@ Small and inside one function, so no critic before code; a reviewer reads the di
 
 ## T1.76: A person's time zone from the watch
 
-**Status**: `done` (2026-12-20, commit below) · **Effort**: S
+**Status**: `done` (2026-12-20, 5730a6b9) · **Effort**: S
 
 **Problem**: Mario's Huxley ran on New York time with New York news: he was added before the app sent a time zone and only uses the watch, and the watch sent its zone only when joining as a new person (it always joins someone who already exists, so it was ignored). The model then offered "JFK, LaGuardia or Newark?" for a ride in Colombia (T1.71). Anyone who starts on the watch, or whose person was added by `huxley-users add` and signed in on another device, keeps the persona's own zone.
 
