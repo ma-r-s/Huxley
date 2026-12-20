@@ -60,6 +60,11 @@ CONFIRM_PICKUP = re.compile(
 IDLE_CLOSE_S = 300.0  # the browser closes after this long unused (~400-560 MB on the Pi)
 SAVE_EVERY_S = 120.0  # the session is written back at most this often (and after a booking)
 TRACE_MAX_BYTES = 2_000_000
+# A place farther than this from where he is is a name matched elsewhere in
+# the world ("the airport" found a pub in Bristol), never his destination.
+# Straight-line, so a ride to the next city still fits.
+MAX_PLACE_M = 200_000
+_ARTICLES = frozenset({"the", "a", "an", "el", "la", "los", "las", "un", "una"})
 _TRACE_DROP = frozenset(
     {
         "coordinate",
@@ -171,6 +176,54 @@ def parse_status(data: Any) -> TripState:
         fare=str(trip.get("fareString")) if trip.get("fareString") else None,
         pin=str(pin.get("pin")) if pin.get("pin") else None,
     )
+
+
+def search_terms(query: str) -> str:
+    """What to type in Uber's box: without a leading article, which Uber
+    matches by name anywhere in the world ("the airport": "The Airport
+    Tavern", Bristol; "airport": the one nearby)."""
+    words = query.strip().split()
+    if len(words) > 1 and words[0].casefold() in _ARTICLES:
+        words = words[1:]
+    return " ".join(words)
+
+
+def nearby_first(places: list[dict[str, Any]], area: str) -> list[dict[str, Any]]:
+    """Uber's results with those in the pickup's city first (the results
+    carry no coordinates; `area` is the pickup's "City, Region")."""
+    city = area.split(",")[0].strip().casefold()
+    if not city:
+        return places
+    return sorted(places, key=lambda r: city not in str(r.get("addressLine2") or "").casefold())
+
+
+def option_place(text: str) -> dict[str, str]:
+    """One option of the page's list ("Name\nCity, Region") as a search result."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return {
+        "addressLine1": lines[0] if lines else "",
+        "addressLine2": lines[1] if len(lines) > 1 else "",
+    }
+
+
+def matching(places: list[dict[str, str]], terms: str) -> list[dict[str, str]]:
+    """The entries that have every word of `terms` (accents and case aside)."""
+    words = fold(terms).split()
+    return [
+        p
+        for p in places
+        if words
+        and all(w in fold(f"{p['addressLine1']} {p['addressLine2']}").split() for w in words)
+    ]
+
+
+async def _listed(page: Any) -> list[dict[str, str]]:
+    """What the page's list shows now, without waiting."""
+    try:
+        texts = await page.locator('[role="listbox"] [role="option"]').all_inner_texts()
+    except Exception:
+        return []
+    return [option_place(t) for t in texts]
 
 
 def url_place(url: str, key: str) -> Place | None:
@@ -287,6 +340,7 @@ class UberWeb:
         self._products: tuple[Any, Any, float] | None = None  # (variables, data, when)
         self._status: tuple[Any, float] | None = None  # (data, when)
         self._searches: dict[str, list[Any]] = {}
+        self._pickup_area = ""  # the pickup's "City, Region", from the page's own search
         self._saved_at = 0.0
         self._idle: asyncio.Task[None] | None = None
 
@@ -309,14 +363,41 @@ class UberWeb:
                     timeout=20_000,
                 )
                 await self._check(page)
-                self._searches.pop(query, None)
+                terms = search_terms(query)
+                self._searches.pop(terms, None)
                 box = page.get_by_role("combobox").nth(1)
                 await box.click(timeout=10_000)
-                await box.fill(query)
-                results = await _until(lambda: self._searches.get(query), 10.0)
-                places = [
-                    r for r in results or [] if isinstance(r, dict) and r.get("addressLine1")
-                ]
+                await box.fill(terms)
+                # Text that matches one of the page's own suggestions (a
+                # recent place) is filtered on the page with no search sent:
+                # after a moment, entries the page lists with every word he
+                # said count too. Never the list alone: it can still be an
+                # older one (once, "the hospital" read the airport).
+                started_typing = time.monotonic()
+                source = "uber"
+                results: list[Any] | None = None
+                typed = 1
+                while time.monotonic() - started_typing < 10.0:
+                    results = self._searches.get(terms)
+                    if results:
+                        break
+                    # The page can wipe the box while it loads its own
+                    # suggestions, and then nothing is searched: type it again.
+                    if typed < 3 and (await box.input_value()).strip() != terms:
+                        typed += 1
+                        await self._log.ainfo("rides.uber.retyped", typed=typed)
+                        await box.click(timeout=5_000)
+                        await box.fill(terms)
+                    if time.monotonic() - started_typing > 2.5:
+                        listed = matching(await _listed(page), terms)
+                        if listed:
+                            results, source = listed, "page"
+                            break
+                    await asyncio.sleep(0.25)
+                places = nearby_first(
+                    [r for r in results or [] if isinstance(r, dict) and r.get("addressLine1")],
+                    self._pickup_area,
+                )
                 if not places:
                     raise RideError("no_place", query)
                 first = str(places[0]["addressLine1"])
@@ -327,6 +408,10 @@ class UberWeb:
                 place = url_place(page.url, "drop[0]")
                 if place is None:
                     raise RideError("failed", "the page kept no destination")
+                km = round(place.point.metres_to(near) / 1000)
+                if km * 1000 > MAX_PLACE_M:
+                    await self._log.awarning("rides.uber.place_far", km=km, results=len(places))
+                    raise RideError("no_place", query)
             except RideError:
                 await self._shot("search")
                 raise
@@ -336,6 +421,7 @@ class UberWeb:
             await self._log.ainfo(
                 "rides.uber.searched",
                 results=len(places),
+                source=source,
                 seconds=round(time.monotonic() - started, 1),
             )
             return place
@@ -572,9 +658,12 @@ class UberWeb:
                 await asyncio.to_thread(self._trace, data)
         else:
             results = _get(data, "data", "pudoLocationSearch")
-            self._searches[str(variables.get("query", ""))] = (
-                results if isinstance(results, list) else []
-            )
+            found = results if isinstance(results, list) else []
+            if variables.get("type") == "PICKUP":
+                first = found[0] if found and isinstance(found[0], dict) else {}
+                self._pickup_area = str(first.get("addressLine2") or self._pickup_area)
+            else:
+                self._searches[str(variables.get("query", ""))] = found
 
     def _trace(self, data: Any) -> None:
         self._dir.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -114,7 +114,7 @@ async def test_over_the_cap_it_only_says_the_price(rider: Rider) -> None:
 async def test_a_place_uber_cant_find(rider: Rider) -> None:
     await rider.boot()
     said = await rider.say("ride_quote", destination="nowhere")
-    assert said == "I couldn't find nowhere on Uber. Can you say it another way?"
+    assert said == "I couldn't find nowhere near you on Uber. Can you say it another way?"
 
 
 async def test_signed_out_says_so(rider: Rider) -> None:

@@ -13,9 +13,13 @@ from huxley_skill_rides.service import Car, Phase, Point
 from huxley_skill_rides.skill import _CANCEL_WORDS, _choose
 from huxley_skill_rides.uber_web import (
     _minutes,
+    matching,
+    nearby_first,
+    option_place,
     parse_products,
     parse_status,
     redact,
+    search_terms,
     url_place,
 )
 from huxley_skill_rides.yes import verdict
@@ -230,3 +234,60 @@ def test_the_trace_drops_where_anyone_is() -> None:
     kept = json.dumps(redact(data))
     assert "latitude" not in kept and "pictureUrl" not in kept and "nearbyVehicles" not in kept
     assert "Corner" in kept and "Ana" in kept
+
+
+# -- place search (2026-12-20: "the airport" found a pub in Bristol) -------------
+
+
+@pytest.mark.parametrize(
+    ("said", "typed"),
+    [
+        ("the airport", "airport"),
+        ("The Airport", "Airport"),
+        ("el aeropuerto", "aeropuerto"),
+        ("la clínica", "clínica"),
+        ("airport", "airport"),
+        ("The", "The"),  # nothing left without it: kept
+        ("Calle 25 # 24-39", "Calle 25 # 24-39"),
+        ("Theatre district", "Theatre district"),  # a word, not the article
+    ],
+)
+def test_search_drops_a_leading_article(said: str, typed: str) -> None:
+    assert search_terms(said) == typed
+
+
+def test_places_in_the_pickups_city_come_first() -> None:
+    results = [
+        {"addressLine1": "Airport Nurnberg", "addressLine2": "Nuremberg, Germany"},
+        {"addressLine1": "Town Airport", "addressLine2": "Springfield, Region, Country"},
+        {"addressLine1": "Airport Road", "addressLine2": "Elsewhere, Region"},
+        {"addressLine1": "Old Airport", "addressLine2": "springfield, Region"},
+    ]
+    ranked = [r["addressLine1"] for r in nearby_first(results, "Springfield, Region")]
+    assert ranked == ["Town Airport", "Old Airport", "Airport Nurnberg", "Airport Road"]
+
+
+def test_places_keep_uber_order_without_a_pickup_city() -> None:
+    results = [{"addressLine1": "B"}, {"addressLine1": "A"}]
+    assert nearby_first(results, "") == results
+
+
+def test_an_option_on_the_page_reads_as_a_result() -> None:
+    assert option_place("Town Airport\nSpringfield, Region\n") == {
+        "addressLine1": "Town Airport",
+        "addressLine2": "Springfield, Region",
+    }
+    assert option_place("  Only a name ") == {"addressLine1": "Only a name", "addressLine2": ""}
+
+
+def test_the_pages_own_list_counts_only_with_every_word_said() -> None:
+    listed = [
+        {"addressLine1": "Aeropuerto Vanguardia- Town", "addressLine2": "Town, Region"},
+        {"addressLine1": "Calle 5 # 1-2", "addressLine2": "Town, Region"},
+    ]
+    assert [p["addressLine1"] for p in matching(listed, "aeropuerto")] == [
+        "Aeropuerto Vanguardia- Town"
+    ]
+    assert matching(listed, "hospital") == []  # an older list: never the airport
+    assert matching(listed, "Aeropuerto vanguardia") == listed[:1]
+    assert matching(listed, "") == []

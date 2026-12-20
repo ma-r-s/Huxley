@@ -30,7 +30,9 @@ Built for one person's own Huxley (Mario's, on the watch app), with his own Uber
 - **The price as it is now.** Booking reads the price again for exactly that pickup and destination, never a cached one: over 10% off the quote, or over the cap, it's said again and nothing is pressed.
 - **A fare cap** (`max_fare`): above it, the price is said and nothing is offered; it holds at booking too.
 - **Cancelling costs what he was told.** If the fee changed between the question and his yes, nothing is cancelled and the new fee is asked about.
-- **Every failure has a line**: signed out, a check from Uber, a place it can't find, no location, too slow (28 s cap), no browser.
+- **The place is near him.** Uber's search matches names anywhere in the world ("the airport" once found a pub in Bristol), and its results carry no coordinates. So a leading article is dropped ("the airport" is searched as "airport"), results in the pickup's city come first, and a place over 200 km away (straight line) is refused: "I couldn't find X near you". The page sometimes answers from its own suggestions without searching (a recent place) or wipes the box while it loads them: an entry it lists counts only with every word said, and a wiped box is typed again (`rides.uber.retyped`).
+- **The model doesn't pick the place.** The tool description says to call `ride_quote` with the destination in his words as soon as he asks, never to ask which one or assume his city from other instructions (a persona set to New York had it offering JFK in Colombia).
+- **Every failure has a line**: signed out, a check from Uber, a place it can't find near him, no location, too slow (28 s cap), no browser.
 
 ## Announcements
 

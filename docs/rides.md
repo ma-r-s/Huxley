@@ -129,6 +129,10 @@ Shaped like Uber's own Rides MCP tools (estimate, book, cancel), so the day Uber
 
 Push notifications, an iPhone app, Uber's API (closed), booking for someone else, scheduled rides, stealth.
 
+## First try from the watch (2026-12-20): what changed
+
+Mario asked "How much is an Uber to the airport?" on the watch. The quote never ran: his Huxley's persona was set to New York (news, timezone), and the model asked "JFK, LaGuardia or Newark?" three times instead of calling `ride_quote`. Tried by hand, "the airport" from Villavicencio found The Airport Tavern in Bristol (Uber matches names worldwide; its results have no coordinates), and some searches never ran because the page wiped the box. Fixed: the tool description (call it at once, in his words, never assume a city), the search (article dropped, his city first, over 200 km refused, the page's own list read only with every word, a wiped box retyped), and his timezone set to Bogotá. Checked on the real page: 10 of 10 searches right, "JFK airport" refused at 4,064 km.
+
 ## Critic pass on the build (2026-12-20): what changed
 
 - **The price check before pressing** reused the quote's cached prices (kept 60 s, while a yes is taken for 45 s), so it never saw a new price; and a second quote to the same place from elsewhere could reuse the first pickup's page. Booking now always reads the price again for exactly that pickup and destination, and quotes match the pickup as well as the destination.

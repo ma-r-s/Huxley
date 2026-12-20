@@ -25,7 +25,7 @@ _LINES: dict[str, dict[str, str]] = {
         "nothing_offered": "Uber has no rides from there right now.",
         "no_location": "I couldn't get your location. Where should it pick you up?",
         "location_denied": "The watch isn't allowed to share your location. Allow it for Huxley in the watch's settings, or tell me where to pick you up.",
-        "no_place": "I couldn't find {query} on Uber. Can you say it another way?",
+        "no_place": "I couldn't find {query} near you on Uber. Can you say it another way?",
         "slow": "Uber is taking too long to answer. Try again in a moment, or use the Uber app.",
         "signed_out": "Uber signed me out, so I can't order rides until you sign in again on your computer.",
         "challenge": "Uber wants a check I can't do. Use the Uber app for this one.",
@@ -77,7 +77,7 @@ _LINES: dict[str, dict[str, str]] = {
         "nothing_offered": "Uber no tiene carros desde ahí ahora.",
         "no_location": "No pude saber dónde estás. ¿Dónde te recogen?",
         "location_denied": "El reloj no tiene permiso para compartir tu ubicación. Dale permiso a Huxley en los ajustes del reloj, o dime dónde te recogen.",
-        "no_place": "No encontré {query} en Uber. ¿Me lo dices de otra forma?",
+        "no_place": "No encontré {query} cerca de ti en Uber. ¿Me lo dices de otra forma?",
         "slow": "Uber se está demorando mucho. Intenta en un momento, o usa la app de Uber.",
         "signed_out": "Uber me cerró la sesión; no puedo pedir carros hasta que vuelvas a entrar desde tu computador.",
         "challenge": "Uber pide una verificación que no puedo hacer. Usa la app de Uber para este.",
@@ -193,7 +193,11 @@ def tools(language: str) -> list[ToolDefinition]:
             ToolDefinition(
                 "ride_quote",
                 "Consulta el precio de un Uber desde donde está el usuario (la ubicación del "
-                "reloj) hasta un lugar, antes de pedirlo. Primero di que lo estás buscando "
+                "reloj, que esta herramienta sabe y tú no) hasta un lugar, antes de pedirlo. "
+                "Llámala en cuanto pida un Uber o un precio, con el destino como lo dijo "
+                "('el aeropuerto', 'casa', una dirección): ella busca el más cercano a donde "
+                "está. No preguntes cuál ni dónde está, y no supongas su ciudad por otras "
+                "instrucciones. Primero di que lo estás buscando "
                 "(puede tardar 20 segundos o más). Luego di el `say` del resultado tal cual y espera "
                 "su respuesta. Nunca pide el carro.",
                 {
@@ -201,7 +205,7 @@ def tools(language: str) -> list[ToolDefinition]:
                     "properties": {
                         "destination": {
                             "type": "string",
-                            "description": "Adónde va, como lo dijo: un lugar, una dirección o 'casa'.",
+                            "description": "Adónde va, con sus palabras: un lugar, una dirección o 'casa'.",
                         },
                         "ride_type": {
                             "type": "string",
@@ -242,8 +246,12 @@ def tools(language: str) -> list[ToolDefinition]:
     return [
         ToolDefinition(
             "ride_quote",
-            "Price an Uber ride from where the user is now (the watch's location) to a place, "
-            "before booking. Say first that you're looking (it can take 20 seconds or more). Then "
+            "Price an Uber ride from where the user is now (the watch's location, which this "
+            "tool knows and you don't) to a place, before booking. Call it as soon as they ask "
+            "for an Uber or a price, with the destination as they said it ('the airport', "
+            "'home', an address): it finds the one nearest to them. Don't ask which one or "
+            "where they are, and don't assume their city from other instructions. Say first "
+            "that you're looking (it can take 20 seconds or more). Then "
             "say the result's `say` exactly as given and wait for the user's answer. Never "
             "books.",
             {
@@ -251,7 +259,7 @@ def tools(language: str) -> list[ToolDefinition]:
                 "properties": {
                     "destination": {
                         "type": "string",
-                        "description": "Where to, as the user said it: a place, an address or 'home'.",
+                        "description": "Where to, in the user's words: a place, an address or 'home'.",
                     },
                     "ride_type": {
                         "type": "string",
