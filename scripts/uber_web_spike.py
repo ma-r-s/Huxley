@@ -7,8 +7,10 @@ path that clicks a booking button.
 Usage (Playwright comes in through uv, nothing is added to the workspace):
   uv run --with playwright playwright install chromium     # once per machine
   uv run --with playwright python scripts/uber_web_spike.py login
-      # a visible window: you sign in yourself (your SMS code), then it saves
-      # the session to ~/.config/huxley-rides/session.json (chmod 600)
+      # a visible window: you sign in yourself (your SMS code); it waits up to
+      # 3 hours on a profile kept in ~/.config/huxley-rides/profile and saves
+      # the session to ~/.config/huxley-rides/session.json (chmod 600) the
+      # moment you're signed in, printing where it is every 30 s
   uv run --with playwright python scripts/uber_web_spike.py quote --to "Aeropuerto Vanguardia"
   uv run --with playwright python scripts/uber_web_spike.py quote --to 4.1644,-73.6184 --from 4.142,-73.626
       # headless by default (--show to watch); prints JSON: resolved pickup and
@@ -33,11 +35,13 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
 HOME_DIR = Path.home() / ".config" / "huxley-rides"
 SESSION = HOME_DIR / "session.json"
 SHOT = HOME_DIR / "last.png"
+PROFILE = HOME_DIR / "profile"
+LOGIN_WAIT_S = 3 * 60 * 60
 
 BASE = "https://m.uber.com"
 LOCALE = "es-CO"
@@ -183,19 +187,56 @@ def quote(browser: Browser, origin: tuple[float, float], to: str) -> dict[str, A
     return result
 
 
-def login(browser: Browser) -> None:
+def _signed_in(page: Page) -> bool:
+    try:
+        if page.locator(SIGNED_IN).count():
+            return True
+        return "Bienvenido de nuevo" in page.inner_text("body", timeout=2000)
+    except Exception:  # mid-navigation: ask again on the next tick
+        return False
+
+
+def login(pw: Playwright) -> int:
+    """A visible window on a profile kept on disk. It waits up to 3 hours,
+    saves the session the moment you're signed in (or when you close the
+    window signed in), and prints where it is every 30 s."""
     HOME_DIR.mkdir(parents=True, exist_ok=True)
     HOME_DIR.chmod(0o700)
-    context = browser.new_context(locale=LOCALE, timezone_id=TIMEZONE)
-    page = context.new_page()
+    context = pw.chromium.launch_persistent_context(
+        str(PROFILE), headless=False, locale=LOCALE, timezone_id=TIMEZONE
+    )
+    page = context.pages[0] if context.pages else context.new_page()
     page.goto(f"{BASE}/go/home")
-    print("Sign in to Uber in the window (up to 20 minutes)...", flush=True)
     page.bring_to_front()
-    page.wait_for_selector(SIGNED_IN, timeout=20 * 60 * 1000)
-    context.storage_state(path=str(SESSION))
-    SESSION.chmod(0o600)
-    print(f"Signed in; session saved to {SESSION}")
+    print("Sign in to Uber in the window (it waits up to 3 hours)...", flush=True)
+    started = time.monotonic()
+    last_note = 0.0
+    signed = False
+    while time.monotonic() - started < LOGIN_WAIT_S:
+        pages = [p for p in context.pages if not p.is_closed()]
+        if not pages:
+            print("Window closed.", flush=True)
+            break
+        signed = any(_signed_in(p) for p in pages)
+        if signed:
+            break
+        if time.monotonic() - last_note > 30:
+            last_note = time.monotonic()
+            where = [urllib.parse.urlparse(p.url) for p in pages]
+            print(
+                f"{int(time.monotonic() - started)}s: not signed in yet; "
+                + ", ".join(f"{u.hostname}{u.path}" for u in where),
+                flush=True,
+            )
+        time.sleep(3)
+    if signed:
+        context.storage_state(path=str(SESSION))
+        SESSION.chmod(0o600)
+        print(f"Signed in; session saved to {SESSION}", flush=True)
+    else:
+        print("Not signed in; nothing saved (the profile keeps any partial sign-in).", flush=True)
     context.close()
+    return 0 if signed else 4
 
 
 def main() -> int:
@@ -219,10 +260,7 @@ def main() -> int:
 
     with sync_playwright() as pw:
         if args.command == "login":
-            browser = pw.chromium.launch(headless=False)
-            login(browser)
-            browser.close()
-            return 0
+            return login(pw)
         origin = _point(args.origin) if args.origin else DEFAULT_FROM
         if origin is None:
             parser.error("--from must be LAT,LNG")
