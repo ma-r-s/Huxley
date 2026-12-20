@@ -69,6 +69,10 @@ HUXLEY_INVITE = <token>
 and build. The first launch spends it; later builds can leave it in (a spent token is
 ignored once a session is stored). The repo is public: never commit `Local.xcconfig`.
 
+If the person has no time zone yet, the watch sends its own once, after `/api/me`, as the
+phone app does (`TimeZoneSync`; logged `front.timezone status=`); their Huxley restarts with
+it. After that only `huxley-users set` changes it.
+
 ## Free signing
 
 Mario's personal team signs it: profiles last 7 days (`scripts/run.sh watch` again renews),

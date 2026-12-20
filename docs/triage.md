@@ -6993,3 +6993,13 @@ Small and inside one function, so no critic before code; a reviewer reads the di
 - ruff, mypy strict, runtime pytest green.
 - Not deployed to the Pi without Mario's go (grandpa's production).
 - Out of scope: the registry's duplicate tool name after setup (now fails loudly instead of silently).
+
+## T1.76: A person's time zone from the watch
+
+**Status**: `done` (2026-12-20, commit below) · **Effort**: S
+
+**Problem**: Mario's Huxley ran on New York time with New York news: he was added before the app sent a time zone and only uses the watch, and the watch sent its zone only when joining as a new person (it always joins someone who already exists, so it was ignored). The model then offered "JFK, LaGuardia or Newark?" for a ride in Colombia (T1.71). Anyone who starts on the watch, or whose person was added by `huxley-users add` and signed in on another device, keeps the persona's own zone.
+
+**Fix**: the watch does what the phone app does (`ensureTimezone`): after `/api/me`, if the front has no zone, `POST /api/me/timezone` with the watch's own, once (`TimeZoneSync` in HuxleyKit, 3 tests). Nothing new on the server. Mario's set by hand (`timezone=America/Bogota`).
+
+Docs: `docs/multi-user.md` (where a zone comes from), `clients/watchos/README.md`.

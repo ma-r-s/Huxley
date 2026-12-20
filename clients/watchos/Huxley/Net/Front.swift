@@ -53,6 +53,8 @@ struct Me: Equatable, Sendable {
     var personas: [Persona]
     /// Theirs, chosen on the phone.
     var persona: String?
+    /// Their time zone, nil until a device sends one (TimeZoneSync).
+    var timezone: String? = nil
 }
 
 /// huxley-front's HTTP side: spend an invite once, then keep the sign-in fresh.
@@ -127,7 +129,27 @@ struct Front: Sendable {
         return Me(
             name: person?["name"] as? String ?? "",
             personas: personas,
-            persona: obj["persona"] as? String ?? obj["default_persona"] as? String)
+            persona: obj["persona"] as? String ?? obj["default_persona"] as? String,
+            timezone: obj["timezone"] as? String)
+    }
+
+    /// `POST /api/me/timezone`: the watch's zone, while the front has none. Their Huxley
+    /// restarts with it (the socket reconnects on its own). Never throws.
+    func setTimezone(_ zone: String, session: String) async -> Bool {
+        var req = URLRequest(url: URL(string: "\(config.origin)/api/me/timezone")!)
+        req.httpMethod = "POST"
+        req.setValue("hx_session=\(session)", forHTTPHeaderField: "Cookie")
+        req.setValue(config.origin, forHTTPHeaderField: "Origin")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["timezone": zone])
+        do {
+            let (_, resp) = try await call(req)
+            log.notice("front.timezone status=\(resp.statusCode)")
+            return resp.statusCode == 200
+        } catch {
+            log.notice("front.timezone.unreachable")
+            return false
+        }
     }
 
     private func call(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
