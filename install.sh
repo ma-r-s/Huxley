@@ -145,6 +145,10 @@ get_address() {
       *) die "HUXLEY_ADDRESS has to start with https:// (phones only allow the microphone there)." ;;
     esac
     ADDRESS="${HUXLEY_ADDRESS%/}"
+    if ! grep -qs "^public_origin = \"$ADDRESS\"$" "$CONFIG/front.toml"; then
+      step "3 of 4: An address for your phone"
+      say "  $ADDRESS (from HUXLEY_ADDRESS). It has to reach this computer's port $PORT."
+    fi
     return
   fi
   if [ -f "$CONFIG/front.toml" ]; then
@@ -249,7 +253,12 @@ start() {
     sleep 5
   done
   printf ' no answer yet\n'
-  say "  A new address can take up to 10 minutes. If your phone can't open it, wait and try again."
+  if [ -n "${HUXLEY_ADDRESS:-}" ]; then
+    say "  Point $ADDRESS at http://127.0.0.1:$PORT on this computer, WebSockets included."
+    say "  docs/self-hosting.md, \"Your own https address\", says how."
+  else
+    say "  A new address can take up to 10 minutes. If your phone can't open it, wait and try again."
+  fi
 }
 
 finish() {
