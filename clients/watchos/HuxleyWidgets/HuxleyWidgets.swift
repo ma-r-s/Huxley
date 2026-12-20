@@ -6,6 +6,7 @@ import WidgetKit
 struct HuxleyWidgets: WidgetBundle {
     var body: some Widget {
         HuxleyComplication()
+        HuxleyLightComplication()
         TalkControl()
     }
 }
@@ -19,6 +20,19 @@ struct HuxleyComplication: Widget {
         .configurationDisplayName("Huxley")
         .description("Opens Huxley; the large one opens it listening.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryInline, .accessoryRectangular])
+    }
+}
+
+/// The same, quiet: the coral "h" with nothing behind it, for a face the coral disc would
+/// shout on. Round and rectangular only: the corner and inline ones are already quiet.
+struct HuxleyLightComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "com.marioruiz.huxley.complication.light", provider: Always()) { _ in
+            Mark(light: true)
+        }
+        .configurationDisplayName("Huxley Light")
+        .description("Opens Huxley, with no coral behind the h; the large one opens it listening.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }
 
@@ -43,3 +57,4 @@ struct Always: TimelineProvider {
         completion(Timeline(entries: [Entry()], policy: .never))
     }
 }
+

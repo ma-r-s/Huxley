@@ -70,6 +70,9 @@ public struct Talk: Equatable, Sendable {
         /// Reconnect after this many seconds.
         case reconnect(after: Double)
         case setVolume(Double)
+        /// Find where the watch is and answer the server's `location.wanted` with this id
+        /// (`LocationAnswer`).
+        case locate(id: String)
     }
 
     public static let commitDelay: Double = 0.22
@@ -517,7 +520,8 @@ public struct Talk: Equatable, Sendable {
             buzzed = nil
             if problem == .incompatible { problem = nil }  // the version checked out this time
             if case .serverDown = problem { problem = nil }
-            return [.send(.clientEvent("device", ["shell": "watch_app", "audio": "pcm"]))]
+            // `location`: this build answers `location.wanted`.
+            return [.send(.clientEvent("device", ["shell": "watch_app", "audio": "pcm", "location": "1"]))]
         case .state(let s):
             server = s
             var fx: [Effect] = []
@@ -592,7 +596,12 @@ public struct Talk: Equatable, Sendable {
             // about the press itself.
             mayInterrupt = false
             return []
-        case .transcript, .pong, .serverEvent, .other:
+        case .serverEvent(let name, let data):
+            // The server asks where the watch is (a ride being priced): the app answers.
+            // Nothing here changes.
+            guard name == LocationAnswer.wanted, let id = data["id"], !id.isEmpty else { return [] }
+            return [.locate(id: id)]
+        case .transcript, .pong, .other:
             return []
         }
     }

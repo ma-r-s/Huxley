@@ -35,16 +35,6 @@ if TYPE_CHECKING:
 RUNNING = ("active", ELSEWHERE)
 
 
-# `/health`'s `problem`: what only the owner can fix (T1.69, T1.75), the
-# same word the person's app shows them.
-_OPENAI_PROBLEMS = {
-    "key": "OpenAI doesn't accept their key: huxley-users key",
-    "credit": "their OpenAI account has no credit left",
-    "limit": "their OpenAI account reached its spending limit",
-    "config": "OpenAI refused their Huxley's setup: see session.config_rejected in their log",
-}
-
-
 def _out(argv: list[str]) -> tuple[int, str] | None:
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False)
@@ -71,10 +61,22 @@ def container_state(name: str) -> str | None:
     return got[1] or None if got and got[0] == 0 else None
 
 
+PROBLEMS = {
+    "key": "OpenAI refuses the key: huxley-users key",
+    "credit": "the OpenAI account has no credit: add some at platform.openai.com",
+    "limit": "the OpenAI account reached its spending limit: raise it at platform.openai.com",
+    "config": "OpenAI refuses the setup (a setting, a tool or the model): "
+    "see session.config_rejected in their log",
+}
+
+
 def _rendered_at(root: Path) -> float | None:
     """When their files were last rendered (the newest of them)."""
     newest: float | None = None
-    for path in (root / "huxley.env", root / "secrets.env", *root.glob("personas/*/persona.yaml")):
+    # Not the persona files: their Huxley writes those itself when a skill
+    # is changed in the app, and applies that at once. huxley.env is
+    # rewritten by every render.
+    for path in (root / "huxley.env", root / "secrets.env"):
         try:
             mtime = path.stat().st_mtime
         except OSError:
@@ -196,9 +198,9 @@ def describe(
                 started = time.time() - float(uptime)
                 if rendered is not None and rendered > started + 2:
                     out["pending"] = "settings rendered since it started: a restart picks them up"
-            problem = info.get("problem")
-            if isinstance(problem, str) and problem:
-                problems.append(_OPENAI_PROBLEMS.get(problem, f"OpenAI problem: {problem}"))
+            refused = PROBLEMS.get(str(info.get("problem")))
+            if refused is not None:
+                problems.append(refused)
             if code == 401:
                 problems.append("/health refused the connect secret: it changed since it started")
             elif code != 200:
@@ -259,7 +261,7 @@ def render_text(view: dict[str, Any]) -> str:
                 view["name"] or "(no name yet)",
                 view["status"],
                 f"port {view['port']}",
-                view["timezone"] or "no timezone",
+                view["timezone"] or "the server's zone",
             )
         )
     ]

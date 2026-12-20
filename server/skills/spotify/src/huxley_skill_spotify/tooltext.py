@@ -1,7 +1,10 @@
 """Tool descriptions, per language.
 
 No example artists, genres or titles anywhere: the model used them as its
-guess when it misheard (2026-10-12), so they stay abstract.
+guess when it misheard (2026-10-12), so they stay abstract. The one list
+of names is the persona's own `usual_music` (2026-12-20): what its person
+really asks for, used only for a name heard as no name at all, never over
+a real name heard clearly or after a correction.
 
 Books (T1.40): pause, resume, next and previous stay in `music_control`
 and act on whatever is loaded (chapters when it's a book). A second set of
@@ -48,7 +51,15 @@ TEXT: dict[str, dict[str, str]] = {
         "play_kind": (
             "'track' si nombró una canción (con o sin artista), 'artist' si pidió "
             "'algo de' un artista sin nombrar canción, 'album', 'playlist' para una "
-            "lista o un estilo de música, 'any' si no está claro."
+            "lista o un estilo de música, 'any' si no está claro. 'Cambia el disco' u "
+            "'otro disco' sin decir cuál: 'album' con el artista que suena como "
+            "`query`; suena otro disco suyo, no el que acaba de sonar."
+        ),
+        "usual_music": (
+            " Este usuario suele pedir: {names}. Si lo que oíste no es ningún "
+            "nombre que conozcas y suena casi igual a uno de estos, pásalo con ese "
+            "nombre bien escrito. Si oíste otro artista o canción real, o el usuario "
+            "te corrigió, escríbelo como sonó."
         ),
         "music_control": (
             "Controla lo que suena en Spotify, música o libro. action: 'pause' (pausa, "
@@ -181,7 +192,15 @@ TEXT: dict[str, dict[str, str]] = {
         "play_kind": (
             "'track' if they named a song (with or without the artist), 'artist' for "
             "'something by' an artist with no song named, 'album', 'playlist' for a "
-            "list or a style of music, 'any' if unclear."
+            "list or a style of music, 'any' if unclear. 'Another record' or 'change "
+            "the album' without saying which: 'album' with the artist playing as "
+            "`query`; another album of theirs plays, not the one just heard."
+        ),
+        "usual_music": (
+            " This user often asks for: {names}. If what you heard is no name you "
+            "know and sounds almost like one of these, pass that name spelled right. "
+            "If you heard another real artist or song, or the user corrected you, "
+            "spell it as it sounded."
         ),
         "music_control": (
             "Control what Spotify is playing, music or a book. action: 'pause' "
@@ -310,7 +329,16 @@ TEXT: dict[str, dict[str, str]] = {
         "play_kind": (
             "'track' s'il a nommé une chanson (avec ou sans artiste), 'artist' pour "
             "'quelque chose de' un artiste sans chanson précise, 'album', 'playlist' "
-            "pour une liste ou un style de musique, 'any' sinon."
+            "pour une liste ou un style de musique, 'any' sinon. 'Change de disque' "
+            "ou 'un autre disque' sans dire lequel : 'album' avec l'artiste qui joue "
+            "comme `query` ; un autre de ses disques joue, pas celui qu'il vient "
+            "d'entendre."
+        ),
+        "usual_music": (
+            " Cet utilisateur demande souvent : {names}. Si ce que tu as entendu "
+            "n'est aucun nom que tu connais et sonne presque comme l'un de ceux-ci, "
+            "passe ce nom bien écrit. Si tu as entendu un autre artiste ou une autre "
+            "chanson réels, ou si l'utilisateur t'a corrigé, écris-le comme il a sonné."
         ),
         "music_control": (
             "Contrôle ce que joue Spotify, musique ou livre. action : 'pause', "

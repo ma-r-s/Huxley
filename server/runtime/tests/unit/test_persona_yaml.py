@@ -202,6 +202,16 @@ def test_set_skill_config_replaces_existing_block(tmp_path: Path) -> None:
     assert "country" not in news
 
 
+def test_set_skill_config_null_means_unset(tmp_path: Path) -> None:
+    """The app sends `null` for a field emptied on the form."""
+    path = tmp_path / "persona.yaml"
+    path.write_text(_SAMPLE_PERSONA, encoding="utf-8")
+    data = load_persona_yaml(path)
+    set_skill_config(data, "news", {"feed_language": "en", "country": None})
+    save_persona_yaml(path, data)
+    assert dict(load_persona_yaml(path)["skills"]["news"]) == {"feed_language": "en"}
+
+
 def test_save_is_atomic(tmp_path: Path) -> None:
     """The temp-file + os.replace pattern means the on-disk file is
     never partially written. No leftover .tmp files after a save."""

@@ -27,14 +27,44 @@ A name works if only one person has it; otherwise use the id that `list` shows.
 
 Most skills turn on with a tap in the app. These need more:
 
-- **Audiobooks.** Turn it on, then copy your books into the Pi's `~/huxley-books`, as `Author/Title.m4b`, or a folder of MP3 files per book ([how to lay them out](./skills/audiobooks.md#content-format)). From a Mac or Windows computer, `scp` or a USB stick both work. Turn the skill off and on to notice new books.
+- **Audiobooks.** [Below](#audiobooks).
 - **Stocks.** Get a free key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key) and paste it in the app: Skills > Stocks.
 - **Spotify.** Needs Premium, a Spotify developer account and Docker on the Pi. [The guide](./skills/spotify.md#setup). Allow an hour.
 - **Telegram.** Needs a second phone number for Huxley to sign in with. [The guide](./skills/telegram.md#persona-config).
 - **WhatsApp.** Needs a separate program that speaks to WhatsApp, which Huxley doesn't install. [What it has to do](./skills/whatsapp.md#the-service).
 - **Phone.** Reminds someone to charge their Android phone. Needs [an app](../clients/hotspot-keeper/README.md) you build and install on it yourself.
 
-Those guides were written for developers. Two things to know when following them here:
+### Audiobooks
+
+Each book is **one audio file** (`.m4b` is best; `.mp3`, `.m4a`, `.ogg`, `.opus`, `.flac` and `.wav` work too), in a folder named after its author, inside `~/huxley-books` on the Pi:
+
+```
+huxley-books/
+  Jane Austen/
+    Pride and Prejudice.m4b
+  Mark Twain/
+    Tom Sawyer.mp3
+```
+
+The file's name is the title Huxley knows it by. A book that came as many MP3 files plays as that many books: join them into one first (for example with [m4b-tool](https://github.com/sandreas/m4b-tool)). Free books: [LibriVox](https://librivox.org/).
+
+To copy them from a Mac (Terminal) or Windows (PowerShell), with the Pi's user and name:
+
+```bash
+scp -r "Jane Austen" pi@raspberrypi.local:huxley-books/
+```
+
+From a USB stick plugged into the Pi, in its Terminal (the stick's name is under `/media/`):
+
+```bash
+cp -r /media/$USER/*/"Jane Austen" ~/huxley-books/
+```
+
+Then in the app, turn Audiobooks off and on again, and ask Huxley _"What books do you have?"_
+
+### Following the developers' guides
+
+The Spotify, Telegram and WhatsApp guides were written for developers. Two things to know when following them here:
 
 - Where they say to edit `persona.yaml`, edit **`~/huxley-people/<id>/person.yaml`** instead, or the next update undoes it. What you'd write under `skills:` goes under `overlay:`, then the persona's name:
 
@@ -87,29 +117,41 @@ A persona is who you talk to: its name, voice, languages, instructions and start
 
 Running the install command again is always safe, and fixes most half-done installs.
 
-| What you see | What it is | What to do |
-| --- | --- | --- |
-| The installer stops with red text | It says which step; the details are in `~/huxley-install.log` | Do what it says, run the command again |
-| _"OpenAI doesn't know this key"_ | The key was copied wrong or deleted | Make a new one on [the keys page](https://platform.openai.com/api-keys), `huxley-users key` |
-| _"the account has no credit"_, or the app says so | OpenAI is prepaid | [Add credit](https://platform.openai.com/settings/organization/billing), wait a minute, `huxley-users key --check` |
-| The phone can't open the link | A new address can take 10 minutes to work everywhere | Wait. Then `sudo tailscale funnel status` should show the address and `127.0.0.1:8790` |
-| The app says _"No microphone on this address"_ | The page was opened without https | Open the personal link, the one starting with `https://` |
-| The app says _"Mic access denied"_ | The phone's browser was told no | iPhone: tap **aA** in Safari's address bar > Website Settings > Microphone > Allow. Android: the icon left of the address > Permissions |
-| _"Huxley reached its spending limit for this month"_ | The monthly limit | It comes back on the 1st, or raise it (above) |
-| It takes a while to answer, or cuts out | The Pi or its Wi-Fi is struggling | A network cable on the Pi helps most |
-| It hears you but doesn't remind you | Reminders are spoken by the open app | Keep the app open on the phone or tablet that should say it |
+| What you see                                         | What it is                                                    | What to do                                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| The installer stops with red text                    | It says which step; the details are in `~/huxley-install.log` | Do what it says, run the command again                                                                                                  |
+| _"OpenAI doesn't know this key"_                     | The key was copied wrong or deleted                           | Make a new one on [the keys page](https://platform.openai.com/api-keys), `huxley-users key`                                             |
+| _"the account has no credit"_, or the app says so    | OpenAI is prepaid                                             | [Add credit](https://platform.openai.com/settings/organization/billing), wait a minute, `huxley-users key --check`                      |
+| The phone can't open the link                        | A new address can take 10 minutes to work everywhere          | Wait. Then `sudo tailscale funnel status` should show the address and `127.0.0.1:8790`                                                  |
+| The app says _"No microphone on this address"_       | The page was opened without https                             | Open the personal link, the one starting with `https://`                                                                                |
+| The app says _"Mic access denied"_                   | The phone's browser was told no                               | iPhone: tap **aA** in Safari's address bar > Website Settings > Microphone > Allow. Android: the icon left of the address > Permissions |
+| _"Huxley reached its spending limit for this month"_ | The monthly limit                                             | It comes back on the 1st, or raise it (above)                                                                                           |
+| It takes a while to answer, or cuts out              | The Pi or its Wi-Fi is struggling                             | A network cable on the Pi helps most                                                                                                    |
+| It hears you but doesn't remind you                  | Reminders are spoken by the open app                          | Keep the app open on the phone or tablet that should say it                                                                             |
 
-Still stuck? What Huxley says about itself:
-
-```bash
-journalctl --user -u huxley-front -n 50 -o cat
-```
+Still stuck? Ask Huxley what's wrong with someone's Huxley, then what it has been doing:
 
 ```bash
 huxley-users show <id>
 ```
 
-and [open an issue](https://github.com/ma-r-s/Huxley/issues) with what you find. Neither shows your key or a link; they do show names.
+```bash
+huxley-users logs <id>
+```
+
+The part every phone goes through first:
+
+```bash
+journalctl --user -u huxley-front -n 50 -o cat
+```
+
+If that says _"insufficient permissions"_ (your user isn't in the `adm` group, as the Pi's first user is):
+
+```bash
+sudo journalctl _SYSTEMD_USER_UNIT=huxley-front.service -n 50 -o cat
+```
+
+and [open an issue](https://github.com/ma-r-s/Huxley/issues) with what you find. None of them shows your key or a link; they do show names.
 
 ## Removing it
 
@@ -133,24 +175,55 @@ Your books in `~/huxley-books` stay. Delete the key at OpenAI too.
 
 ## Your own https address
 
-If something already gives this computer an https address (a Cloudflare tunnel, Caddy or nginx with a domain), point it at `http://127.0.0.1:8790`, WebSockets included, and install without Tailscale:
+Tailscale is the easy way. If you have a domain of your own, you can use it instead: send `https://huxley.example.com` (your name for it) to `http://127.0.0.1:8790` on the Pi, WebSockets included, then install with the address:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | HUXLEY_ADDRESS=https://huxley.example.com bash
 ```
 
-The same command with a new address moves an existing install. Forward only port 8790, never a person's own port.
+The same command with a new address moves an existing install. Send only port 8790 out, never a person's own port.
+
+**With Caddy**, when your router can forward ports 80 and 443 to the Pi and the domain points at your home's address. Caddy gets the certificate and passes WebSockets through by itself:
+
+```bash
+sudo apt install caddy
+```
+
+```bash
+printf 'huxley.example.com {\n\treverse_proxy 127.0.0.1:8790\n}\n' | sudo tee /etc/caddy/Caddyfile && sudo systemctl reload caddy
+```
+
+**With a Cloudflare tunnel**, when the domain is on Cloudflare: no router changes. [Install cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), then:
+
+```bash
+cloudflared tunnel login && cloudflared tunnel create huxley && cloudflared tunnel route dns huxley huxley.example.com
+```
+
+and in `~/.cloudflared/config.yml` (the credentials file is the one `create` printed):
+
+```yaml
+tunnel: huxley
+credentials-file: /home/pi/.cloudflared/<the id it printed>.json
+ingress:
+  - hostname: huxley.example.com
+    service: http://127.0.0.1:8790
+  - service: http_status:404
+```
+
+```bash
+sudo cloudflared --config ~/.cloudflared/config.yml service install
+```
 
 ## What it puts where
 
-| | |
-| --- | --- |
-| `~/huxley` | The code. Don't edit it: an update stops if you did |
-| `~/huxley-people/<id>` | One person: settings (`person.yaml`), conversations, reminders, skills' keys, logs. Back this up |
-| `~/huxley-books` | Audiobooks, shared by everyone |
-| `~/.config/huxley-front` | `front.toml` (settings), `openai.env` (your key, readable only by you), `skills.txt` (skills you added) |
-| `~/.local/share/huxley-front` | Who has access, what it cost. Back this up too |
-| `~/.config/systemd/user/huxley-*` | The services that start it with the computer |
+|                                   |                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `~/huxley`                        | The code. Don't edit it: an update stops if you did                                                     |
+| `~/huxley-people/<id>`            | One person: settings (`person.yaml`), conversations, reminders, skills' keys, logs. Back this up        |
+| `~/huxley-books`                  | Audiobooks, shared by everyone                                                                          |
+| `~/.config/huxley-front`          | `front.toml` (settings), `openai.env` (your key, readable only by you), `skills.txt` (skills you added) |
+| `~/.local/share/huxley-front`     | Who has access, what it cost. Back this up too                                                          |
+| `~/.config/systemd/user/huxley-*` | The services that start it with the computer                                                            |
 
 Plus uv, bun, Tailscale and some system packages (the list is `PACKAGES` in [install.sh](../install.sh)), and the command `huxley-users`.
 

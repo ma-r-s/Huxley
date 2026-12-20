@@ -68,3 +68,15 @@ async def test_reserved_keys_do_not_crash_and_skills_get_raw_data() -> None:
 
 def test_unreserved_keys_pass_through() -> None:
     assert client_event_log_fields({"tag": "a", "line": "b"}) == {"tag": "a", "line": "b"}
+
+
+def test_a_position_is_logged_as_present_never_its_value() -> None:
+    """T1.71: the watch's `location` answer; any event, any of these names."""
+    fields = client_event_log_fields(
+        {"id": "q1", "lat": "4.141900", "lng": "-73.633900", "accuracy_m": "12"}
+    )
+    assert fields == {"id": "q1", "lat": "private", "lng": "private", "accuracy_m": "12"}
+    assert client_event_log_fields({"latitude": 4.1, "longitude": -73.6}) == {
+        "latitude": "private",
+        "longitude": "private",
+    }

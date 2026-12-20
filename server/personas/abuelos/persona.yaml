@@ -1142,6 +1142,19 @@ skills:
     # next chapter, so a nap doesn't spend the month's hours or lose the
     # place. 0 turns it off.
     book_sleep_minutes: 60
+    # What he asks for most (his presses, 2026-12-13..19), so the model
+    # hears the names right: Nelson Ned was searched as "Menudo".
+    usual_music:
+      - Los Panchos
+      - Leo Dan
+      - Nelson Ned
+      - Garzón y Collazos
+      - Silva y Villalba
+      - Pueblito viejo
+      - Los guaduales
+      - Feria de Manizales
+      - San Pedro en El Espinal
+      - Miseria
     sounds_path: ../../_shared/sounds
     start_sound: radio_start
 

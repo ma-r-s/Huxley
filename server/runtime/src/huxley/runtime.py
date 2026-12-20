@@ -1407,9 +1407,6 @@ class Runtime:
                 if app is not None
                 else None
             ),
-            # What only the owner can fix (T1.69, T1.75): what the client
-            # shows, for the owner's tools (`huxley-users show`).
-            "problem": app.problem if app is not None else None,
             "skills": self._skills_health(app),
             "injects_waiting": waiting,
             "oldest_inject_wait_s": oldest_wait_s,

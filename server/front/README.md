@@ -4,7 +4,7 @@ The front door for people trying Huxley from their phones (T1.60): invites peopl
 
 ```
 huxley-front [--config ~/.config/huxley-front/front.toml]   # serve (127.0.0.1:8790; the People page on admin_bind:8791 if set)
-huxley-users --help                                          # people: add, link, list, set, revoke, wipe, spend, feedback
+huxley-users --help                                          # people: add, link, list, show, logs, set, revoke, wipe (--help-all: walkies, Spotify, servers elsewhere)
 ```
 
 | Module      | What it does                                                                                                |

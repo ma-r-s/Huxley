@@ -12,10 +12,10 @@
     huxley-users show alex-kim [--json] everything about one person: running, settings, money, problems
     huxley-users restart alex-kim [--now] [--wait MIN]   once they aren't using it (--now: at once)
     huxley-users logs alex-kim [-n 40] [-f] [--raw]       their Huxley's log, one readable line per event
-    huxley-users console grandpa info | -                 a line on their walkie's console (-: from stdin)
-    huxley-users firmware grandpa [status|offer V [--force]|withdraw|receive [--offer]]
-    huxley-users wifi grandpa list | forget NAME | add NAME [--password-stdin] [--yes]
-    huxley-users spotify grandpa status | restart [--dry-run]
+    huxley-users console alex-kim info | -                 a line on their walkie's console (-: from stdin)
+    huxley-users firmware alex-kim [status|offer V [--force]|withdraw|receive [--offer]]
+    huxley-users wifi alex-kim list | forget NAME | add NAME [--password-stdin] [--yes]
+    huxley-users spotify alex-kim status | restart [--dry-run]
     huxley-users set alex-kim daily=2 persona_at_boot=true env.HUXLEY_X=1 [--yes] [--dry-run] [--now]
                                         prints the plan and the undo; recorded (history); null unsets
     huxley-users edit alex-kim          their person file in $EDITOR, then like set
@@ -34,10 +34,10 @@
     huxley-users busy [ID] [--ring edge|stable] [-v] [--wait MIN]
                                         who is using their Huxley now; exit 3 if anyone
                                         is, 4 if a person file doesn't read
-    huxley-users parity grandpa --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V] [--unit F]
+    huxley-users parity alex-kim --persona-dir DIR --env FILE [--also-env FILE] [--assume K=V] [--unit F]
                                         render them into a scratch directory from their person
                                         file and list what differs from what they run (names only)
-    huxley-users adopt grandpa --name N --logs DIR --port 8765 --timezone TZ
+    huxley-users adopt alex-kim --name N --logs DIR --port 8765 --timezone TZ
                                         list someone whose Huxley already runs on its own server:
                                         their spend and replies read from its log, nothing started
 
@@ -231,8 +231,9 @@ def cmd_add(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespa
     )
     if not args.here:
         print(
-            f"invited {person.id}: port {person.port}, ${person.daily_usd:g}/day, "
-            f"${person.total_usd:g} in all; their Huxley starts when they join"
+            f"invited {person.id}: up to ${person.daily_usd:g} a day and "
+            f"${person.total_usd:g} in all, within everyone's "
+            f"${cfg.monthly_all_usd:g} a month; their Huxley starts when they join"
         )
     _print_link(cfg, person, token, here=args.here)
 
@@ -1024,14 +1025,39 @@ def cmd_parity(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
     print(f"{person.id}: the render matches what they run")
 
 
+# What `--help` shows: what someone with Huxley at home uses. The rest
+# (walkies, Spotify containers, servers elsewhere, scripts) is in
+# `--help-all`, the module docstring.
+SHORT_HELP = """`huxley-users`: the people who use this Huxley, and their phones.
+
+    huxley-users add [NAME]            someone new: a link to send them, and a QR code
+    huxley-users link NAME [--here]    another phone of someone already here (--here: it's next to you)
+    huxley-users list                  who, when they last used it, what it cost
+    huxley-users show NAME             everything about one person, and what's wrong if anything
+    huxley-users logs NAME [-f]        what their Huxley has been doing
+    huxley-users set NAME --daily 1    change a setting (it shows the plan and how to undo it)
+    huxley-users revoke NAME           sign them out everywhere and stop their Huxley (restore undoes it)
+    huxley-users wipe NAME --yes       delete them and everything of theirs
+    huxley-users key [--check]         a new OpenAI key, tried before it's saved
+
+A person is named by id, name or email. More commands, for walkies, Spotify and
+Huxleys that run elsewhere: huxley-users --help-all
+"""
+EVERYDAY = {
+    "add", "key", "link", "revoke", "restore", "wipe", "set", "edit", "history",
+    "list", "spend", "feedback", "show", "restart", "logs",
+}  # fmt: skip
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="huxley-users",
-        description=__doc__,
+        description=SHORT_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--help-all", action="store_true", help="every command, not just these")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     add = sub.add_parser("add", help="invite someone")
     add.add_argument("name", nargs="?", help="a hint: they type their own name when they join")
@@ -1237,10 +1263,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     par.add_argument("--person-file", type=Path, help="a draft person file (default: theirs)")
     par.set_defaults(func=cmd_parity)
+    # Listed only by --help-all (they all still work).
+    sub._choices_actions = [a for a in sub._choices_actions if a.dest in EVERYDAY]
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if "--help-all" in (sys.argv[1:] if argv is None else argv):
+        print(__doc__)
+        return 0
     args = build_parser().parse_args(argv)
     cfg = load_config(args.config)
     db = Database(cfg.db_path)

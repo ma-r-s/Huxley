@@ -36,6 +36,7 @@ targets:
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKWatchOnly: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Huxley listens only when you ask: while you hold the screen, or after a Double Tap."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Huxley asks where you are only when you order a ride, to set the pickup."
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "4"
         SDKROOT: watchos
@@ -54,6 +55,7 @@ targets:
         WKApplication: true
         WKWatchOnly: true
         NSMicrophoneUsageDescription: "Huxley listens only when you ask: while you hold the screen, or after a Double Tap."
+        NSLocationWhenInUseUsageDescription: "Huxley asks where you are only when you order a ride, to set the pickup."
         WKBackgroundModes: [audio]
         UIAppFonts: [InstrumentSerif-Italic.ttf]
         CFBundleURLTypes:

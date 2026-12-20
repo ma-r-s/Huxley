@@ -23,7 +23,9 @@ public enum ServerMessage: Equatable, Sendable {
     case streamStarted(id: String, label: String?)
     case streamEnded(id: String)
     case pong(ts: Double)
-    case serverEvent(String)
+    /// A skill's event (`ctx.emit_server_event`) and its data: string values as they are,
+    /// numbers as strings, anything else (booleans, objects, lists, null) dropped.
+    case serverEvent(String, [String: String])
     /// huxley-front's own word about the person's Huxley (waking, signed out, over quota).
     case front(FrontMessage)
     case other(String)
@@ -121,10 +123,25 @@ public enum ServerMessage: Equatable, Sendable {
         case "front":
             return .front(FrontMessage(state: obj["state"] as? String ?? "", message: obj["message"] as? String))
         case "server_event":
-            return .serverEvent(obj["event"] as? String ?? "")
+            return .serverEvent(obj["event"] as? String ?? "", strings(obj["data"]))
         default:
             return .other(type)
         }
+    }
+
+    /// An event's data as strings: strings kept, numbers written out, the rest dropped.
+    static func strings(_ raw: Any?) -> [String: String] {
+        guard let dict = raw as? [String: Any] else { return [:] }
+        var out: [String: String] = [:]
+        for (key, value) in dict {
+            if let text = value as? String {
+                out[key] = text
+            } else if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+                // JSON true/false also arrive as NSNumber: they are not numbers here.
+                out[key] = number.stringValue
+            }
+        }
+        return out
     }
 }
 

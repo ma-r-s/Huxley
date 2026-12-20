@@ -6,6 +6,7 @@ members = [
     "server/skills/audiobooks",
     "server/skills/telegram",
     "server/skills/whatsapp",
+    "server/skills/rides",
     "server/skills/news",
     "server/skills/radio",
     "server/skills/search",
@@ -27,6 +28,7 @@ huxley-messaging = { workspace = true }
 huxley-skill-audiobooks = { workspace = true }
 huxley-skill-telegram = { workspace = true }
 huxley-skill-whatsapp = { workspace = true }
+huxley-skill-rides = { workspace = true }
 huxley-skill-news = { workspace = true }
 huxley-skill-radio = { workspace = true }
 huxley-skill-search = { workspace = true }
@@ -71,6 +73,7 @@ known-first-party = [
     "huxley_skill_audiobooks",
     "huxley_skill_telegram",
     "huxley_skill_whatsapp",
+    "huxley_skill_rides",
     "huxley_skill_news",
     "huxley_skill_radio",
     "huxley_skill_search",
@@ -101,5 +104,6 @@ module = [
     "dateutil.*",
     "opuslib_next.*",  # no type hints; wrapped by huxley.server.opus_codec
     "lxml.*",  # no type hints; the search skill's page extraction (T1.48)
+    "playwright.*",  # only with the rides skill's `web` extra (T1.71)
 ]
 ignore_missing_imports = true

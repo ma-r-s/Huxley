@@ -18,6 +18,8 @@ A user enabled with this skill must be able to:
 
 ## Content format
 
+> **What works today**: one audio file is one book, its file name the title and its folder the author (`Author/Title.m4b`). The MP3-folder-with-sidecar format below is designed, not built: each of those MP3s plays as a book of its own. Metadata inside the file isn't read yet either ([Current state](#current-state)).
+
 ### Preferred — M4B
 
 Single file per book. AAC audio inside an MP4 container with:

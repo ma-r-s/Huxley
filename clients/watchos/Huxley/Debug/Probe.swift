@@ -255,6 +255,9 @@
                 HStack(spacing: 14) {
                     MarkCircle(fullColor: true).frame(width: 50, height: 50)
                     MarkCircle(fullColor: false).frame(width: 50, height: 50)
+                    // Light: the face's own dark well behind it.
+                    MarkLetter(size: 38, coral: true).frame(width: 50, height: 50)
+                        .background(Color(white: 0.11), in: Circle())
                 }
                 MarkLetter(size: 30)
                 MarkRow()

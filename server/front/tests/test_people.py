@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import stat
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 
-from huxley_front.config import FrontConfig, PersonaOffer
+from huxley_front.config import FrontConfig, PersonaOffer, host_timezone
 from huxley_front.people import render_person, slug
 from tests.conftest import add
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from huxley_front.db import Database
 
 
@@ -49,6 +52,56 @@ def test_no_timezone_keeps_the_persona(cfg: FrontConfig, db: Database) -> None:
     render_person(cfg, person)
     chief = _persona(cfg, person.id, "chief")
     assert chief["timezone"] == "America/New_York"
+
+
+def test_no_timezone_takes_the_servers(cfg: FrontConfig, db: Database) -> None:
+    # Mario's Huxley ran in New York (Chief's own) from Colombia: added
+    # before the apps sent a zone, and he only uses the watch (2026-12-20).
+    cfg = replace(cfg, timezone="Europe/Madrid")
+    person = add(db, timezone=None)
+    root = render_person(cfg, person)
+    chief = _persona(cfg, person.id, "chief")
+    skills = chief["skills"]
+    assert isinstance(skills, dict)
+    assert chief["timezone"] == "Europe/Madrid"
+    assert skills["reminders"]["timezone"] == "Europe/Madrid"
+    assert skills["news"]["location"] == "Madrid"
+    assert "TZ=Europe/Madrid" in (root / "huxley.env").read_text()
+
+
+def test_their_own_timezone_wins_over_the_servers(cfg: FrontConfig, db: Database) -> None:
+    cfg = replace(cfg, timezone="Europe/Madrid")
+    person = add(db, timezone="America/Los_Angeles")
+    root = render_person(cfg, person)
+    assert _persona(cfg, person.id, "chief")["timezone"] == "America/Los_Angeles"
+    assert "TZ=America/Los_Angeles" in (root / "huxley.env").read_text()
+
+
+def _etc(tmp_path: Path, *, timezone: str | None = None, localtime: str | None = None) -> Path:
+    etc = tmp_path / "etc"
+    etc.mkdir(parents=True)
+    if timezone is not None:
+        (etc / "timezone").write_text(timezone + "\n")
+    if localtime is not None:
+        (etc / "localtime").symlink_to(localtime)
+    return etc
+
+
+def test_the_servers_zone_from_the_system(tmp_path: Path) -> None:
+    pi = _etc(tmp_path, timezone="America/Bogota")
+    assert host_timezone(pi, env={}) == "America/Bogota"
+    assert host_timezone(pi, env={"TZ": ":Europe/Madrid"}) == "Europe/Madrid"
+
+
+def test_the_servers_zone_from_where_localtime_points(tmp_path: Path) -> None:
+    mac = _etc(tmp_path, localtime="/var/db/timezone/zoneinfo/America/Bogota")
+    assert host_timezone(mac, env={}) == "America/Bogota"
+
+
+def test_a_server_on_utc_has_no_zone(tmp_path: Path) -> None:
+    cloud = _etc(tmp_path, timezone="Etc/UTC", localtime="/usr/share/zoneinfo/UTC")
+    assert host_timezone(cloud, env={"TZ": "UTC"}) is None
+    assert host_timezone(_etc(tmp_path / "x", timezone="Not/AZone"), env={}) is None
 
 
 def test_files_and_modes(cfg: FrontConfig, db: Database) -> None:

@@ -64,12 +64,13 @@ ALLOWED = frozenset(
 )
 # A press that would start the model talking: refused past the allowance.
 GATED = frozenset({"ptt_start", "wake_word"})
-# The app's own telemetry (clients/pwa), and `system.volume`: a watch's
-# Crown level, so "louder" steps from it (it only records the level).
+# The app's own telemetry (clients/pwa), `system.volume`: a watch's
+# Crown level, so "louder" steps from it (it only records the level), and
+# `location`: the watch's answer to `location.wanted` (T1.71, rides).
 # Other skill events (`system.battery` makes the model speak) and the
 # hardware contract (`device.hello`) are not the app's to send.
 CLIENT_EVENT_RE = re.compile(
-    r"^(front\.[a-z_.]{1,40}|mic_[a-z_]{1,40}|playback_[a-z_]{1,40}|device|system\.volume"
+    r"^(front\.[a-z_.]{1,40}|mic_[a-z_]{1,40}|playback_[a-z_]{1,40}|device|system\.volume|location"
     r"|foreground_reconnect|ptt_press|ptt_released_during_mic_open"
     r"|ptt_hangup_no_silence_timer|silence_timer_cancelled|call_mic_recovered"
     r"|native_play_failed)$"
@@ -187,6 +188,10 @@ class Call:
         self.audio_pending = 0.0
         self.audio_seconds = 0.0
         self.waited_ms = 0
+        # T1.72: payloads of their Huxley's pings sent on to the app, waiting
+        # for the app's pong. Their Huxley counts a turn as heard when its
+        # ping is answered, so only the app's own pong may answer it.
+        self.pings: list[bytes] = []
 
     # -- helpers ----------------------------------------------------------
 
@@ -328,11 +333,25 @@ class Call:
                     self.inbox.put_nowait(msg.data)
                 elif msg.type == WSMsgType.BINARY:
                     self.drop("binary")
+                elif msg.type == WSMsgType.PING:
+                    await self.ws.pong(msg.data)
+                elif msg.type == WSMsgType.PONG:
+                    await self.pass_pong(msg.data)
                 elif msg.type == WSMsgType.ERROR:
                     break
         finally:
             self.client_gone.set()
             self.inbox.put_nowait(None)
+
+    async def pass_pong(self, payload: bytes) -> None:
+        """The app answered a ping: their Huxley's (passed on), or the
+        front's own heartbeat (no payload), which stays here."""
+        if payload not in self.pings:
+            return
+        self.pings.remove(payload)
+        if self.up is not None and not self.up.closed:
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await self.up.pong(payload)
 
     async def connect_upstream(self) -> aiohttp.ClientWebSocketResponse | None:
         person = self.person
@@ -365,7 +384,9 @@ class Call:
                         url,
                         headers=headers,
                         max_msg_size=8 * 1024 * 1024,
-                        autoping=True,
+                        # T1.72: their Huxley's pings go to the app (up_to_client)
+                        # and only the app's pong answers them.
+                        autoping=False,
                         timeout=aiohttp.ClientWSTimeout(ws_close=5.0),
                     ),
                     timeout=HANDSHAKE_S,
@@ -482,8 +503,29 @@ class Call:
         return True
 
     async def with_settings(self, kind: str, obj: dict[str, Any], data: str) -> str:
-        """Turning a skill on sends its usual settings along (skills.starting_config)."""
+        """Turning a skill on sends its usual settings along (skills.starting_config);
+        a save keeps what the form doesn't show (skills.saved_config)."""
         name = obj.get("skill")
+        sent = obj.get("config")
+        if kind == "set_skill_config" and isinstance(name, str) and isinstance(sent, dict):
+            try:
+                config = await asyncio.to_thread(
+                    skills.saved_config, self.front.cfg, self.person, self.persona, name, sent
+                )
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                logger.warning(
+                    "front.skills.no_settings",
+                    person=self.person.id,
+                    skill=name[:40],
+                    error=f"{type(exc).__name__}: {exc}"[:200],
+                )
+                return data
+            kept = sorted(set(config) - set(sent))
+            if kept:
+                logger.info(
+                    "front.skills.save_kept", person=self.person.id, skill=name[:40], kept=kept
+                )
+            return json.dumps({"type": "set_skill_config", "skill": name, "config": config})
         if (
             kind != "set_skill_enabled"
             or obj.get("enabled") is not True
@@ -515,6 +557,14 @@ class Call:
                     await self.ws.send_str(msg.data)
                 elif msg.type == WSMsgType.BINARY:
                     await self.ws.send_bytes(msg.data)
+                elif msg.type == WSMsgType.PING:
+                    # Kept until the app's pong; a few at most (websockets
+                    # pings every 20 s and gives up after 20 s).
+                    self.pings = [*self.pings[-7:], msg.data]
+                    await self.ws.ping(msg.data)
+                    continue
+                elif msg.type == WSMsgType.PONG:
+                    continue
                 elif msg.type == WSMsgType.ERROR:
                     break
                 self.frames_out += 1
@@ -574,7 +624,9 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
             origin=origin_seen(request),
         )
         return web.Response(status=403, text="forbidden\n")
-    ws = web.WebSocketResponse(max_msg_size=MAX_TEXT, heartbeat=25.0)
+    # autoping off: the app's pongs are read (Call.read_client) so their
+    # Huxley's pings are answered by the app, not by the front (T1.72).
+    ws = web.WebSocketResponse(max_msg_size=MAX_TEXT, heartbeat=25.0, autoping=False)
     await ws.prepare(request)
     session = front.session_token(request)
     person, reason = front.db.session_person(session)

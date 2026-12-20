@@ -11,13 +11,13 @@ It tells you the weather and the news, looks things up, plays the radio and audi
 - **A Raspberry Pi 4 or 5** with 2 GB of memory or more, running [Raspberry Pi OS (64-bit)](https://www.raspberrypi.com/software/), connected to the internet. Any computer with Debian or Ubuntu that stays on works too.
 - **An OpenAI account with some credit.** Huxley's voice is OpenAI's, and you pay them for what you use: about half a cent an answer. $5 is plenty to start.
 - **A phone.** iPhone or Android: nothing to install on it.
-- **A free [Tailscale](https://tailscale.com) account.** It gives your Pi the secure address your phone needs. You can make one during the install.
+- **A free [Tailscale](https://tailscale.com) account.** It gives your Pi the secure address your phone needs, and you can make one during the install. Your phone doesn't need Tailscale. (Already have a domain and a web server? [Skip Tailscale](./docs/self-hosting.md#your-own-https-address).)
 
 About 15 minutes, most of it waiting.
 
 ## Install it
 
-**1.** On the Raspberry Pi, open the **Terminal** (or connect to it with `ssh`). Paste this and press Enter:
+**1.** On the Raspberry Pi, open the **Terminal**. Or, from another computer, connect to it: on a Mac open Terminal, on Windows open PowerShell, and type `ssh pi@raspberrypi.local` (with the user name and computer name you chose when you set up the Pi). Then paste this and press Enter:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | bash
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/ma-r-s/Huxley/main/install.sh | bas
 | It asks for                  | What to do                                                                                                                                                                                                                                                |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Your OpenAI key              | Add credit on [OpenAI's billing page](https://platform.openai.com/settings/organization/billing), create a key on the [keys page](https://platform.openai.com/api-keys), paste it. It is tried right away, so a wrong key or an empty account shows here. |
-| Your Tailscale sign-in       | Open the link it shows, on any device, and sign in. If a second link appears, open it and press **Enable**.                                                                                                                                               |
+| Your Tailscale sign-in       | Open the link it shows, on any device, and sign in. If a second link appears, open it and press **Enable**: that turns on Funnel, which lets your phone reach the Pi from anywhere. Only people you send a personal link can use your Huxley.             |
 | Your name                    | What Huxley calls you.                                                                                                                                                                                                                                    |
 | The most to spend in a month | Huxley stops answering when it gets there, until the next month. Press Enter for $10.                                                                                                                                                                     |
 
@@ -40,7 +40,7 @@ If something doesn't go like this, run the same command again: it continues wher
 
 ## Choose what it can do
 
-In the app, tap **Skills** at the top. Tap one to turn it on or off; it's ready in a few seconds.
+In the app, tap **Skills** at the top, then a skill, then its switch. It's ready in a few seconds. Settings, like a key, can be filled in before or after.
 
 | Skill                                              | What it does                                  | What it needs                                                                     |
 | -------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -50,7 +50,7 @@ In the app, tap **Skills** at the top. Tap one to turn it on or off; it's ready 
 | **Reminders**                                      | At a day and time, once or repeating          | The app open, to hear them                                                        |
 | **System**                                         | The time, the volume                          | Nothing                                                                           |
 | **Radio**                                          | Comes with seven stations                     | Nothing                                                                           |
-| **Audiobooks**                                     | Reads your books, remembers where you stopped | Your audio files in the Pi's `huxley-books` folder                                |
+| **Audiobooks**                                     | Reads your books, remembers where you stopped | Book files copied to the Pi ([how](./docs/self-hosting.md#audiobooks))            |
 | **Stocks**                                         | Stock prices                                  | A [free key](https://www.alphavantage.co/support/#api-key), pasted in the app     |
 | **Spotify**, **Telegram**, **WhatsApp**, **Phone** | Music, messages, calls, your phone's battery  | [More setup](./docs/self-hosting.md#skills-that-need-an-account), in the terminal |
 

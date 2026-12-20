@@ -54,17 +54,17 @@ _CONFIG_SCHEMA: dict[str, Any] = {
             "format": "secret",
             "title": "Alpha Vantage API key",
             "x-huxley:help": (
-                "Get a free key at https://www.alphavantage.co/support/#api-key "
-                "(no credit card; long-lived; 25 requests/day on the free tier)."
+                "Free, no credit card: get one at alphavantage.co/support/#api-key. "
+                "It answers up to 25 questions a day."
             ),
         },
         "watchlist": {
             "type": "array",
             "items": {"type": "string"},
-            "title": "Default watchlist",
+            "title": "Your stocks",
             "x-huxley:help": (
-                "Ticker symbols to summarize when the user asks "
-                '\'how\'s my watchlist\'. Example: `["AAPL", "MSFT", "GOOG"]`.'
+                "Ticker symbols, separated by commas, like AAPL, MSFT. "
+                "It goes through these when you ask how your stocks are doing."
             ),
             "default": [],
         },
@@ -74,9 +74,8 @@ _CONFIG_SCHEMA: dict[str, Any] = {
             "default": "USD",
             "title": "Display currency",
             "x-huxley:help": (
-                "Currency to mention in the spoken response. Alpha Vantage "
-                "always returns USD; this is a presentation hint only — no "
-                "FX conversion happens today."
+                "Prices come in US dollars and aren't converted: "
+                "leave this on USD unless you only want it said differently."
             ),
         },
     },

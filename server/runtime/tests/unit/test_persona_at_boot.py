@@ -371,14 +371,12 @@ class TestHealthFields:
         connected: bool,
         state: str = "CONVERSING",
         waiting: tuple[int, float | None] = (0, None),
-        problem: str | None = None,
     ) -> Any:
         return SimpleNamespace(
             provider=SimpleNamespace(is_connected=connected),
             state_machine=SimpleNamespace(state=SimpleNamespace(name=state)),
             coordinator=SimpleNamespace(waiting_summary=lambda: waiting),
             persona=SimpleNamespace(data_dir=Path("/x/personas/abuelos/data")),
-            problem=problem,
             skill_registry=SimpleNamespace(
                 skill_names=["audiobooks", "reminders"], disabled_skill_names=["telegram"]
             ),
@@ -407,15 +405,6 @@ class TestHealthFields:
         }
         assert health["injects_waiting"] == 0
         assert health["oldest_inject_wait_s"] is None
-        assert health["problem"] is None
-
-    def test_a_problem_only_the_owner_can_fix_shows(self) -> None:
-        """T1.75: the owner's tools see what the client shows, for every
-        person's Huxley (`huxley-users show`), not only huxley-watch's."""
-        runtime = Runtime(Settings(openai_api_key="test-key"))
-        runtime._installed_skills = []
-        runtime.current_app = self._app(connected=False, state="IDLE", problem="config")
-        assert runtime._get_health()["problem"] == "config"
 
     def test_turns_waiting_for_a_listener_show(self) -> None:
         """T1.44: a reminder nobody has heard for a while is worth an alert

@@ -211,7 +211,8 @@ owner_name = "$name"
 # The most everyone together may spend at OpenAI in a calendar month, in
 # dollars. Huxley stops answering there until the month turns.
 monthly_all_usd = $limit.0
-# What a new person may use a day and in all. To change someone:
+# What one new person may use a day, and in all their time (1000: no
+# limit of its own, the monthly one above comes first). To change someone:
 #   huxley-users set NAME --daily 1
 daily_usd = $limit.0
 total_usd = 1000.0

@@ -41,6 +41,18 @@ import Testing
         #expect(ServerMessage.decode("not json") == .other("unreadable"))
     }
 
+    @Test func decodesServerEventsWithTheirData() {
+        let text =
+            #"{"type":"server_event","event":"location.wanted","data":{"id":"q-7","n":12,"f":1.5,"neg":-73.6339,"b":true,"o":{"x":1},"l":[1],"z":null}}"#
+        #expect(
+            ServerMessage.decode(text)
+                == .serverEvent("location.wanted", ["id": "q-7", "n": "12", "f": "1.5", "neg": "-73.6339"]))
+        // No data, or data that isn't an object: the event alone.
+        #expect(ServerMessage.decode(#"{"type":"server_event","event":"ota.accept"}"#) == .serverEvent("ota.accept", [:]))
+        #expect(
+            ServerMessage.decode(#"{"type":"server_event","event":"x","data":[1,2]}"#) == .serverEvent("x", [:]))
+    }
+
     @Test func encodesWhatTheFrontForwards() {
         #expect(ClientMessage.pttStart.json == #"{"type":"ptt_start"}"#)
         #expect(ClientMessage.audio(Data([1, 2])).json == #"{"type":"audio","data":"AQI="}"#)
