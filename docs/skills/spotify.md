@@ -25,6 +25,29 @@ title by the same artist) are skipped. A mixed (`any`) search puts the
 best section first: a song beats an album beats a playlist beats an
 artist, and an artist wins only when the query is its exact name.
 
+**"Another record" is an album he hasn't just heard.** An `album`
+search that names only the artist ("cambia el disco" while Los Panchos
+plays: `Los Panchos`, `album`) asks Spotify for 8 albums and plays the
+first by that artist (the whole name, or one of an album's
+comma-separated artists: a tribute band doesn't count) that isn't
+playing now and wasn't started here lately (the last 6); all heard, the
+one heard longest ago. Albums just heard go last among the
+`alternatives`. A named album
+("Caminemos Los Panchos") plays as asked. Logged as
+`spotify.album_rotated` (picked, skipped). Before this (2026-12-15) the
+top result came back each time: the same album three times in seven
+asks, once while it was playing.
+
+**The persona can name the music its person usually asks for**
+(`usual_music`). The names go into `play_music`'s description: a name
+heard as no name at all that sounds almost like one of them is passed
+spelled right; a real name heard clearly, or one after a correction,
+stays as it sounded (a list of names easily becomes the model's guess,
+2026-10-12). A bad entry (YAML reads a song called "No" as false) is
+skipped with `spotify.usual_music_skipped`, never fatal. Before (2026-12-15..18) Nelson
+Ned was searched as "Nelson McLean", "Menudo" and "Nelson Velasquez"
+before it played.
+
 **A song (`kind: track`) is matched by how its title sounds.** Spoken
 English titles reach the tool garbled while the artist survives
 ("Weird Fishes de Radiohead" searched as "irfixes Radiohead"; Spotify
@@ -412,6 +435,7 @@ Persona's `skills.spotify` block (all optional):
 | `patience_minutes` | `30`                  | How long paused music waits to come back               |
 | `book_sleep_minutes` | `60`                | No press this long: a book pauses at the next chapter (0: off) |
 | `book_hours_per_month` | (none)            | The device account's audiobook hours, if known: a refusal near it is "hours" |
+| `usual_music`      | `[]`                  | Artists and songs the person usually asks for: told to the model so it hears them right |
 | `book_shelf`       | `../books/shelf.json` | The built shelf, relative to the persona data dir (absolute allowed); missing: open search |
 
 Secrets, in `<persona data>/secrets/spotify/values.json` (gitignored):

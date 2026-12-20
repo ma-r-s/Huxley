@@ -53,6 +53,7 @@ import json
 import os
 import re
 import time
+from collections import deque
 from datetime import timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -160,6 +161,10 @@ BOOKS_OFF_FOR_S = 10 * 60
 # Music that stopped this recently may be wanted back: seeing that a known
 # book still loads would restart its list from the first song.
 MUSIC_WAITS_S = 10 * 60
+# "Cambia el disco": albums started lately are skipped, out of this many
+# of the artist's albums Spotify answers with.
+RECENT_ALBUMS = 6
+ALBUMS_TO_PICK_FROM = 8
 # Paused from a Spotify app for this long: end the stream (free the speaker).
 PAUSED_GRACE_S = 3.0
 # A fresh start that goes idle this soon was refused, not finished: an
@@ -653,6 +658,12 @@ class SpotifySkill:
         self._books_off_at: float | None = None
         # When music last stopped streaming here (MUSIC_WAITS_S).
         self._music_stopped_at: float | None = None
+        # Albums started here, oldest first: "cambia el disco" picks one
+        # not among them (2026-12-15: the same album came back 3 times).
+        self._recent_albums: deque[str] = deque(maxlen=RECENT_ALBUMS)
+        # What this person usually asks for, from the persona: names the
+        # model would otherwise mishear ("Nelson Ned" as "Menudo").
+        self._usual_music: list[str] = []
         self._sleep_s = DEFAULT_SLEEP_MINUTES * 60
         self._hours_per_month: float | None = None
         self._language = "en"
@@ -696,6 +707,7 @@ class SpotifySkill:
         await self._current_shelf()
         await self._backfill_summaries()
         self._sleep_s = float(cfg.get("book_sleep_minutes", DEFAULT_SLEEP_MINUTES)) * 60
+        self._usual_music = await self._usual(cfg.get("usual_music"))
         hours = cfg.get("book_hours_per_month")
         self._hours_per_month = float(hours) if hours else None
 
@@ -761,7 +773,12 @@ class SpotifySkill:
         return [
             ToolDefinition(
                 name="play_music",
-                description=t["play_music"],
+                description=t["play_music"]
+                + (
+                    t["usual_music"].format(names="; ".join(self._usual_music))
+                    if self._usual_music
+                    else ""
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
@@ -907,14 +924,24 @@ class SpotifySkill:
             return await self._play_last()
         if self._search is None:
             return await self._fail("search_not_configured", query=query)
+        # An album by the artist's name alone is "another record": more
+        # of their albums, to pick one not just heard.
+        limit = ALBUMS_TO_PICK_FROM if kind == "album" else 3
         try:
-            found = await self._search.candidates(query, kind)
+            found = await self._search.candidates(query, kind, limit=limit)
         except SearchError as exc:
             await self._log().awarning("spotify.search_failed", query=query, error=str(exc))
             return await self._fail("search_failed", query=query)
         if not found:
             return await self._fail("not_found", query=query)
-        match, others = found[0], found[1:]
+        match = await self._another_album(query, found) if kind == "album" else found[0]
+        # Albums he just heard go last: "otro" names one of these.
+        rest = [m for m in found if m is not match]
+        others = sorted(rest, key=lambda m: m.uri in self._recent_albums)[:2]
+        if match.kind == "album":
+            if match.uri in self._recent_albums:
+                self._recent_albums.remove(match.uri)
+            self._recent_albums.append(match.uri)
         await self._log().ainfo(
             "spotify.play_requested",
             query=query,
@@ -941,6 +968,60 @@ class SpotifySkill:
             output=json.dumps(payload, ensure_ascii=False),
             side_effect=self._stream(start=match),
         )
+
+    async def _usual(self, raw: Any) -> list[str]:
+        """The persona's names, as text. A bad entry is skipped and logged,
+        never fatal: YAML reads a song called "No" as false, and a typo must
+        not take music and books away."""
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            await self._log().awarning("spotify.usual_music_ignored", reason="not_a_list")
+            return []
+        names = []
+        for item in raw:
+            text = str(item).strip() if isinstance(item, str | int | float) else ""
+            if text and not isinstance(item, bool):
+                names.append(text)
+            else:
+                await self._log().awarning("spotify.usual_music_skipped", item=repr(item))
+        return names
+
+    @staticmethod
+    def _names(artist: str) -> set[str]:
+        """An artist field and each of its comma-separated names, folded."""
+        return {fold(artist), *(fold(part) for part in artist.split(","))}
+
+    async def _another_album(self, query: str, found: list[Match]) -> Match:
+        """With only the artist named, an album of theirs not just heard:
+        the first not started here lately nor playing now, else the one
+        heard longest ago. A named album ("Caminemos") plays as asked."""
+        own = [
+            m
+            for m in found
+            if m.kind == "album" and m.artist and fold(query) in self._names(m.artist)
+        ]
+        if len(own) < 2:
+            return found[0]
+        heard = list(self._recent_albums)
+        current = self._client.state.context_uri if self._client is not None else None
+        if current:
+            heard.append(current)
+        fresh = [m for m in own if m.uri not in heard]
+        pick = (
+            fresh[0]
+            if fresh
+            else min(own, key=lambda m: max(i for i, u in enumerate(heard) if u == m.uri))
+        )
+        if pick is not found[0]:
+            await self._log().ainfo(
+                "spotify.album_rotated",
+                query=query,
+                picked=pick.title,
+                skipped=[m.title for m in own if m.uri in heard],
+                all_heard=not fresh,
+            )
+        return pick
 
     async def _play_last(self) -> ToolResult:
         """Music asked for with nothing named: continue the last music.
