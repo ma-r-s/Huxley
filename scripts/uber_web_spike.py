@@ -55,7 +55,8 @@ SIGNED_IN = 'button[aria-label="Open profile menu"]'
 # Signed out, Uber still draws the trip and lists the rides, but hides the
 # prices behind this box instead of redirecting to its sign-in page.
 PRICES_NEED_SIGN_IN = "Inicia sesión para ver"
-PRICED_OPTION = '[role="option"]:has-text("COP")'
+# Signed in, the page writes "$ 15.993"; Chrome in English wrote "14.958 COP".
+PRICE_TEXT = re.compile(r"\$\s?\d|\d\s?COP")
 CHALLENGE_WORDS = ("captcha", "robot", "verifica que eres", "verify you are")
 NOT_PLACES = (
     "Fija la ubicación",
@@ -63,7 +64,7 @@ NOT_PLACES = (
     "Buscar en otra ciudad",
     "Set location on map",
 )
-PRICE = re.compile(r"([\d.]+)\s*COP")
+PRICE = re.compile(r"\$\s?([\d.]+)|([\d.]+)\s?COP")
 MINUTES = re.compile(r"(\d+)\s*min\b")
 
 
@@ -121,7 +122,7 @@ def _parse_option(text: str) -> dict[str, Any]:
     minutes = MINUTES.search(text)
     return {
         "name": name,
-        "price_cop": int(price.group(1).replace(".", "")) if price else None,
+        "price_cop": int((price.group(1) or price.group(2)).replace(".", "")) if price else None,
         "pickup_min": int(minutes.group(1)) if minutes else None,
         "text": " | ".join(lines),
     }
@@ -130,7 +131,7 @@ def _parse_option(text: str) -> dict[str, Any]:
 def _ride_options(page: Page) -> list[dict[str, Any]]:
     """Waits for priced rides or Uber's sign-in box, whichever comes first (the
     map keeps polling, so the network never goes idle)."""
-    priced = page.locator(PRICED_OPTION)
+    priced = page.locator('[role="option"]').filter(has_text=PRICE_TEXT)
     box = page.get_by_text(PRICES_NEED_SIGN_IN)
     priced.or_(box).first.wait_for(timeout=20000)
     if box.count() and not priced.count():
@@ -150,7 +151,7 @@ def _search(page: Page, query: str, steps: dict[str, float]) -> list[str]:
     options.filter(has_text=first_word).first.wait_for(timeout=10000)
     steps["search_suggestions_s"] = time.monotonic() - mark
     texts = [t.replace("\n", " | ") for t in options.all_inner_texts()]
-    places = [t for t in texts if "COP" not in t and not t.startswith(NOT_PLACES)]
+    places = [t for t in texts if not PRICE_TEXT.search(t) and not t.startswith(NOT_PLACES)]
     if not places:
         raise StopError("no_place", query)
     mark = time.monotonic()
