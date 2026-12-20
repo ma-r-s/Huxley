@@ -29,7 +29,13 @@ Most skills turn on with a tap in the app. These need more:
 
 - **Audiobooks.** [Below](#audiobooks).
 - **Stocks.** Get a free key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key). In the app, Skills > Stocks: paste it, add your stocks, press **Save**.
-- **Rides.** Orders an Uber. It runs a browser on the Pi (about 500 MB while in use) and needs your Uber sign-in. [The guide](./skills/rides.md#config).
+- **Rides.** Orders an Uber. It runs a browser on the Pi (about 500 MB while in use; the installer sets it up) and needs your Uber sign-in, done once on a computer with a screen (Uber stops a browser with none). Turn Rides on in the app, then on the computer you installed from, with your Pi's address and your name in `huxley-users list`:
+
+  ```bash
+  uv run https://raw.githubusercontent.com/ma-r-s/Huxley/main/scripts/rides_login.py pi@raspberrypi.local ana
+  ```
+
+  A Chrome window opens on Uber: sign in yourself. It sends only Uber's session to the Pi over ssh and leaves nothing on the computer. Run it again if Huxley ever says Uber signed it out. [The guide](./skills/rides.md#config).
 - **Spotify.** Needs Premium, a Spotify developer account and Docker on the Pi. [The guide](./skills/spotify.md#setup). Allow an hour.
 - **Telegram.** Needs a second phone number for Huxley to sign in with. [The guide](./skills/telegram.md#persona-config).
 - **WhatsApp.** Needs a separate program that speaks to WhatsApp, which Huxley doesn't install. [What it has to do](./skills/whatsapp.md#the-service).

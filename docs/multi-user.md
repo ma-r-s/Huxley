@@ -195,6 +195,7 @@ Mario, after step 3: "I want to press on building the best abstraction and shape
   | One person, all of it | `show [--json]`: settings, health, busy, unit, devices, running commit, drift (render or commit not what the file says), pending changes, recent changes | person page |
   | Change a setting | `set k=v`, `edit`: prints the plan (what renders differently, whether it restarts), applies, records old and new, prints the command that undoes it; protected: held until `--yes` | form, with plan and confirm |
   | Restart | `restart [--now]` (waits until idle) | button |
+  | A skill's secret | `secret set\|clear WHO SKILL KEY`, the value piped in, never an argument (T1.77; rides' Uber session from `scripts/rides_login.py`); recorded as set, never what | |
   | Stop, start, delete | `revoke`, `restore`, `wipe` | revoke, restore |
   | Logs | `logs [-f]` | latest errors |
   | Devices | `device add KIND [--token -]` (new tokens, or import a device's own), `device remove` | list, last seen |

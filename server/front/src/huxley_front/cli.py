@@ -64,6 +64,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import structlog
 import yaml
 
 from huxley_front import openai_key
@@ -83,6 +84,14 @@ from huxley_front.people import (
     settings_path,
 )
 from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
+from huxley_front.skill_secrets import (
+    SecretError,
+    check_name,
+    persona_with,
+    read_value,
+    secrets_file,
+)
+from huxley_front.skill_secrets import write as write_secret
 from huxley_front.view import container_state, describe, local_time, render_text
 from huxley_front.walkie import (
     WalkieError,
@@ -101,6 +110,9 @@ from huxley_front.walkie import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+
+log = structlog.get_logger()
 
 
 class CliError(Exception):
@@ -655,6 +667,45 @@ def cmd_restart(cfg: FrontConfig, db: Database, units: Units, args: argparse.Nam
     return EXIT_BUSY if left else 0
 
 
+def cmd_secret(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namespace) -> int:
+    """A skill's secret from stdin into their Huxley (skill_secrets.py). A
+    running Huxley is stopped around the write once they're idle: a skill
+    may write its own copy back (rides keeps Uber's rotating cookies)."""
+    person = _person(db, args.who)
+    _not_elsewhere(person, "secret")
+    skill, key = check_name("skill", args.skill), check_name("key", args.key)
+    persona = persona_with(cfg, person, skill)
+    value = None
+    if args.action == "set":
+        if sys.stdin.isatty():
+            msg = f"pipe the value in: ... | huxley-users secret set {person.id} {skill} {key}"
+            raise CliError(msg)
+        value = read_value(sys.stdin.read())
+    path = secrets_file(cfg, person, persona, skill)
+    running = person.status == "active" and check(cfg, person).note != NOT_RUNNING
+    if running:
+        deadline = time.monotonic() + 60 * args.wait
+        while (why := check(cfg, person).busy) is not None:
+            if time.monotonic() >= deadline:
+                print(f"{person.id}: still busy after {args.wait:g} min ({why}): nothing written")
+                return EXIT_BUSY
+            print(f"{person.id}: waiting, {why}")
+            time.sleep(POLL_SECONDS)
+        units.run("stop", units.unit(person.id))
+    try:
+        changed = write_secret(path, key, value)
+    finally:
+        if running:
+            units.run("start", units.unit(person.id))
+    what = "set" if value is not None else "cleared"
+    if changed:
+        db.record_change(person.id, f"secret {skill}.{key}", None, json.dumps(what), by="cli")
+    log.info("front.secret", person=person.id, skill=skill, key=key, persona=persona, did=what)
+    again = ", their Huxley restarted" if running else ""
+    print(f"{what} {skill}.{key} for {person.id} (persona {persona}){again}")
+    return 0
+
+
 def _zone(person: Person) -> ZoneInfo | None:
     return zone_of(person.timezone)
 
@@ -1154,6 +1205,14 @@ def build_parser() -> argparse.ArgumentParser:
     sh.add_argument("--json", action="store_true", help="the same, for the page and the watch")
     sh.set_defaults(func=cmd_show)
 
+    sc = sub.add_parser("secret", help="a skill's secret, piped in (rides' Uber session)")
+    sc.add_argument("action", choices=("set", "clear"))
+    sc.add_argument("who")
+    sc.add_argument("skill")
+    sc.add_argument("key")
+    sc.add_argument("--wait", type=float, default=10, metavar="MIN", help="for them (default 10)")
+    sc.set_defaults(func=cmd_secret)
+
     rs = sub.add_parser("restart", help="restart their Huxley once they aren't using it")
     rs.add_argument("who")
     rs.add_argument("--now", action="store_true", help="don't wait for them")
@@ -1278,7 +1337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     db = Database(cfg.db_path)
     try:
         code = args.func(cfg, db, Units(cfg), args)
-    except (CliError, PersonFileError) as exc:
+    except (CliError, PersonFileError, SecretError) as exc:
         print(f"huxley-users: {exc}", file=sys.stderr)
         return 2
     finally:
