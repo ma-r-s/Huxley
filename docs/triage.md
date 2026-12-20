@@ -6846,4 +6846,8 @@ Measured on his phone the same day (call log, usage stats):
 
 **Probe**: [`scripts/uber_probe.py`](../scripts/uber_probe.py) (sign-in, products and a real fare in Villavicencio, a sandbox ride; never a real booking). Result 2026-12-19: created org "Huxley" and a test app on Mario's account; Authorization Code and Client Credentials both say the app has no scopes and to contact Uber business development; no agreement to sign. The probe can't run until Uber grants `profile request`.
 
-**Open, Mario's call**: who rides (his account or grandpa's own), and whether grandpa goes alone at all.
+**For whom**: Mario's own use (he said so 2026-12-19), not grandpa's.
+
+**Who books Ubers today** (2026-12-19): Amazon (Alexa+, partner, US) and Google (Gemini on Android, by operating the Uber app's screen, US/Korea); OpenAI's ChatGPT Uber app does not book (hands off to the Uber app); Uber's own MCP quotes only. Uber cut public API access on 2019-06-13 except for existing partnerships. Booking access is partner-only: one developer asking for it is asking for more than OpenAI has.
+
+**Open, Mario's call**: the deep link he confirms (half a day, saves little), driving Uber's app or site like Gemini does (days, against Uber's terms, his account at risk), or nothing until Uber's MCP books.
