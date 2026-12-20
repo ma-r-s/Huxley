@@ -6997,7 +6997,7 @@ Small and inside one function, so no critic before code; a reviewer reads the di
 
 ## T1.76: A person's time zone is the server's until theirs is known
 
-**Status**: `done` (2026-12-20, commit below) · **Effort**: S
+**Status**: `done` (2026-12-20, 979518a1) · **Effort**: S
 
 **Problem**: Mario's Huxley ran on New York time with New York news (Chief's own `persona.yaml`): he was added before the join form sent a zone, and he only uses the watch, which joins someone who already exists, so its zone was ignored. The model then offered "JFK, LaGuardia or Newark?" for a ride in Colombia (T1.71). Anyone added by `huxley-users add` who signs in on a watch, or who joined before the form sent a zone, keeps a persona file's city.
 
