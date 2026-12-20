@@ -40,7 +40,7 @@ Then two terminals. The server:
 cd server/runtime && uv run huxley
 ```
 
-It's ready when it logs `huxley_ready`. If it logs `connection_failed` with `problem=key` or `problem=credit`, OpenAI refused the key or the account has no credit.
+It's ready when it logs `huxley_ready`. If it logs `connection_failed` with `problem=key` or `problem=credit`, OpenAI refused the key or the account has no credit; `problem=config` means it refused a setting, a tool or the model, and `session.config_rejected` just before says which.
 
 And the app:
 

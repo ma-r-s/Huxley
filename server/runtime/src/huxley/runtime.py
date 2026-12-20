@@ -660,6 +660,10 @@ class Runtime:
             # recorder (or none) gets the server's audio, and the old
             # persona's closes what it had open.
             self.audio_server.set_recorder(new_app.recorder)
+            # So is what only the owner can fix: the old app's must not
+            # reach the new persona's clients (its `hello`, with no connect
+            # yet, or a late failure of the old one's reconnect loop).
+            self.audio_server.problem = new_app.problem
             await logger.ainfo(
                 "runtime.persona_swap_committed",
                 from_=old_app.persona.name if old_app else None,
@@ -1403,6 +1407,9 @@ class Runtime:
                 if app is not None
                 else None
             ),
+            # What only the owner can fix (T1.69, T1.75): what the client
+            # shows, for the owner's tools (`huxley-users show`).
+            "problem": app.problem if app is not None else None,
             "skills": self._skills_health(app),
             "injects_waiting": waiting,
             "oldest_inject_wait_s": oldest_wait_s,

@@ -6962,7 +6962,7 @@ Fresh critic, 2026-12-20, after the item was parked; kept for when it comes back
 
 ## T1.75: A rejected session config leaves the user talking to OpenAI's stock assistant (2026-12-20)
 
-**Status**: `in_progress` (2026-12-20) · **Effort**: S
+**Status**: `in_progress` (2026-12-20; built on branch `claude/t175-session-refused-198fd6`, waiting on Mario's yes to the design and DoD) · **Effort**: M
 
 **Problem.** `connect()` sends `session.update` and logs `session_connected` without waiting for OpenAI to accept it (`server/runtime/src/huxley/voice/openai_realtime.py`, `connect`). A refusal leaves only a `session.rx.error` line (the generic branch of the `ErrorEvent` handling); nothing reads `session.updated`. One bad field makes OpenAI drop the WHOLE update, so the session runs on its defaults: an English "helpful, witty" prompt, no tools, no transcription, and OpenAI's own speech detection, which starts an answer by itself after 500 ms of silence (mid-press, since the client sends audio only while held).
 
@@ -6975,18 +6975,58 @@ Live probe 2026-12-20, `gpt-realtime-2.1-mini`, no response created ($0), each c
 - Valid config: `session.updated`; persona prompt, `tools: [get_time]`, `turn_detection: null`, transcription `whisper-1`/`es`.
 - Voice `no_such_voice`: `invalid_value` at `session.audio.output.voice`. Afterwards: default prompt, `tools: []`, `server_vad` with `create_response: true`, transcription off.
 - Tool name `bad name!`: `invalid_value` at `session.tools[0].name`. Same defaults kept.
+- Follow-up probes 2026-12-20 ($0): OpenAI reports **one bad field at a time** (voice and tool both bad: only the voice; resent without it: then the tool), and a corrected update on the same socket applies. Tool errors name the index (`session.tools[1].name`, `session.tools[1].parameters`), all `invalid_request_error`. A bad transcription model: `model_not_found` with **no `param`**. Voice omitted: OpenAI's default (`marin`). Accepted: duplicate tool names, a 65-character name, `parameters: {}`, no `parameters`, a None description, a 20,000-character description. Refused: a name outside `^[a-zA-Z0-9_-]+$`, a missing name, `parameters` typeless or not an object. `error.event_id` echoes the client's `event_id`.
+- T1.25's own note: a retired model opens the socket, then sends `error.code=model_not_found`, the same path.
 
-### Design
+### Design (Gate 2)
 
-`connect()` waits up to 10 s, right after sending the update and before the receive loop starts, for `session.updated` or `error`. An `error` closes the socket and raises `session_config_rejected: <code> at <param>: <message>`; no answer raises `session_config_unconfirmed`. `_enter_connecting` already turns a raise into `connection_failed` (huxley-watch alerts on it), the failed status, the reconnect loop, the double beep on a press and the persona's "unavailable" clip once it has been down long enough. Success logs `session.configured` (tools, voice).
+Mario, 2026-12-20: "I don't think my grandpa needs this flag... the system should tell him that he's unable to access the tools, but I don't expect him to fix it." So the person talking hears it in their persona's way and is never asked to fix anything; the owner is told what broke and what to fix; the same for every person.
 
-Small and inside one function, so no critic before code; a reviewer reads the diff.
+**One idea, already half-named: a problem only the owner can fix.** `problem` on `status`/`hello` meant that since T1.69 (key, credit, limit). T1.75 adds `config` (OpenAI refused what this Huxley asks for: a setting, a tool, the model) and makes it one rule set, owned by the app (`Application._problem`, copied to the shared AudioServer unless the app is dying):
 
-### Definition of Done
+| | Can't answer (a problem stands) | Answers without something |
+| --- | --- | --- |
+| The person talking | A press: the double beep, then the persona's `unavailable_sound` at release **at once** (before: only for credit/limit; a wrong key or refused config waited 60 s). Nothing sounds by itself: the reconnect loop's "still trying" beep is skipped. | A skill OpenAI would refuse is off: its other tools answer with the spoken apology, as for a failed setup. A refused voice: OpenAI's default speaks; nothing said. |
+| Screen clients | `problem: "config"` on `status`/`hello`; the PWA's owner text, or its guest text for people who can't manage skills. | Nothing: it works. |
+| The owner | `session.config_rejected` (code, param, message, tool) + `connection_failed problem=config`; huxley-watch `openai.config` "Setup refused" says which field, not "check internet"; `/health` `problem`, listed by `huxley-users show` for every person. | `skill.setup_failed exception_class=ToolRefusedError` (huxley-watch's existing "<skill> off", `/health` `failed`); `session.config_degraded dropped=voice` and `session.configured voice_refused=` (huxley-watch `voice.refused`). |
 
-- A rejected or unconfirmed `session.update` fails `connect()` loudly, with the socket closed and no receive task left.
-- `session.configured` on success; `docs/observability.md` lists the new events.
-- Tests: rejected raises and closes; unconfirmed raises after the timeout; applied connects as before; the test fakes answer `session.update` like OpenAI does.
-- ruff, mypy strict, runtime pytest green.
-- Not deployed to the Pi without Mario's go (grandpa's production).
-- Out of scope: the registry's duplicate tool name after setup (now fails loudly instead of silently).
+**What heals, and what never degrades.**
+
+- A voice OpenAI refuses: the config goes again without one, on the same socket. Nothing else is dropped remotely.
+- A skill with a tool OpenAI would refuse: the SDK registry checks every skill's tools (`SkillRegistry(tool_check=tool_definition_problems)`) after `setup()` and every `reconfigure()`, and turns a failing skill off like a failed setup: torn down, its setup tasks cancelled, the refused tool never sent. Off, not withheld: a reminders skill left running would keep firing turns asking for a tool the model doesn't have.
+- Everything else OpenAI refuses fails the connect as `config`: the persona's instructions, `turn_detection: null` (push-to-talk), transcription, the model, and a tool rule the local check doesn't know.
+- Only `invalid_request_error` (or `model_not_found`) is a refusal of the request. A `server_error` during an OpenAI incident is a plain failed connect (network path, beeps), never "fix the setup". An error carrying a credit/limit code stays an account refusal. Errors about another client event (`event_id`) are skipped.
+- One 10 s deadline for the whole exchange (at most two updates).
+
+**Retries.** Unchanged except the beep: while a problem stands, `announce` is skipped (`app.reconnect_cue_skipped`). No slower floor: a failed connect costs $0, and a top-up recovers within a minute.
+
+**Before deploy.** `test_skill_tool_schemas.py` runs the same check on every installed skill's tools (47 tools in 12 skills today; asserts the check isn't vacuous). Tools that exist only with some config (the phone skill's calls), other languages and marketplace skills are covered only by the runtime check.
+
+**Also fixed, from the WIP reviewer.** The socket is closed and `_ws` cleared on any failure after the handshake (instructions, send, wait, cancel); `error.type` is in the error text; the `ws is None` branch says a disconnect took it; `_enter_connecting`'s failure path and every `problem` write are gated on `_shutting_down`; a network failure or no answer keeps whatever problem stands (only a connect clears a key or config, only an answer clears credit or a limit).
+
+### Critic notes (Gate 2)
+
+Fresh critic, 2026-12-20, on a first draft that also withheld refused skills remotely (by tool index) and slowed retries to every 5 min:
+
+- **Must-fix, taken:** not every `error` is a config refusal (`server_error` would have told the owner to fix the setup and silenced the beeps); a withheld skill keeps running (reminders' scheduler asks for `acknowledge_reminder`), so the check moved into the registry, where a skill is turned off through the existing path; one owner for `problem` on the app, gated on `_shutting_down` on every write, and a network blip must not clear a standing credit problem.
+- **Should-fix, taken:** one deadline, not 10 s per round; the beep skipped in the app's `announce`, `reconnect.py`'s policy untouched; the 5-minute floor cut; `rule_openai_down` doesn't say "check internet" for a config failure; the owner's text doesn't guess which model a param-less `model_not_found` was.
+- **Cut:** the localized "you can't use X" instruction note (no remote withholding left to need it, and its effect can't be asserted); a voice field in `/health`.
+- Gaps accepted: the before-deploy test can't see config-only tools, other languages or marketplace skills (the runtime check is the guard); `is_connected` is true during the up-to-10 s wait (state is CONNECTING, so presses are rejected and injects wait for `on_session_connected`).
+
+### Code review (fresh reviewer, after the build)
+
+- **Must-fix, taken:** a `disconnect()` during the new up-to-10 s wait (a language change, a reset, the cost kill switch) cleared `_ws`, yet OpenAI's `session.updated` was already queued on the socket, so `connect()` carried on with no socket: the receive loop asserted, the app went CONVERSING on nothing and never reconnected. `connect()` now keeps its socket in a local, fails `session_config_unconfirmed` when `_ws` is no longer it, always closes its own socket and clears `_ws` only if it is still that one (a connect that raced in keeps its own). Two regression tests, both failing without the fix.
+- **Should-fix, taken:** a swap's commit copies the new app's `problem` to the shared server (the old one's reached the new persona's `hello`), and `_shutting_down` is set before the shutdown's first await; a network failure or no answer keeps any standing problem, not only credit (the beep came back at night, and huxley-watch flapped between `openai.config` and `openai.down`); a refusal counts only when it names this update's `event_id` (a retired model's names none).
+- **Nits, taken:** the happy-path test now checks sent and applied tool counts; the dying-app test fails the connect mid-connect, as a swap does; the PWA's `Problem` type has `config`; `voice.refused` stays open across a restart until a session takes the voice (no false "working again"); `openai.config` starts at the first refusal, not an earlier network failure; two docstrings.
+
+### Definition of Done (proposed; Mario approves)
+
+- [x] A refused config never leaves OpenAI's stock assistant answering: a refused voice falls back to OpenAI's default; anything else fails the connect as `config`; no answer or OpenAI's own error fails it as a network-like failure.
+- [x] A skill with a tool OpenAI would refuse is off (setup or reconfigure), torn down, its setup tasks cancelled; the refused tool is never sent; its other tools answer with the spoken apology.
+- [x] While a key, credit, limit or config problem stands: a press gets the persona's clip at once; the reconnect loop plays nothing by itself; clients get `problem`; `/health` has it; `huxley-users show` lists it.
+- [x] The owner is told what to fix: `session.config_rejected`, `connection_failed problem=config`, huxley-watch `openai.config` and `voice.refused`, `skill.setup_failed exception_class=ToolRefusedError`.
+- [x] Tests: provider (applied, each never-degrade field, retired model, voice fallback, second refusal after the voice, refusal inside a rejection, refusal only in the type, `server_error`, another event's error, timeout, socket closed mid-wait with its reason, cancel mid-wait, failure before the send, a disconnect before and during the wait, a newer socket left alone, a refusal naming no event); registry tool check (setup, reconfigure, no handler, no check); app (config and key clip at once, a blip or no answer keeps credit, key and config, no beep while a problem stands, a dying app touches nothing, a bad-tool skill off at start); a swap hands over the problem; `/health`; watch rules; `huxley-users show`; every installed skill's tools.
+- [x] Docs: protocol.md (`problem: config`, `/health problem`), observability.md, architecture.md, skills/authoring.md, personas/README.md, development.md, huxley-watch README.
+- [x] ruff, mypy strict, pytest green (SDK, runtime, watch, front, reminders, phone); PWA `bun run check`.
+- [ ] Mario's yes to the design, the new `problem: "config"` value and this DoD; then merged into local `main`.
+- [ ] Not deployed to the Pi without Mario's go (grandpa's production). huxley-watch's two new items touch the "Huxley improvement plan" session's area.

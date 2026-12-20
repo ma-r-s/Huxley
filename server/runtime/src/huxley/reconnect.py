@@ -7,6 +7,8 @@ Behavior (see `docs/triage.md` F2):
 - Delay schedule: 1s, 3s, 10s, 30s, then 60s floor indefinitely.
 - After 3 consecutive failures, fire an audible cue before every
   subsequent attempt so a blind user hears the device is alive + trying.
+  The app's `announce` stays quiet while a problem only the owner can
+  fix stands (a refused key or config, T1.75): it won't pass by waiting.
 - Loop exits when `should_continue()` returns False — shutdown, state
   moved away from IDLE (e.g. user pressed PTT), or a successful connect.
 """

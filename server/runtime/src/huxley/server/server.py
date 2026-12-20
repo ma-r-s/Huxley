@@ -22,7 +22,7 @@ Protocol — server → client
     {"type": "audio",          "data": "<base64 PCM16 24 kHz>"}
     {"type": "audio_clear"}                               # drop queued audio
     {"type": "state",          "value": "IDLE"|"CONNECTING"|"CONVERSING"}
-    {"type": "status",         "message": "...", "problem": "key"|"credit"|"limit"}
+    {"type": "status",         "message": "...", "problem": "key"|"credit"|"limit"|"config"}
     {"type": "transcript",     "role": "user"|"assistant", "text": "..."}
     {"type": "model_speaking", "value": bool}
     {"type": "set_volume",     "level": int}              # 0-100, client-controlled

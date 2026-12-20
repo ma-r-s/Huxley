@@ -35,6 +35,16 @@ if TYPE_CHECKING:
 RUNNING = ("active", ELSEWHERE)
 
 
+# `/health`'s `problem`: what only the owner can fix (T1.69, T1.75), the
+# same word the person's app shows them.
+_OPENAI_PROBLEMS = {
+    "key": "OpenAI doesn't accept their key: huxley-users key",
+    "credit": "their OpenAI account has no credit left",
+    "limit": "their OpenAI account reached its spending limit",
+    "config": "OpenAI refused their Huxley's setup: see session.config_rejected in their log",
+}
+
+
 def _out(argv: list[str]) -> tuple[int, str] | None:
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=5, check=False)
@@ -186,6 +196,9 @@ def describe(
                 started = time.time() - float(uptime)
                 if rendered is not None and rendered > started + 2:
                     out["pending"] = "settings rendered since it started: a restart picks them up"
+            problem = info.get("problem")
+            if isinstance(problem, str) and problem:
+                problems.append(_OPENAI_PROBLEMS.get(problem, f"OpenAI problem: {problem}"))
             if code == 401:
                 problems.append("/health refused the connect secret: it changed since it started")
             elif code != 200:

@@ -148,6 +148,8 @@ Skills that need different descriptions per language (English, Spanish, French) 
 
 `tools` is read live: when the session is configured, and again after `setup()` and every `reconfigure()`, when the registry indexes what each skill offers for dispatch. So a skill may offer a tool only when its config turns it on (the phone skill's `call_phone_contact` appears with `calls: true`, read in `setup()`). Tool names stay unique across skills: the first skill to offer a name keeps it.
 
+OpenAI refuses a tool whose name isn't letters, digits, `_` and `-` only (`^[a-zA-Z0-9_-]+$`), or whose `parameters` isn't a JSON Schema object (`"type": "object"`; `{}` is fine). One refused tool makes OpenAI drop the whole session config, so the registry checks every skill's tools after `setup()` and each `reconfigure()`: a skill offering one is turned off like a failed setup (`skill.setup_failed exception_class=ToolRefusedError`) and that tool is never sent. `server/runtime/tests/unit/test_skill_tool_schemas.py` runs the same check on every installed skill's tools, so a bad schema fails the tests before a deploy (T1.75). A tool offered only with some config (the phone skill's calls) is checked at runtime only.
+
 ## `config_schema` — letting users configure your skill
 
 A skill that hardcodes everything is uninteresting. A skill that asks the user to read your source code is hostile. The middle path is `config_schema`: a JSON Schema 2020-12 declaring what fields you accept from `persona.yaml`. v2 of Huxley's PWA renders a form from this; v1 just expects users to hand-write the YAML.

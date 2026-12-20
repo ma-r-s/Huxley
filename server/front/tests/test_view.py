@@ -44,6 +44,10 @@ def _secrets(cfg: FrontConfig, person: Person) -> None:
     (root / "secrets.env").write_text(f"HUXLEY_CONNECT_SECRET={person.connect_secret}\n")
 
 
+# Extra fields the fake Huxley's /health answers with.
+_HEALTH_EXTRA: dict[str, Any] = {}
+
+
 @pytest.fixture
 def running(db: Database, cfg: FrontConfig) -> Iterator[Person]:
     """A tester whose Huxley answers /health, only with their secret."""
@@ -56,7 +60,13 @@ def running(db: Database, cfg: FrontConfig) -> Iterator[Person]:
                 self.send_response(401)
                 self.end_headers()
                 return
-            body = {"ok": True, "commit": "abc1234", "persona": "chief", "uptime_s": 4000}
+            body = {
+                "ok": True,
+                "commit": "abc1234",
+                "persona": "chief",
+                "uptime_s": 4000,
+                **_HEALTH_EXTRA,
+            }
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps(body).encode())
@@ -170,3 +180,23 @@ def test_logs_one_readable_line_per_event(
     ]
     assert main(["--config", config, "logs", person.id, "-n", "1", "--raw"]) == 0
     assert json.loads(capsys.readouterr().out)["event"] == "cost.response_done"
+
+
+def test_show_says_what_only_the_owner_can_fix(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    running: Person,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T1.75: OpenAI refused their setup; their app says so, and so does
+    the operator's view of everyone."""
+    monkeypatch.setitem(_HEALTH_EXTRA, "problem", "config")
+    config = _config(cfg, tmp_path)
+    db.close()
+    assert main(["--config", config, "show", running.id, "--json"]) == 1
+    problems = json.loads(capsys.readouterr().out)["problems"]
+    assert problems == [
+        "OpenAI refused their Huxley's setup: see session.config_rejected in their log"
+    ]

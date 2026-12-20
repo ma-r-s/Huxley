@@ -406,6 +406,8 @@ card.
 | `server.unclean`       | a start with no stop since the previous one (crash, kill, power cut), within the last hour                     | an hour later                                         |
 | `skill.<name>`         | `skill.setup_failed` or `disabled_skills` in the running persona                                               | the persona starts it                                 |
 | `openai.down`          | 3 failed connects in a row (`connection_failed`; an HTTP 429 counts here, as a rate limit)                     | `session_connected`                                   |
+| `openai.config`        | "Setup refused": the same 3 failures, the last with `problem=config` (OpenAI refused a setting, a tool or the model; T1.75; the server keeps it through a network blip): says which, from `session.config_rejected`, and since the first refusal, instead of "check internet" | `session_connected` |
+| `voice.refused`        | the last `session.configured` (across restarts) has `voice_refused`: OpenAI dropped its voice, its default speaks | a session that takes the voice                        |
 | `openai.quota`         | "Credit gone": `insufficient_quota` / `credit_balance_exhausted` (prepaid credit can run out before the limit)  | a billed answer (`cost.response_done`)                |
 | `openai.limit`         | "Budget hit": `organization_spend_limit_exceeded` / `project_spend_limit_exceeded` / `organization_usage_limit_exceeded` / `billing_hard_limit_reached` | a billed answer, or the month turns (UTC)             |
 | `openai.budget`        | "Budget runs out": at the pace, this month's budget reaches 0 before it resets                                 | it lasts 20 % past the reset                          |

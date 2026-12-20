@@ -17,13 +17,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 import structlog
+import websockets
 
 from huxley.config import Settings
 from huxley.storage.db import Storage
-from huxley.voice.openai_protocol import ClientEventType
+from huxley.voice.openai_protocol import ClientEventType, find_problem
 from huxley.voice.openai_realtime import OpenAIRealtimeProvider
 from huxley.voice.provider import VoiceProviderCallbacks
-from huxley_sdk import SkillRegistry
+from huxley_sdk import SkillRegistry, ToolDefinition
+from huxley_sdk.testing import FakeSkill
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -228,11 +230,11 @@ _UPDATED = {"type": "session.updated", "session": {"tools": [{"name": "get_time"
 
 class _FakeRealtimeWS:
     """Captures sends; `recv()` gives the scripted replies OpenAI sends after
-    `session.update` (by default `session.created`, then `session.updated`)
-    and then waits forever; iterating yields nothing, so the receive loop
-    exits."""
+    `session.update` (by default `session.created`, then `session.updated`;
+    an exception in the list is raised instead) and then waits forever;
+    iterating yields nothing, so the receive loop exits."""
 
-    def __init__(self, replies: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, replies: list[dict[str, Any] | BaseException] | None = None) -> None:
         self.sent: list[dict[str, Any]] = []
         self.replies = list(replies if replies is not None else [_CREATED, _UPDATED])
         self.closed = False
@@ -242,7 +244,10 @@ class _FakeRealtimeWS:
 
     async def recv(self) -> str:
         if self.replies:
-            return json.dumps(self.replies.pop(0))
+            reply = self.replies.pop(0)
+            if isinstance(reply, BaseException):
+                raise reply
+            return json.dumps(reply)
         await asyncio.Event().wait()
         raise AssertionError  # unreachable
 
@@ -584,11 +589,26 @@ class TestSuspendResume:
         callbacks.on_audio_done.assert_awaited_once()  # type: ignore[attr-defined]
 
 
+def _error(
+    param: str | None,
+    *,
+    code: str = "invalid_value",
+    error_type: str = "invalid_request_error",
+    message: str = "Invalid value.",
+    event_id: str | None = "huxley_session_update_full",
+) -> dict[str, Any]:
+    error: dict[str, Any] = {"type": error_type, "code": code, "param": param, "message": message}
+    if event_id is not None:
+        error["event_id"] = event_id
+    return {"type": "error", "error": error}
+
+
 class TestSessionConfigConfirmed:
     """T1.75: one bad field makes OpenAI drop the whole `session.update`, and
     the session runs as its stock assistant (no persona, no tools, its own
     speech detection; probe 2026-12-20). connect() must not report a session
-    it never got."""
+    it never got. A refused voice is dropped (OpenAI's default speaks);
+    anything else OpenAI refuses is the owner's `config` problem."""
 
     async def _connect(
         self,
@@ -604,48 +624,217 @@ class TestSessionConfigConfirmed:
         monkeypatch.setattr("huxley.voice.openai_realtime.websockets.connect", fake_connect)
         return OpenAIRealtimeProvider(**provider_deps)
 
+    @staticmethod
+    def _updates(fake_ws: _FakeRealtimeWS) -> list[dict[str, Any]]:
+        return [m for m in fake_ws.sent if m["type"] == "session.update"]
+
+    @staticmethod
+    def _closed_and_clear(provider: OpenAIRealtimeProvider, fake_ws: _FakeRealtimeWS) -> None:
+        assert not provider.is_connected
+        assert fake_ws.closed
+        assert provider._ws is None
+        assert provider._receive_task is None
+
     async def test_applied_config_connects(
         self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_ws = _FakeRealtimeWS()
+        registry: SkillRegistry = provider_deps["skill_registry"]
+        registry.register(FakeSkill(tools=[ToolDefinition(name="get_time", description="T")]))
+        fake_ws = _FakeRealtimeWS()  # OpenAI applies get_time
         provider = await self._connect(provider_deps, monkeypatch, fake_ws)
         with structlog.testing.capture_logs() as logs:
             await provider.connect()
         assert provider.is_connected
-        configured = [e for e in logs if e["event"] == "session.configured"]
-        assert configured and configured[0]["tools"] == 1
+        (update,) = self._updates(fake_ws)
+        assert update["event_id"] == "huxley_session_update_full"
+        assert update["session"]["audio"]["output"]["voice"] == provider._resolved.voice
+        (configured,) = [e for e in logs if e["event"] == "session.configured"]
+        assert (configured["sent_tools"], configured["tools"]) == (1, 1)
+        assert configured["voice_refused"] is None
+        assert not any(e["event"] == "session.config_tools_mismatch" for e in logs)
         await provider.disconnect(save_summary=False)
         await provider_deps["storage"].close()
 
-    async def test_rejected_config_fails_the_connect(
-        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "param",
+        [
+            "session.instructions",
+            "session.audio.input.turn_detection",
+            "session.audio.input.transcription.model",
+            None,  # a retired model or transcription model: no param
+        ],
+    )
+    async def test_what_must_not_degrade_fails_the_connect(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch, param: str | None
     ) -> None:
-        rejected = {
-            "type": "error",
-            "error": {
-                "type": "invalid_request_error",
-                "code": "invalid_value",
-                "param": "session.audio.output.voice",
-                "message": "Invalid value: 'no_such_voice'.",
-            },
-        }
-        fake_ws = _FakeRealtimeWS([_CREATED, rejected])
+        """The persona's instructions and push-to-talk are never given up."""
+        fake_ws = _FakeRealtimeWS([_CREATED, _error(param, event_id="huxley_session_update_full")])
         provider = await self._connect(provider_deps, monkeypatch, fake_ws)
         with (
             structlog.testing.capture_logs() as logs,
-            pytest.raises(
-                RuntimeError,
-                match="session_config_rejected: invalid_value at session.audio.output.voice",
-            ),
+            pytest.raises(RuntimeError) as raised,
         ):
             await provider.connect()
-        assert not provider.is_connected
-        assert fake_ws.closed
-        assert provider._receive_task is None
+        assert str(raised.value) == (
+            f"session_config_rejected: invalid_request_error/invalid_value at {param}: "
+            "Invalid value."
+        )
+        assert find_problem(str(raised.value)) == "config"
+        self._closed_and_clear(provider, fake_ws)
+        assert len(self._updates(fake_ws)) == 1
         assert [e["event"] for e in logs if e["log_level"] == "error"] == [
             "session.config_rejected"
         ]
         assert not any(e["event"] == "session_connected" for e in logs)
+        await provider_deps["storage"].close()
+
+    async def test_a_retired_model_is_a_config_problem(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """T1.25's shape: the socket opens, then `model_not_found`, naming
+        no client event."""
+        retired = _error(
+            None, code="model_not_found", error_type="invalid_request_error", event_id=None
+        )
+        fake_ws = _FakeRealtimeWS([retired])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(RuntimeError, match="model_not_found") as raised:
+            await provider.connect()
+        assert find_problem(str(raised.value)) == "config"
+        await provider_deps["storage"].close()
+
+    async def test_a_refused_voice_falls_back_to_openais_default(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        voice_refused = _error(
+            "session.audio.output.voice", message="Invalid value: 'no_such_voice'."
+        )
+        fake_ws = _FakeRealtimeWS([_CREATED, voice_refused, _UPDATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        persona_voice = provider._persona.resolve(None).voice
+        with structlog.testing.capture_logs() as logs:
+            await provider.connect()
+        assert provider.is_connected
+        first, second = self._updates(fake_ws)
+        assert "voice" not in second["session"]["audio"]["output"]
+        assert second["event_id"] == "huxley_session_update_no_voice"
+        # Only the voice changes: the persona and push-to-talk stay.
+        assert second["session"]["instructions"] == first["session"]["instructions"]
+        assert second["session"]["audio"]["input"]["turn_detection"] is None
+        (degraded,) = [e for e in logs if e["event"] == "session.config_degraded"]
+        assert degraded["dropped"] == "voice"
+        assert degraded["voice"] == persona_voice
+        (configured,) = [e for e in logs if e["event"] == "session.configured"]
+        assert configured["voice"] == "default"
+        assert configured["voice_refused"] == persona_voice
+        await provider.disconnect(save_summary=False)
+        await provider_deps["storage"].close()
+
+    async def test_a_second_refusal_after_the_voice_fails_and_names_the_tool(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI reports one field at a time; a tool the registry's check
+        let through (a rule it doesn't know) is not healed."""
+        registry: SkillRegistry = provider_deps["skill_registry"]
+        registry.register(FakeSkill(tools=[ToolDefinition(name="get_time", description="T")]))
+        fake_ws = _FakeRealtimeWS(
+            [
+                _CREATED,
+                _error("session.audio.output.voice"),
+                _error(
+                    "session.tools[0].description",
+                    message="Too long.",
+                    event_id="huxley_session_update_no_voice",
+                ),
+            ]
+        )
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with (
+            structlog.testing.capture_logs() as logs,
+            pytest.raises(RuntimeError, match=r"at session\.tools\[0\]\.description"),
+        ):
+            await provider.connect()
+        self._closed_and_clear(provider, fake_ws)
+        (rejected,) = [e for e in logs if e["event"] == "session.config_rejected"]
+        assert rejected["tool"] == "get_time"
+        await provider_deps["storage"].close()
+
+    async def test_a_voice_refusal_carrying_an_account_refusal_is_not_healed(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A refusal inside a rejection: what the owner must fix first is
+        the account, and the text keeps the code for `find_problem`."""
+        refused = _error(
+            "session.audio.output.voice", code="insufficient_quota", message="No credit."
+        )
+        fake_ws = _FakeRealtimeWS([_CREATED, refused])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(RuntimeError) as raised:
+            await provider.connect()
+        assert len(self._updates(fake_ws)) == 1
+        assert find_problem(str(raised.value)) == "credit"
+        await provider_deps["storage"].close()
+
+    async def test_an_account_refusal_carried_only_in_the_type_is_found(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        refused = _error(None, code="", error_type="insufficient_quota", message="Quota.")
+        fake_ws = _FakeRealtimeWS([_CREATED, refused])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(RuntimeError, match="session_config_unconfirmed") as raised:
+            await provider.connect()
+        assert find_problem(str(raised.value)) == "credit"
+        self._closed_and_clear(provider, fake_ws)
+        await provider_deps["storage"].close()
+
+    async def test_openais_own_trouble_is_not_a_config_problem(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A `server_error` during an OpenAI incident is retried like a
+        network failure: it must not tell the owner to fix the setup."""
+        trouble = _error(None, code="server_error", error_type="server_error")
+        fake_ws = _FakeRealtimeWS([_CREATED, trouble])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(RuntimeError, match="session_config_unconfirmed") as raised:
+            await provider.connect()
+        assert find_problem(str(raised.value)) is None
+        self._closed_and_clear(provider, fake_ws)
+        await provider_deps["storage"].close()
+
+    async def test_an_error_about_another_event_is_skipped(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        other = _error("session.instructions", event_id="someone_else")
+        fake_ws = _FakeRealtimeWS([_CREATED, other, _UPDATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        await provider.connect()
+        assert provider.is_connected
+        await provider.disconnect(save_summary=False)
+        await provider_deps["storage"].close()
+
+    async def test_a_refusal_naming_no_event_is_not_an_answer(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI names the update it refuses; a refusal naming none is
+        about something else and must not tell the owner to fix the setup."""
+        stray = _error("session.instructions", event_id=None)
+        fake_ws = _FakeRealtimeWS([_CREATED, stray, _UPDATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        await provider.connect()
+        assert provider.is_connected
+        await provider.disconnect(save_summary=False)
+        await provider_deps["storage"].close()
+
+    async def test_a_tool_count_mismatch_is_logged(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_ws = _FakeRealtimeWS()  # none sent, OpenAI reports get_time
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with structlog.testing.capture_logs() as logs:
+            await provider.connect()
+        (mismatch,) = [e for e in logs if e["event"] == "session.config_tools_mismatch"]
+        assert (mismatch["sent"], mismatch["applied"]) == (0, 1)
+        await provider.disconnect(save_summary=False)
         await provider_deps["storage"].close()
 
     async def test_unconfirmed_config_fails_the_connect(
@@ -654,10 +843,124 @@ class TestSessionConfigConfirmed:
         monkeypatch.setattr("huxley.voice.openai_realtime._SESSION_APPLY_TIMEOUT_S", 0.05)
         fake_ws = _FakeRealtimeWS([_CREATED])
         provider = await self._connect(provider_deps, monkeypatch, fake_ws)
-        with pytest.raises(RuntimeError, match="session_config_unconfirmed"):
+        with pytest.raises(RuntimeError, match="session_config_unconfirmed") as raised:
             await provider.connect()
-        assert not provider.is_connected
+        assert find_problem(str(raised.value)) is None
+        self._closed_and_clear(provider, fake_ws)
+        await provider_deps["storage"].close()
+
+    async def test_a_socket_closed_mid_wait_keeps_openais_reason(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """OpenAI closes the socket for a key it doesn't know; the reason
+        must reach the app so the owner is told `key`."""
+        closed = websockets.ConnectionClosedError(
+            websockets.frames.Close(3000, "invalid_request_error.invalid_api_key"), None
+        )
+        fake_ws = _FakeRealtimeWS([_CREATED, closed])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        with pytest.raises(websockets.ConnectionClosed) as raised:
+            await provider.connect()
+        assert find_problem(str(raised.value)) == "key"
+        self._closed_and_clear(provider, fake_ws)
+        await provider_deps["storage"].close()
+
+    async def test_a_cancel_mid_wait_closes_the_socket(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_ws = _FakeRealtimeWS([_CREATED])  # then no answer
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        task = asyncio.create_task(provider.connect())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert self._updates(fake_ws)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        self._closed_and_clear(provider, fake_ws)
+        await provider_deps["storage"].close()
+
+    async def test_a_failure_before_the_config_closes_the_socket(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_ws = _FakeRealtimeWS()
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        monkeypatch.setattr(
+            provider_deps["storage"],
+            "get_latest_summary",
+            AsyncMock(side_effect=RuntimeError("database is locked")),
+        )
+        with pytest.raises(RuntimeError, match="database is locked"):
+            await provider.connect()
+        self._closed_and_clear(provider, fake_ws)
+        assert self._updates(fake_ws) == []
+        await provider_deps["storage"].close()
+
+    async def test_a_disconnect_during_the_connect_fails_it(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A disconnect() (language switch, reset) clears the socket before
+        the wait: the connect fails instead of waiting on nothing."""
+        fake_ws = _FakeRealtimeWS()
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        real_send = provider._send
+
+        async def send_then_drop(event_type: ClientEventType, payload: dict[str, Any]) -> None:
+            await real_send(event_type, payload)
+            provider._ws = None
+
+        monkeypatch.setattr(provider, "_send", send_then_drop)
+        with pytest.raises(RuntimeError, match="closed while being configured"):
+            await provider.connect()
+        assert provider._ws is None
+        await provider_deps["storage"].close()
+
+    async def test_a_disconnect_while_waiting_fails_the_connect(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A disconnect() during the wait (a language change, a reset, the
+        cost kill switch) takes the socket, yet OpenAI's `session.updated`
+        was already queued on it: the connect fails instead of starting a
+        receive loop with no socket."""
+        fake_ws = _FakeRealtimeWS([_CREATED, _UPDATED])
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        real_recv = fake_ws.recv
+
+        async def recv_after_a_disconnect() -> str:
+            if fake_ws.replies == [_UPDATED]:
+                await provider.disconnect(save_summary=False)
+            return await real_recv()
+
+        monkeypatch.setattr(fake_ws, "recv", recv_after_a_disconnect)
+        with pytest.raises(RuntimeError, match="closed while being configured"):
+            await provider.connect()
+        self._closed_and_clear(provider, fake_ws)
+        assert provider._refresh_task is None
+        await provider_deps["storage"].close()
+
+    async def test_a_failed_connect_leaves_a_newer_socket_alone(
+        self, provider_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A connect that raced in after the disconnect owns `_ws` now:
+        the failing one closes only its own socket."""
+        fake_ws = _FakeRealtimeWS([_CREATED, _UPDATED])
+        newer = _FakeRealtimeWS()
+        provider = await self._connect(provider_deps, monkeypatch, fake_ws)
+        real_recv = fake_ws.recv
+
+        async def recv_after_a_new_connect() -> str:
+            if fake_ws.replies == [_UPDATED]:
+                await provider.disconnect(save_summary=False)
+                provider._ws = newer  # type: ignore[assignment]
+            return await real_recv()
+
+        monkeypatch.setattr(fake_ws, "recv", recv_after_a_new_connect)
+        with pytest.raises(RuntimeError, match="closed while being configured"):
+            await provider.connect()
         assert fake_ws.closed
+        assert provider._ws is newer
+        assert not newer.closed
+        provider._ws = None
         await provider_deps["storage"].close()
 
     async def test_events_before_the_answer_are_skipped(

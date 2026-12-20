@@ -683,6 +683,11 @@ async def test_a_press_after_the_detach_keeps_its_turn_and_gets_no_sound(
         ("received 3000 (registered) invalid_request_error.invalid_api_key", "key"),
         ("OpenAI refused the session: credit_balance_exhausted (HTTP 429)", "credit"),
         ("OpenAI refused the session: project_spend_limit_exceeded (HTTP 429)", "limit"),
+        (
+            "session_config_rejected: invalid_request_error/invalid_value at "
+            "session.audio.input.turn_detection: Invalid value.",
+            "config",
+        ),
         ("no network", None),
     ],
 )
@@ -708,12 +713,155 @@ async def test_the_client_is_told_what_only_the_owner_can_fix(
     statuses = [m for m in sent if m["type"] == "status"]
     assert statuses[-1].get("problem") == problem
 
-    # A session that opens clears a fixed key; only an answer clears credit.
+    # A session that opens clears a fixed key or config; only an answer
+    # clears credit.
     connect.side_effect = None
     monkeypatch.setattr(application.coordinator, "on_session_connected", AsyncMock())
     await application.state_machine.trigger("wake_word")
     last = [m for m in sent if m["type"] == "status"][-1]
-    assert last.get("problem") == (None if problem == "key" else problem)
+    assert last.get("problem") == (None if problem in ("key", "config") else problem)
     monkeypatch.setattr(application.coordinator, "on_response_done", AsyncMock())
     await application.provider._cb.on_response_done()
     assert application.server.problem is None
+
+
+# --- problems only the owner can fix (T1.75) ----------------------------------
+# A wrong key or a refused config won't pass in a minute, and the person
+# can't fix it: a press gets the clip at once, and nothing sounds by itself.
+
+_CONFIG_REJECTED = (
+    "session_config_rejected: invalid_request_error/invalid_value at session.instructions: x"
+)
+_KEY_REFUSED = "received 3000 (registered) invalid_request_error.invalid_api_key"
+
+
+@pytest.mark.parametrize(
+    ("message", "problem"), [(_CONFIG_REJECTED, "config"), (_KEY_REFUSED, "key")]
+)
+async def test_a_problem_only_the_owner_can_fix_plays_the_clip_at_once(
+    clip_app: tuple[Application, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    problem: str,
+) -> None:
+    application, pcm = clip_app
+    monkeypatch.setattr(
+        application.provider, "connect", AsyncMock(side_effect=RuntimeError(message))
+    )
+    monkeypatch.setattr(application, "_schedule_reconnect", AsyncMock())
+    _down_for(application, 0.5)
+
+    with structlog.testing.capture_logs() as logs:
+        await application.state_machine.trigger("wake_word")
+    (failed,) = _events(logs, "connection_failed")
+    assert failed["problem"] == problem
+    assert failed["refused"] is None
+
+    heard = await _press_and_release(application, monkeypatch)
+
+    assert heard.sent == [_BEEP, pcm]
+    assert heard.event("app.unavailable_played")["reason"] == f"problem:{problem}"
+
+
+@pytest.mark.parametrize(
+    ("message", "problem"),
+    [
+        ("OpenAI refused the session: insufficient_quota (HTTP 429)", "credit"),
+        (_CONFIG_REJECTED, "config"),
+        (_KEY_REFUSED, "key"),
+    ],
+)
+@pytest.mark.parametrize(
+    "blip",
+    [OSError("no network"), RuntimeError("session_config_unconfirmed: no session.updated")],
+)
+async def test_a_network_blip_keeps_a_standing_problem(
+    clip_app: tuple[Application, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    problem: str,
+    blip: Exception,
+) -> None:
+    """The credit is still gone, the key still wrong, the setup still
+    refused after the network drops or OpenAI doesn't answer: the client
+    keeps saying so, the reconnect beep stays quiet and huxley-watch
+    doesn't flap. Only a connect clears it."""
+    application, _ = clip_app
+    monkeypatch.setattr(application, "_schedule_reconnect", AsyncMock())
+    connect = AsyncMock(side_effect=RuntimeError(message))
+    monkeypatch.setattr(application.provider, "connect", connect)
+    await application.state_machine.trigger("wake_word")
+    assert application.server.problem == problem
+
+    connect.side_effect = blip
+    with structlog.testing.capture_logs() as logs:
+        await application.state_machine.trigger("wake_word")
+    (failed,) = _events(logs, "connection_failed")
+    assert failed["problem"] == problem
+    assert application.problem == problem
+    assert application.server.problem == problem
+
+
+@pytest.mark.parametrize(("message", "beeps"), [(_CONFIG_REJECTED, 0), ("no network", 1)])
+async def test_the_reconnect_loop_beeps_only_for_an_outage_that_may_pass(
+    clip_app: tuple[Application, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    beeps: int,
+) -> None:
+    """Its "still trying" beep is for a blind user waiting out a network
+    drop. A refused config or key won't pass, and the retirement home
+    must hear nothing he didn't ask for."""
+    application, _ = clip_app
+    monkeypatch.setattr(application, "_schedule_reconnect", AsyncMock())
+    monkeypatch.setattr(
+        application.provider, "connect", AsyncMock(side_effect=RuntimeError(message))
+    )
+    await application.state_machine.trigger("wake_word")
+
+    send_audio = AsyncMock()
+    monkeypatch.setattr(application.server, "send_audio", send_audio)
+
+    async def one_cue(*, announce: Callable[[], Coroutine[Any, Any, None]], **_: Any) -> int:
+        await announce()
+        return 0
+
+    monkeypatch.setattr(app_module, "run_reconnect_loop", one_cue)
+    with structlog.testing.capture_logs() as logs:
+        await application._auto_reconnect()
+    assert send_audio.await_count == beeps
+    assert len(_events(logs, "app.reconnect_cue_skipped")) == 1 - beeps
+
+
+async def test_a_dying_app_leaves_the_problem_and_the_client_alone(
+    clip_app: tuple[Application, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A persona swap while the old one connects: the AudioServer is the
+    next persona's by the time the connect fails. The failure must not
+    set a problem, send a status after it, or count as an outage for
+    huxley-watch."""
+    application, _ = clip_app
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(application.server, "_send", AsyncMock(side_effect=sent.append))
+
+    async def swapped_away_then_refused(**_: Any) -> None:
+        application._shutting_down = True  # the teardown began mid-connect
+        raise RuntimeError(_CONFIG_REJECTED)
+
+    monkeypatch.setattr(application.provider, "connect", swapped_away_then_refused)
+    application.server.problem = None
+
+    with structlog.testing.capture_logs() as logs:
+        await application._enter_connecting()
+    assert _events(logs, "connection_failed") == []
+    assert len(_events(logs, "app.connect_failed_shutting_down")) == 1
+    assert application.server.problem is None
+    # Only the "connecting" status, sent while the app was still current.
+    assert len([m for m in sent if m["type"] == "status"]) == 1
+
+    # Nor may a late answer clear the next persona's problem.
+    application.server.problem = "credit"
+    application._refusal_code = "insufficient_quota"
+    monkeypatch.setattr(application.coordinator, "on_response_done", AsyncMock())
+    await application._on_response_done()
+    assert application.server.problem == "credit"

@@ -163,7 +163,7 @@ class TestPersonaStartsWithoutTheBrokenSkill:
         failed = next(e for e in logs if e["event"] == "skill.setup_failed")
         assert failed["cancelled_tasks"] == ["broken.loop"]
         # Tasks started after setup are not tracked (nothing to cancel).
-        assert app._setup_task_handles is None
+        assert not app._recording_setup_tasks
 
         await app.shutdown()
 
@@ -247,3 +247,55 @@ class TestDisabledSkillToolCallIsSpoken:
         # The model is asked to speak (the apology) on the next round.
         await coordinator.on_response_done()
         assert ("request_response",) in provider.sent
+
+
+class _BadToolSkill:
+    """Sets up fine but offers a tool OpenAI refuses (a space in its name):
+    one refused tool voids OpenAI's whole session config (T1.75)."""
+
+    name = "broken"
+    data_schema_version = 1
+
+    @property
+    def tools(self) -> list[ToolDefinition]:
+        return [
+            ToolDefinition(name="list_contacts", description="Who can be called"),
+            ToolDefinition(name="call contact", description="Call someone"),
+        ]
+
+    async def setup(self, ctx: SkillContext) -> None:
+        ctx.background_task("broken.loop", self._loop)
+
+    async def _loop(self) -> None:
+        await asyncio.Event().wait()
+
+    async def handle(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
+        raise AssertionError("a disabled skill must never be dispatched to")
+
+
+async def test_a_skill_with_a_tool_openai_refuses_is_turned_off(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Like a failed setup: off, its loop cancelled (a reminders skill left
+    running would keep asking for a tool the model doesn't have), the
+    owner told (`skill.setup_failed`), the rest of the persona working,
+    and the refused tool never sent to OpenAI."""
+    monkeypatch.setattr(
+        "huxley.app.discover_skills",
+        lambda _enabled: {"good": _GoodSkill, "broken": _BadToolSkill},
+    )
+    with structlog.testing.capture_logs() as logs:
+        await runtime._switch_to_persona("p", auto_connect=False)
+    app = runtime.current_app
+    assert app is not None
+    await asyncio.sleep(0)
+
+    assert app.skill_registry.disabled_skill_names == ["broken"]
+    failed = next(e for e in logs if e["event"] == "skill.setup_failed")
+    assert failed["exception_class"] == "ToolRefusedError"
+    assert "'call contact'" in failed["error"]
+    assert app.task_supervisor._tasks["broken.loop"].cancelled()
+    offered = [d["name"] for d in app.skill_registry.get_all_tool_definitions()]
+    assert offered == ["good_tool", "list_contacts"]
+
+    await app.shutdown()

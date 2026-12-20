@@ -211,6 +211,24 @@ class TestBasicSwap:
         await _drain_teardown(runtime_in_tmp)
         await runtime_in_tmp.current_app.shutdown()
 
+    async def test_the_old_personas_problem_stays_with_it(self, runtime_in_tmp: Runtime) -> None:
+        """T1.75: what only the owner can fix belongs to one persona. The
+        new one's clients get its own (none before it connects), and the
+        old one's late failures can't write over it."""
+        await runtime_in_tmp._switch_to_persona("alpha", auto_connect=False)
+        alpha = runtime_in_tmp.current_app
+        assert alpha is not None
+        alpha._set_problem("config")
+        assert runtime_in_tmp.audio_server.problem == "config"
+
+        await runtime_in_tmp._switch_to_persona("beta", auto_connect=False)
+        assert runtime_in_tmp.audio_server.problem is None
+        await _drain_teardown(runtime_in_tmp)
+        alpha._set_problem("key")  # the dying app's reconnect loop
+        assert runtime_in_tmp.audio_server.problem is None
+        assert runtime_in_tmp.current_app is not None
+        await runtime_in_tmp.current_app.shutdown()
+
 
 class TestLazyBoot:
     """Lazy boot: Runtime.run() doesn't pre-pick a persona. The first

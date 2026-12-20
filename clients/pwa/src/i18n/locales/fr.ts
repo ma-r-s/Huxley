@@ -128,6 +128,8 @@ const fr = {
         "Votre compte OpenAI n'a plus de crédit. Ajoutez-en sur platform.openai.com.",
       limit:
         "Votre compte OpenAI a atteint sa limite de dépenses. Elle se change sur platform.openai.com.",
+      config:
+        "OpenAI a refusé la configuration de ce Huxley (un réglage, un outil ou le modèle). Le journal du serveur dit lequel : session.config_rejected.",
       guest:
         "Huxley ne peut pas répondre pour l'instant. Prévenez la personne qui vous a envoyé le lien.",
     },

@@ -137,6 +137,8 @@ const en = {
         "Your OpenAI account has no credit left. Add some at platform.openai.com.",
       limit:
         "Your OpenAI account reached its spending limit. You can raise it at platform.openai.com.",
+      config:
+        "OpenAI refused this Huxley's setup (a setting, a tool or the model). Its server log says which: session.config_rejected.",
       guest: "Huxley can't answer right now. Tell whoever sent you the link.",
     },
     skills: {

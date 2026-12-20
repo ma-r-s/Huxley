@@ -86,6 +86,8 @@ KEEP_EVENTS = frozenset(
         "app.reconnect_succeeded",
         "session.rx.error",
         "session.response_refused",  # a refused answer, from an error or a failed response.done
+        "session.config_rejected",  # OpenAI refused the setup: what (T1.75)
+        "session.configured",  # the setup it took, voice_refused if it dropped the voice
         "cost.response_done",
         "cost.threshold_crossed",
         "cost.kill_switch_triggered",

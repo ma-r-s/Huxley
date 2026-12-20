@@ -9,6 +9,7 @@ event names) was shut down 2026-05-12; see docs/triage.md T1.25.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -45,14 +46,47 @@ def find_refusal_code(*texts: str | None) -> str | None:
     return None
 
 
+# The marker `connect()` puts in its error when OpenAI refused the session's
+# setup (T1.75): `session_config_rejected: <type>/<code> at <param>: <message>`.
+CONFIG_REJECTED = "session_config_rejected"
+
+
 def find_problem(*texts: str | None) -> str | None:
     """What only the owner can fix, for a client to say (`problem` on
     `status` and `hello`): `key` (OpenAI doesn't know the key), `credit`
-    or `limit`; None for anything else, such as a network blip."""
+    or `limit` (it refuses the account), `config` (it refused what this
+    Huxley asks for: a setting, a tool, the model; T1.75); None for
+    anything else, such as a network blip. A refusal of the account wins:
+    it is what has to be fixed first."""
     code = find_refusal_code(*texts)
     if code is not None:
         return "credit" if code in CREDIT_CODES else "limit"
-    return "key" if any(text and "invalid_api_key" in text for text in texts) else None
+    if any(text and "invalid_api_key" in text for text in texts):
+        return "key"
+    return "config" if any(text and CONFIG_REJECTED in text for text in texts) else None
+
+
+# What OpenAI refuses in a tool definition (probes 2026-12-20, T1.75). One
+# refused tool voids the whole session config, so the skill registry runs
+# this on every skill's tools and turns a skill that fails it off, like a
+# failed setup. Only what OpenAI refused is checked: it accepted a
+# 65-character name, `parameters: {}`, no `parameters` and no description.
+_TOOL_NAME = re.compile(r"[a-zA-Z0-9_-]+")
+
+
+def tool_definition_problems(definition: dict[str, Any]) -> list[str]:
+    """Why OpenAI would refuse this tool (its `session.update` form), or
+    an empty list."""
+    problems: list[str] = []
+    name = definition.get("name")
+    if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
+        problems.append(f"name {name!r} must match ^{_TOOL_NAME.pattern}$")
+    parameters = definition.get("parameters")
+    if parameters is not None and (
+        not isinstance(parameters, dict) or (parameters and parameters.get("type") != "object")
+    ):
+        problems.append('parameters must be a JSON Schema object with type "object"')
+    return problems
 
 
 class ServerEventType(Enum):

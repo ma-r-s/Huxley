@@ -128,6 +128,8 @@ const es = {
         "Tu cuenta de OpenAI no tiene saldo. Agrega saldo en platform.openai.com.",
       limit:
         "Tu cuenta de OpenAI llegó a su límite de gasto. Puedes subirlo en platform.openai.com.",
+      config:
+        "OpenAI rechazó la configuración de este Huxley (un ajuste, una herramienta o el modelo). El registro del servidor dice cuál: session.config_rejected.",
       guest:
         "Huxley no puede responder ahora. Avísale a quien te envió el enlace.",
     },

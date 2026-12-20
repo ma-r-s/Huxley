@@ -18,14 +18,16 @@ import base64
 import contextlib
 import contextvars
 import json
+import re
 import time
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 import structlog
 import websockets
 
 from huxley.summarize import context_header_for, summarize_transcript
 from huxley.voice.openai_protocol import (
+    CONFIG_REJECTED,
     AudioDeltaEvent,
     ClientEventType,
     ErrorEvent,
@@ -73,10 +75,30 @@ _GENERATION_KEY = "huxley_gen"
 # Tool outputs are logged up to this many characters.
 _TOOL_OUTPUT_LOG_CHARS = 300
 
-# How long connect() waits for OpenAI to confirm the session config
-# (`session.updated`) or refuse it. Measured 2026-12-20: the answer comes
-# well under a second after `session.update`.
+# How long connect() waits, in all, for OpenAI to apply the session config
+# (`session.updated`) or refuse it, the voice fallback included. Measured
+# 2026-12-20: each answer comes well under a second after `session.update`.
 _SESSION_APPLY_TIMEOUT_S = 10.0
+
+# OpenAI names the field it refused in `error.param` (T1.75).
+_VOICE_PARAM = "session.audio.output.voice"
+_TOOL_PARAM = re.compile(r"tools\[(\d+)\]")
+
+
+def _refuses_the_request(error: dict[str, Any]) -> bool:
+    """OpenAI refused what was asked (a setting, a tool, the model), as
+    opposed to its own trouble (`server_error`) or a refusal of the
+    account. Probes 2026-12-20: every refused field came as
+    `invalid_request_error`; a retired model as `model_not_found` (T1.25)."""
+    return error.get("type") == "invalid_request_error" or error.get("code") == "model_not_found"
+
+
+def _names_a_refusal(error: dict[str, Any]) -> bool:
+    """The error carries an account refusal code (credit, a limit)."""
+    return (
+        find_refusal_code(error.get("code"), error.get("type"), error.get("message")) is not None
+    )
+
 
 # Output audio is PCM16 mono at 24 kHz.
 _PCM_BYTES_PER_SECOND = 24_000 * 2
@@ -219,7 +241,7 @@ class OpenAIRealtimeProvider:
         try:
             # GA interface: no `OpenAI-Beta` header. The beta interface was
             # shut down 2026-05-12 (docs/triage.md T1.25).
-            self._ws = await websockets.connect(
+            ws = await websockets.connect(
                 url,
                 additional_headers={
                     "Authorization": f"Bearer {self._config.openai_api_key}",
@@ -241,40 +263,28 @@ class OpenAIRealtimeProvider:
                 raise RuntimeError(msg) from exc
             raise
 
-        # Build instructions from three layers:
-        #   1. the persona system prompt + named constraint snippets,
-        #      resolved for the active language
-        #   2. skill-contributed context (e.g. audiobook catalog) so the LLM
-        #      has baseline awareness of available resources without needing
-        #      extra tool calls for "what books do you have?" style questions
-        #   3. the last conversation summary for continuity across sessions,
-        #      introduced by a language-matched header
-        summary = await self._storage.get_latest_summary()
-        instructions = self._resolved.system_prompt_with_constraints
-
-        skill_context = self._skills.get_prompt_context()
-        if skill_context:
-            instructions += f"\n\n{skill_context}"
-
-        if summary:
-            header = context_header_for(self._resolved.language_code)
-            instructions += f"\n\n{header} {summary}"
-
-        # Voice: env-var override wins if set, otherwise the persona decides.
-        voice = self._config.openai_voice or self._resolved.voice
-
-        self._reset_session_state()
-        await self._send(
-            ClientEventType.SESSION_UPDATE,
-            {"session": self._session_config(instructions, voice)},
-        )
+        # From here on the socket is open: any failure, a refused config
+        # or a cancel, closes it and leaves no `_ws` behind.
+        self._ws = ws
         try:
-            await self._await_session_applied(voice)
+            instructions = await self._session_instructions()
+            # Voice: env-var override wins if set, otherwise the persona decides.
+            voice = self._config.openai_voice or self._resolved.voice
+            self._reset_session_state()
+            await self._configure_session(instructions, voice)
+            # A disconnect() during the wait (a language change, a reset,
+            # the cost kill switch) took the socket, yet OpenAI's answer
+            # was already queued on it: carrying on would start a receive
+            # loop with no socket and leave the app CONVERSING on nothing.
+            if self._ws is not ws:
+                msg = "session_config_unconfirmed: the session was closed while being configured"
+                raise RuntimeError(msg)
         except BaseException:
-            ws, self._ws = self._ws, None
-            if ws is not None:
-                with contextlib.suppress(Exception):
-                    await ws.close()
+            # Only our own socket: a connect that raced in may own `_ws`.
+            if self._ws is ws:
+                self._ws = None
+            with contextlib.suppress(Exception):
+                await ws.close()
             raise
 
         # The receive loop outlives whichever client connection happened
@@ -295,29 +305,100 @@ class OpenAIRealtimeProvider:
             language=self._resolved.language_code,
         )
 
-    async def _await_session_applied(self, voice: str) -> None:
-        """Wait until OpenAI confirms the session config, or fail the connect.
+    async def _session_instructions(self) -> str:
+        """The session's instructions, in three layers:
+
+        1. the persona system prompt + named constraint snippets, resolved
+           for the active language
+        2. skill-contributed context (e.g. audiobook catalog) so the LLM
+           has baseline awareness of available resources without needing
+           extra tool calls for "what books do you have?" style questions
+        3. the last conversation summary for continuity across sessions,
+           introduced by a language-matched header
+        """
+        summary = await self._storage.get_latest_summary()
+        instructions = self._resolved.system_prompt_with_constraints
+
+        skill_context = self._skills.get_prompt_context()
+        if skill_context:
+            instructions += f"\n\n{skill_context}"
+
+        if summary:
+            header = context_header_for(self._resolved.language_code)
+            instructions += f"\n\n{header} {summary}"
+        return instructions
+
+    async def _configure_session(self, instructions: str, voice: str) -> None:
+        """Send the session config and wait until OpenAI applies it, or fail
+        the connect.
 
         One bad field (a voice the model lacks, a tool name, a retired
-        transcription model) makes OpenAI drop the WHOLE update, and the
-        session then runs as its stock assistant: an English default
-        prompt, no tools, no transcription and its own speech detection
-        (probe 2026-12-20, T1.75). Carrying on would answer the user with
-        a stranger and leave one error line as the only trace. Failing
-        here hands it to the app's connect-failure path instead: the
-        failed status, the reconnect loop, the persona's "unavailable"
-        clip on a press and huxley-watch's `connection_failed` alert.
+        model) makes OpenAI drop the WHOLE update, and the session then
+        runs as its stock assistant: an English default prompt, no tools,
+        no transcription and its own speech detection (probe 2026-12-20,
+        T1.75). Carrying on would answer the user with a stranger.
 
-        Runs before the receive loop starts, so nothing else reads the
-        socket yet; `session.created` and anything else that comes first
-        is skipped.
+        A refused voice is the one thing dropped to keep the session: the
+        config goes again without a voice, OpenAI's default speaks, and
+        `session.configured` says `voice_refused` for the owner. A skill
+        with a tool OpenAI refuses never gets here: the registry turned it
+        off at setup (`tool_check`). Anything else OpenAI refuses (the
+        instructions, push-to-talk's turn detection, transcription, the
+        model, a tool rule the check doesn't know) raises
+        `session_config_rejected`, which the app reports as the `config`
+        problem only the owner can fix. No answer, or an error that isn't
+        a refusal of the request (OpenAI's own trouble), raises
+        `session_config_unconfirmed`: a failed connect like a network one.
+
+        One deadline for the whole exchange. Runs before the receive loop
+        starts, so nothing else reads the socket; `session.created` and
+        anything else that comes first is skipped.
         """
+        deadline = asyncio.get_running_loop().time() + _SESSION_APPLY_TIMEOUT_S
+        voice_refused: str | None = None
+        while True:  # at most twice: the voice is dropped once
+            sent_voice = None if voice_refused else voice
+            tools = self._skills.get_all_tool_definitions()
+            event_id = f"huxley_session_update_{'no_voice' if voice_refused else 'full'}"
+            await self._send(
+                ClientEventType.SESSION_UPDATE,
+                {
+                    "event_id": event_id,
+                    "session": self._session_config(instructions, sent_voice, tools),
+                },
+            )
+            answer = await self._await_session_answer(event_id, deadline)
+            if answer.get("type") == ServerEventType.SESSION_UPDATED.value:
+                applied = len((answer.get("session") or {}).get("tools") or [])
+                await self._log_configured(len(tools), applied, sent_voice, voice_refused)
+                return
+            error: dict[str, Any] = answer.get("error") or {}
+            param = error.get("param")
+            if param == _VOICE_PARAM and voice_refused is None and not _names_a_refusal(error):
+                voice_refused = voice
+                await logger.awarning(
+                    "session.config_degraded",
+                    dropped="voice",
+                    voice=voice,
+                    code=error.get("code"),
+                    param=param,
+                    message=error.get("message"),
+                    note="sent again without a voice: OpenAI's default speaks",
+                )
+                continue
+            await self._reject(error, tools)
+
+    async def _await_session_answer(self, event_id: str, deadline: float) -> dict[str, Any]:
+        """OpenAI's answer to the config: the `session.updated` event, or
+        the `error` event that refused it. Raises
+        `session_config_unconfirmed` for no answer by `deadline`, a socket
+        a disconnect took away, or an error that isn't a refusal of the
+        request."""
         ws = self._ws
-        if ws is None:  # the send found the socket closed; it logged why
-            msg = "session_config_unconfirmed: the socket closed before the config was sent"
+        if ws is None:  # a disconnect() during the connect took it
+            msg = "session_config_unconfirmed: the session was closed while being configured"
             raise RuntimeError(msg)
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + _SESSION_APPLY_TIMEOUT_S
         while True:
             try:
                 remaining = deadline - loop.time()
@@ -336,41 +417,98 @@ class OpenAIRealtimeProvider:
             data = json.loads(raw)
             kind = data.get("type")
             if kind == ServerEventType.SESSION_UPDATED.value:
-                session = data.get("session") or {}
-                await logger.ainfo(
-                    "session.configured",
-                    tools=len(session.get("tools") or []),
-                    sent_tools=len(self._skills.get_all_tool_definitions()),
-                    voice=voice,
+                return dict(data)
+            if kind != ServerEventType.ERROR.value:
+                continue
+            error = data.get("error") or {}
+            about = error.get("event_id")
+            # OpenAI names the client event an error is about (probe
+            # 2026-12-20). A refusal counts only when it names this update;
+            # a retired model is refused for the socket, naming no event.
+            ours = about == event_id or (about is None and error.get("code") == "model_not_found")
+            if (about is not None and about != event_id) or (
+                _refuses_the_request(error) and not ours
+            ):
+                await logger.adebug(
+                    "session.config_wait_skipped", about=about, code=error.get("code")
                 )
-                return
-            if kind == ServerEventType.ERROR.value:
-                error = data.get("error") or {}
-                code = error.get("code")
-                param = error.get("param")
-                message = error.get("message")
-                await logger.aerror(
-                    "session.config_rejected",
-                    code=code,
-                    param=param,
-                    message=message,
-                    error_type=error.get("type"),
-                )
-                msg = f"session_config_rejected: {code} at {param}: {message}"
-                raise RuntimeError(msg)
+                continue
+            if _refuses_the_request(error):
+                return dict(data)
+            # OpenAI's own trouble, not our config: a failed connect like a
+            # network one (its type and code in the text, so a refusal of
+            # the account carried there is still found).
+            await logger.aerror(
+                "session.config_unconfirmed",
+                error_type=error.get("type"),
+                code=error.get("code"),
+                message=error.get("message"),
+            )
+            msg = (
+                f"session_config_unconfirmed: OpenAI answered {error.get('type')}/"
+                f"{error.get('code')}: {error.get('message')}"
+            )
+            raise RuntimeError(msg)
 
-    def _session_config(self, instructions: str, voice: str) -> dict[str, Any]:
-        """The GA `session.update` payload.
+    async def _log_configured(
+        self, sent: int, applied: int, voice: str | None, voice_refused: str | None
+    ) -> None:
+        await logger.ainfo(
+            "session.configured",
+            tools=applied,
+            sent_tools=sent,
+            voice=voice or "default",
+            voice_refused=voice_refused,
+        )
+        if applied != sent:
+            await logger.awarning(
+                "session.config_tools_mismatch",
+                sent=sent,
+                applied=applied,
+                note="OpenAI applied a different number of tools than were sent",
+            )
+
+    async def _reject(self, error: dict[str, Any], tools: list[dict[str, Any]]) -> NoReturn:
+        """Log OpenAI's refusal of the config and raise
+        `session_config_rejected`, the owner's `config` problem."""
+        code = error.get("code")
+        param = error.get("param")
+        message = error.get("message")
+        error_type = error.get("type")
+        # `session.tools[3].name`: which tool, so the owner finds its skill.
+        tool: str | None = None
+        match = _TOOL_PARAM.search(param or "")
+        if match is not None and int(match.group(1)) < len(tools):
+            tool = tools[int(match.group(1))].get("name")
+        await logger.aerror(
+            "session.config_rejected",
+            code=code,
+            param=param,
+            message=message,
+            error_type=error_type,
+            tool=tool,
+        )
+        msg = f"{CONFIG_REJECTED}: {error_type}/{code} at {param}: {message}"
+        raise RuntimeError(msg)
+
+    def _session_config(
+        self, instructions: str, voice: str | None, tools: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """The GA `session.update` payload. `voice=None` leaves OpenAI's
+        default voice (after a refused voice, T1.75).
 
         Audio is PCM16 at 24 kHz both ways, matching the client wire
         format, so no resampling happens anywhere in the server.
         """
         pcm_24k = {"type": "audio/pcm", "rate": 24000}
+        output: dict[str, Any] = {"format": pcm_24k}
+        if voice is not None:
+            output["voice"] = voice
         return {
             "type": "realtime",
             "instructions": instructions,
             "output_modalities": ["audio"],
-            "tools": self._skills.get_all_tool_definitions(),
+            "tools": tools,
             "audio": {
                 "input": {
                     "format": pcm_24k,
@@ -385,7 +523,7 @@ class OpenAIRealtimeProvider:
                     # PTT mode — disable server VAD, we commit manually on PTT release
                     "turn_detection": None,
                 },
-                "output": {"format": pcm_24k, "voice": voice},
+                "output": output,
             },
         }
 

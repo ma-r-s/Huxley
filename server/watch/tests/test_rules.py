@@ -25,6 +25,7 @@ from huxley_watch.rules import (
     rule_spend_today,
     rule_spotify,
     rule_telegram,
+    rule_voice_refused,
     rule_walkie_offline,
 )
 
@@ -366,6 +367,85 @@ def test_openai_down_after_three_failures_clears_on_connect() -> None:
     assert item.sentence == "Huxley can't reach OpenAI: 3 failed tries since 14:48."
     assert rule_openai_down(inputs(flat(BOOT, fails[1:]))) is None
     assert rule_openai_down(inputs(flat(BOOT, fails, session_connected(ago(minutes=1))))) is None
+
+
+def _config_refused(ts: Any) -> list[str]:
+    """What the server logs when OpenAI refuses its setup (T1.75)."""
+    return [
+        line(
+            "session.config_rejected",
+            ts,
+            level="error",
+            code="invalid_value",
+            param="session.audio.input.turn_detection",
+            message="Invalid value.",
+            tool=None,
+        ),
+        line("connection_failed", ts, level="error", refused=None, problem="config"),
+    ]
+
+
+def test_a_refused_setup_says_so_instead_of_check_internet() -> None:
+    """The internet is fine and retrying won't help: say what OpenAI
+    refused and that the setup needs fixing."""
+    fails = flat(*(_config_refused(ago(minutes=m)) for m in (12, 8, 4)))
+    item = rule_openai_down(inputs(flat(BOOT, fails)))
+    assert item is not None
+    assert (item.id, item.label, item.chip, item.severity) == (
+        "openai.config",
+        "Setup refused",
+        "Fix the setup",
+        "crit",
+    )
+    assert item.sentence == (
+        "OpenAI refuses Huxley's setup since 14:48: invalid_value at "
+        "session.audio.input.turn_detection."
+    )
+    assert "internet" not in item.action
+    assert rule_openai_down(inputs(flat(BOOT, fails, session_connected(ago(minutes=1))))) is None
+
+
+def test_a_refused_setup_stays_through_a_network_blip() -> None:
+    """The server keeps saying `config` until a connect, so the item
+    doesn't close and reopen; it starts at the first refusal."""
+    fails = [connection_failed(ago(minutes=16))]
+    fails += flat(_config_refused(ago(minutes=12)), _config_refused(ago(minutes=8)))
+    fails.append(line("connection_failed", ago(minutes=4), level="error", problem="config"))
+    item = rule_openai_down(inputs(flat(BOOT, fails)))
+    assert item is not None
+    assert item.id == "openai.config"
+    assert item.sentence.startswith("OpenAI refuses Huxley's setup since 14:48:")
+
+
+def test_after_a_restart_a_network_failure_is_the_internet_again() -> None:
+    """A restart may be the owner's fix: its own failures say what they are."""
+    fails = flat(_config_refused(ago(minutes=12)), _config_refused(ago(minutes=8)))
+    fails += [starting(ago(minutes=6)), connection_failed(ago(minutes=4))]
+    item = rule_openai_down(inputs(flat(BOOT, fails)))
+    assert item is not None
+    assert item.id == "openai.down"
+
+
+def test_a_refused_voice_is_its_own_item_until_a_session_takes_the_voice() -> None:
+    def configured(ts: Any, voice_refused: str | None) -> str:
+        return line(
+            "session.configured",
+            ts,
+            tools=12,
+            sent_tools=12,
+            voice="default" if voice_refused else "coral",
+            voice_refused=voice_refused,
+        )
+
+    refused = flat(BOOT, configured(ago(hours=2), "coral"))
+    item = rule_voice_refused(inputs(refused))
+    assert item is not None
+    assert (item.id, item.big, item.chip) == ("voice.refused", "coral", "Pick a voice")
+    assert "OpenAI's default voice" in item.sentence
+    assert rule_voice_refused(inputs(flat(refused, configured(ago(hours=1), None)))) is None
+    # A restart alone doesn't bring the voice back: the item stays open
+    # until a session takes the voice, instead of a false "working again".
+    assert rule_voice_refused(inputs(flat(refused, starting(ago(minutes=1))))) is not None
 
 
 def test_openai_quota_from_an_error_and_from_a_429() -> None:

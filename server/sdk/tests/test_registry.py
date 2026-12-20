@@ -16,6 +16,7 @@ from huxley_sdk import (
     ToolDefinition,
     ToolResult,
 )
+from huxley_sdk.registry import ToolRefusedError
 from huxley_sdk.testing import FakeSkill
 
 
@@ -514,3 +515,90 @@ class TestToolsOfferedAfterSetup:
         skill.extra = True
         await registry.reconfigure_all(_ctx)
         assert (await registry.dispatch("extra_tool", {})).output == "extra_tool"
+
+
+def _no_spaces(definition: dict[str, Any]) -> list[str]:
+    """A stand-in for the provider's rules: a name with a space is refused."""
+    return ["name has a space"] if " " in definition["name"] else []
+
+
+class TestToolCheck:
+    """A skill offering a tool the provider refuses is turned off like a
+    failed setup (T1.75): one refused tool voids OpenAI's whole session
+    config, and a skill left running without its tools keeps firing
+    turns (reminders) that ask for them."""
+
+    def _registry(self) -> tuple[SkillRegistry, FakeSkill, _ConfigToolSkill]:
+        registry = SkillRegistry(tool_check=_no_spaces)
+        bad = FakeSkill(
+            name="bad",
+            tools=[
+                ToolDefinition(name="good_one", description="G"),
+                ToolDefinition(name="bad one", description="B"),
+            ],
+        )
+        fine = _ConfigToolSkill()
+        registry.register(bad)
+        registry.register(fine)
+        return registry, bad, fine
+
+    async def test_a_refused_tool_disables_its_skill_at_setup(self) -> None:
+        registry, bad, fine = self._registry()
+        failures: list[tuple[str, BaseException]] = []
+
+        async def record(name: str, exc: BaseException) -> None:
+            failures.append((name, exc))
+
+        await registry.setup_all(_ctx, on_skill_disabled=record)
+
+        assert [name for name, _ in failures] == ["bad"]
+        assert isinstance(failures[0][1], ToolRefusedError)
+        assert "'bad one': name has a space" in str(failures[0][1])
+        assert bad.teardown_called
+        assert registry.disabled_skill_names == ["bad"]
+        # The refused tool is never offered; the skill's others are, and
+        # answer with the spoken "unavailable" error, as for any disabled skill.
+        offered = [d["name"] for d in registry.get_all_tool_definitions()]
+        assert offered == ["good_one", "base_tool"]
+        with pytest.raises(SkillUnavailableError):
+            await registry.dispatch("good_one", {})
+        assert fine.extra is False and not fine.teardown_called
+
+    async def test_without_a_handler_the_refusal_propagates(self) -> None:
+        registry, _, _ = self._registry()
+        with pytest.raises(ToolRefusedError, match="bad one"):
+            await registry.setup_all(_ctx)
+
+    async def test_a_tool_refused_after_reconfigure_disables_its_skill(self) -> None:
+        registry = SkillRegistry(tool_check=_no_spaces)
+        skill = _ConfigToolSkill()
+        registry.register(skill)
+        await registry.setup_all(_ctx, on_skill_disabled=_ignore)
+        assert registry.disabled_skill_names == []
+
+        skill.extra = True
+        skill_tools = type(skill).tools
+
+        def with_a_bad_name(self: _ConfigToolSkill) -> list[ToolDefinition]:
+            return [*skill_tools.fget(self), ToolDefinition(name="new one", description="N")]  # type: ignore[attr-defined]
+
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(_ConfigToolSkill, "tools", property(with_a_bad_name))
+            with pytest.raises(ToolRefusedError, match="new one"):
+                await registry.reconfigure_all(_ctx)
+            failures: list[str] = []
+
+            async def record(name: str, _exc: BaseException) -> None:
+                failures.append(name)
+
+            await registry.reconfigure_all(_ctx, on_skill_disabled=record)
+
+        assert failures == ["configured"]
+        assert skill.teardown_called
+        assert registry.disabled_skill_names == ["configured"]
+
+    async def test_without_a_tool_check_nothing_is_refused(self) -> None:
+        registry = SkillRegistry()
+        registry.register(FakeSkill(tools=[ToolDefinition(name="bad one", description="B")]))
+        await registry.setup_all(_ctx, on_skill_disabled=_ignore)
+        assert [d["name"] for d in registry.get_all_tool_definitions()] == ["bad one"]

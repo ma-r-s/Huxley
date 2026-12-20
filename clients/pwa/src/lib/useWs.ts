@@ -94,7 +94,7 @@ export interface ActiveStream {
 }
 
 // What only the owner can fix at OpenAI, while it lasts (docs/protocol.md).
-export type Problem = "key" | "credit" | "limit";
+export type Problem = "key" | "credit" | "limit" | "config";
 
 type ServerMessage =
   | {

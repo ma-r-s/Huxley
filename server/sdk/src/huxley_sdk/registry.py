@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterable
 
     from huxley_sdk.types import Skill, SkillContext, ToolDefinition, ToolResult
 
@@ -18,6 +18,13 @@ class SkillUnavailableError(Exception):
     """Raised when a tool call routes to a skill that was disabled because
     its `setup()` raised. The framework turns it into an error tool output
     the model speaks, like any other failing tool call."""
+
+
+class ToolRefusedError(Exception):
+    """A skill offers a tool the voice provider would refuse (its
+    `tool_check` named why). One refused tool can void the whole session
+    config (T1.75), so the registry disables the skill instead, like a
+    setup that raised."""
 
 
 class SkillRegistry:
@@ -35,7 +42,17 @@ class SkillRegistry:
         result = await registry.dispatch("search_audiobooks", {"query": "García Márquez"})
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        tool_check: Callable[[dict[str, Any]], list[str]] | None = None,
+    ) -> None:
+        """`tool_check(definition)` says why the voice provider would refuse
+        one tool (given in its `to_api_format()` form), or returns an empty
+        list. With it, `setup_all` and `reconfigure_all` disable a skill
+        that offers a refused tool, and a disabled skill's refused tools
+        are never offered: the framework passes the provider's rules."""
+        self._tool_check = tool_check
         self._skills: dict[str, Skill] = {}
         self._tool_to_skill: dict[str, str] = {}
         # Tool list each skill reported at registration. Used for disabled
@@ -70,13 +87,45 @@ class SkillRegistry:
         tool behind it can claim it acted when nothing happened. Calling
         one raises `SkillUnavailableError` in `dispatch`, which the
         framework turns into an error the model says out loud. A disabled
-        skill's tools come from the list it reported at registration.
+        skill's tools come from the list it reported at registration,
+        less any the `tool_check` refuses.
         """
         definitions: list[dict[str, Any]] = []
         for name, skill in self._skills.items():
-            tools = self._registered_tools[name] if name in self._disabled else skill.tools
-            definitions.extend(tool.to_api_format() for tool in tools)
+            if name in self._disabled:
+                # Never a tool the provider would refuse: one refused tool
+                # can void the whole session config (T1.75).
+                definitions.extend(
+                    tool.to_api_format()
+                    for tool in self._registered_tools[name]
+                    if not self._refusals([tool])
+                )
+            else:
+                definitions.extend(tool.to_api_format() for tool in skill.tools)
         return definitions
+
+    def _refusals(self, tools: Iterable[ToolDefinition]) -> list[str]:
+        """Why the provider would refuse each of `tools`, one line per
+        tool: `tool '<name>': <reasons>`. Empty without a `tool_check`."""
+        check = self._tool_check
+        if check is None:
+            return []
+        lines: list[str] = []
+        for tool in tools:
+            problems = check(tool.to_api_format())
+            if problems:
+                lines.append(f"tool {tool.name!r}: {'; '.join(problems)}")
+        return lines
+
+    def _check_tools(self, name: str, skill: Skill) -> None:
+        """Raise `ToolRefusedError` if `skill` offers a tool the provider
+        would refuse."""
+        refusals = self._refusals(skill.tools)
+        if refusals:
+            msg = f"skill {name!r} offers tools the voice provider refuses: " + " | ".join(
+                refusals
+            )
+            raise ToolRefusedError(msg)
 
     async def dispatch(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
         """Route a tool call to the correct skill handler.
@@ -145,23 +194,40 @@ class SkillRegistry:
         disabled, so a caller that can't report a failure never loses it.
         2026-10-12: one skill's failed setup took a whole persona down
         for 55 s before this.
+
+        A skill whose tools, once set up, fail the registry's `tool_check`
+        fails the same way, with a `ToolRefusedError` (T1.75).
         """
         for name, skill in self._skills.items():
             try:
                 await skill.setup(build_context(name))
+                self._check_tools(name, skill)
             except Exception as exc:
                 if on_skill_disabled is None:
                     raise
-                self._disabled.add(name)
-                try:
-                    await on_skill_disabled(name, exc)
-                finally:
-                    await self._teardown_one(name, skill, on_teardown_error)
+                await self._disable(name, skill, exc, on_skill_disabled, on_teardown_error)
         self._index_current_tools()
+
+    async def _disable(
+        self,
+        name: str,
+        skill: Skill,
+        exc: BaseException,
+        on_skill_disabled: Callable[[str, BaseException], Awaitable[None]],
+        on_teardown_error: Callable[[str, BaseException], Awaitable[None]] | None,
+    ) -> None:
+        self._disabled.add(name)
+        try:
+            await on_skill_disabled(name, exc)
+        finally:
+            await self._teardown_one(name, skill, on_teardown_error)
 
     async def reconfigure_all(
         self,
         build_context: Callable[[str], SkillContext],
+        *,
+        on_skill_disabled: Callable[[str, BaseException], Awaitable[None]] | None = None,
+        on_teardown_error: Callable[[str, BaseException], Awaitable[None]] | None = None,
     ) -> None:
         """Call reconfigure(ctx) on every skill with a fresh context.
 
@@ -176,6 +242,12 @@ class SkillRegistry:
         Remove the fallback once all first-party skills confirm they
         inherit the default. Disabled skills are skipped: their setup
         never completed, so there is nothing consistent to refresh.
+
+        Tools may change here (a language's descriptions), so they are
+        checked again: a skill that now offers a tool the `tool_check`
+        refuses is disabled as in `setup_all` (with `on_skill_disabled`;
+        without it the `ToolRefusedError` propagates). A raising
+        `reconfigure` still propagates, as before.
         """
         for name, skill in self._skills.items():
             if name in self._disabled:
@@ -183,6 +255,12 @@ class SkillRegistry:
             reconf = getattr(skill, "reconfigure", None)
             if callable(reconf):
                 await reconf(build_context(name))
+            try:
+                self._check_tools(name, skill)
+            except ToolRefusedError as exc:
+                if on_skill_disabled is None:
+                    raise
+                await self._disable(name, skill, exc, on_skill_disabled, on_teardown_error)
         self._index_current_tools()
 
     def _index_current_tools(self) -> None:
@@ -270,8 +348,9 @@ class SkillRegistry:
 
     @property
     def tool_names(self) -> list[str]:
-        """Every registered tool, including those of disabled skills
-        (they are still offered; see `get_all_tool_definitions`)."""
+        """Every registered tool, including those of disabled skills. Those
+        are still offered (see `get_all_tool_definitions`), except one the
+        `tool_check` refuses."""
         return list(self._tool_to_skill.keys())
 
     @property

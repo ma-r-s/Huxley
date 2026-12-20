@@ -487,14 +487,44 @@ def rule_skills(i: Inputs) -> list[Item]:
 
 def rule_openai_down(i: Inputs) -> Item | None:
     failures: list[Event] = []
+    rejected: Event | None = None
     for e in i.events:
         if e.name == "session_connected":
             failures = []
+            rejected = None
         elif e.name == "connection_failed":
             failures.append(e)
+        elif e.name == "session.config_rejected":
+            rejected = e
     if len(failures) < i.th.openai_failures:
         return None
     first = failures[0].ts
+    if failures[-1].get("problem") == "config":
+        # OpenAI answers but refuses Huxley's setup (T1.75): the internet
+        # is fine, and retrying won't fix it. The server keeps saying
+        # `config` through a network blip until a connect, so this item
+        # doesn't flap; it starts at the first refusal, not an earlier
+        # network failure. Which field it refused comes from
+        # `session.config_rejected`. A `model_not_found` with no field may
+        # be the session's model or the transcription's: not guessed.
+        first = next(f.ts for f in failures if f.get("problem") == "config")
+        what = ""
+        if rejected is not None:
+            field = rejected.get("tool") or rejected.get("param") or "the model"
+            what = f": {rejected.get('code') or 'refused'} at {field}"
+        return Item(
+            "openai.config",
+            "Setup refused",
+            str(len(failures)),
+            "Fix the setup",
+            f"OpenAI refuses Huxley's setup since {when(first, i.now, i.tz)}{what}.",
+            "He hears that Huxley can't help right now.",
+            "Read session.config_rejected in the server log: a setting, a tool or a model "
+            "OpenAI no longer takes. Fix it in the persona or update Huxley, then restart.",
+            "OpenAI accepts Huxley's setup again.",
+            first,
+            "crit",
+        )
     return Item(
         "openai.down",
         "OpenAI failing",
@@ -506,6 +536,29 @@ def rule_openai_down(i: Inputs) -> Item | None:
         "Huxley is reaching OpenAI again.",
         first,
         "crit",
+    )
+
+
+def rule_voice_refused(i: Inputs) -> Item | None:
+    """OpenAI refused the persona's voice; the session runs on OpenAI's
+    default voice (T1.75). The latest configured session says, across
+    restarts: a restart alone doesn't bring the voice back, and closing
+    the item until the next connect would tell the owner it had."""
+    configured = next((e for e in reversed(i.events) if e.name == "session.configured"), None)
+    voice = str(configured.get("voice_refused") or "") if configured else ""
+    if configured is None or not voice:
+        return None
+    return Item(
+        "voice.refused",
+        "Voice refused",
+        voice,
+        "Pick a voice",
+        f"OpenAI no longer has the voice {voice}: Huxley speaks with OpenAI's default voice.",
+        "He hears a voice he doesn't know.",
+        "Pick a voice OpenAI lists (session.config_degraded in the server log has the list) "
+        "in the persona, then restart.",
+        "Huxley speaks with its own voice again.",
+        configured.ts,
     )
 
 
@@ -1074,6 +1127,7 @@ RULES: tuple[Rule, ...] = (
     rule_openai_quota,
     rule_openai_limit,
     rule_openai_down,
+    rule_voice_refused,
     rule_server_restarts,
     rule_server_unclean,
     rule_budget,
@@ -1092,7 +1146,14 @@ RULES: tuple[Rule, ...] = (
 # Items about the running server's skills and session: with the server
 # down they can't be judged, so none opens; one already open stays open
 # (dropping it would send a false "working again").
-SERVER_DEPENDENT = ("skill.", "openai.down", "telegram.down", "spotify.down")
+SERVER_DEPENDENT = (
+    "skill.",
+    "openai.down",
+    "openai.config",
+    "voice.refused",
+    "telegram.down",
+    "spotify.down",
+)
 
 
 def evaluate(i: Inputs) -> list[Item]:

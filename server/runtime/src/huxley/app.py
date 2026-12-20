@@ -40,7 +40,11 @@ from huxley.storage.db import Storage
 from huxley.storage.secrets import JsonFileSecrets
 from huxley.storage.skill import NamespacedSkillStorage
 from huxley.turn import TurnCoordinator, turn_waits_forbidden
-from huxley.voice.openai_protocol import find_problem, find_refusal_code
+from huxley.voice.openai_protocol import (
+    find_problem,
+    find_refusal_code,
+    tool_definition_problems,
+)
 from huxley.voice.openai_realtime import OUTPUT_GAIN_DB, OpenAIRealtimeProvider
 from huxley.voice.provider import VoiceProviderCallbacks
 from huxley_sdk import AppState, InvalidTransitionError, SkillContext, SkillRegistry
@@ -202,7 +206,9 @@ class Application:
         # the same id-vs-display foot-gun that bit the hello-extras
         # `current_persona` field. See decisions.md 2026-05-01 entry.
         self.storage = Storage(persona.data_dir / f"{persona.data_dir.parent.name}.db")
-        self.skill_registry = SkillRegistry()
+        # The registry turns off a skill whose tools OpenAI would refuse
+        # (T1.75): one refused tool voids the whole session config.
+        self.skill_registry = SkillRegistry(tool_check=tool_definition_problems)
 
         # T1.13 — `AudioServer` is now process-lifelong (owned by `Runtime`)
         # so it can survive persona swaps. Application receives a reference
@@ -232,6 +238,13 @@ class Application:
         # response (`_on_response_done`): a connect proves nothing when the
         # provider refuses answer by answer, as huxley-watch also reads it.
         self._refusal_code: str | None = None
+        # What only the owner can fix while it stands (`find_problem`: key,
+        # credit, limit, config), else None. This app owns it: `server` is
+        # shared across persona swaps, so it gets a copy (`_set_problem`),
+        # which the client reads on `status` and `hello`. While it stands a
+        # press with no session gets the clip at once, and the reconnect
+        # loop plays nothing by itself (T1.75).
+        self._problem: str | None = None
         # Why the press being held (rejected: no session) is answered with
         # the clip at its release; None: it got only the beep.
         self._clip_on_release: str | None = None
@@ -334,10 +347,12 @@ class Application:
         # conversation per the 30-minute idle window). Cleared when
         # `_on_session_end` finalizes the row. T1.12.
         self._active_session_id: int | None = None
-        # Supervised tasks each skill started, recorded only while
-        # `start()` runs `setup_all` (None otherwise), so a skill disabled
-        # by a failed setup can have its tasks cancelled.
-        self._setup_task_handles: dict[str, list[BackgroundTaskHandle]] | None = None
+        # Supervised tasks each skill started in `setup_all` (recorded only
+        # while `start()` runs it: `_recording_setup_tasks`), so a skill
+        # disabled then, or later when its tools are refused after a
+        # reconfigure (T1.75), has them cancelled.
+        self._setup_task_handles: dict[str, list[BackgroundTaskHandle]] = {}
+        self._recording_setup_tasks = False
         # The persona's recorder while it runs (`recording: {enabled:
         # true}`). The runtime hands it to the shared AudioServer when
         # this app becomes current (`AudioServer.set_recorder`). None
@@ -348,6 +363,12 @@ class Application:
     def recorder(self) -> Recorder | None:
         """This persona's running recorder, None when it does not record."""
         return self._recorder
+
+    @property
+    def problem(self) -> str | None:
+        """What only the owner can fix while it stands (`key`, `credit`,
+        `limit`, `config`), else None: `/health` reports it."""
+        return self._problem
 
     @property
     def active_language(self) -> str | None:
@@ -500,7 +521,7 @@ class Application:
                 max_restarts_per_hour=max_restarts_per_hour,
                 on_permanent_failure=on_permanent_failure,
             )
-            if self._setup_task_handles is not None:
+            if self._recording_setup_tasks:
                 self._setup_task_handles.setdefault(skill_name, []).append(handle)
             return handle
 
@@ -563,7 +584,7 @@ class Application:
         # says out loud (coordinator `_handle_tool_error`), so the failure
         # has an audio surface. Its schema version is not persisted
         # (`skills` excludes it), so the next boot re-checks it.
-        self._setup_task_handles = {}
+        self._recording_setup_tasks = True
         try:
             # A skill awaiting `inject_turn_and_wait` in setup gets QUEUED
             # instead of a wait: at boot the turn waits for the walkie,
@@ -575,7 +596,7 @@ class Application:
                     on_teardown_error=self._on_skill_teardown_error,
                 )
         finally:
-            self._setup_task_handles = None
+            self._recording_setup_tasks = False
         await self._persist_skill_schema_versions()
 
         self.state_machine.on_enter(AppState.CONNECTING, self._enter_connecting)
@@ -611,7 +632,7 @@ class Application:
         without it.
         """
         self.server.unregister_client_event_subscribers(skill_name, owner=self)
-        handles = (self._setup_task_handles or {}).pop(skill_name, [])
+        handles = self._setup_task_handles.pop(skill_name, [])
         for handle in handles:
             handle.cancel()
         await logger.aexception(
@@ -645,8 +666,10 @@ class Application:
         await logger.ainfo("huxley_stopped")
 
     async def _shutdown_subsystems(self) -> None:
-        await logger.ainfo("huxley_shutting_down")
+        # Before the first await: from the teardown's first step on, this
+        # app writes nothing to the shared AudioServer (`_set_problem`).
         self._shutting_down = True
+        await logger.ainfo("huxley_shutting_down")
         # Stop content and the coordinator's timers first: the AudioServer
         # is shared, and the summary written on disconnect below takes
         # seconds, during which a persona swap's new client is already
@@ -746,7 +769,7 @@ class Application:
         try:
             await self.provider.connect(language=self._resolved_persona.language_code)
             # A session opens without credit too: only an answer clears that.
-            self.server.problem = find_problem(self._refusal_code)
+            self._set_problem(find_problem(self._refusal_code))
             await self.state_machine.trigger("connected")
             await self.server.send_status(
                 _STATUS_CONNECTED.get(
@@ -754,6 +777,14 @@ class Application:
                 )
             )
         except Exception as exc:
+            if self._shutting_down:
+                # A dying app (persona swap) must not speak to the shared
+                # AudioServer, now the new persona's, nor count as an
+                # outage for huxley-watch.
+                await logger.ainfo(
+                    "app.connect_failed_shutting_down", error=f"{type(exc).__name__}: {exc}"
+                )
+                return
             # The provider refused the account (no credit, a spend limit),
             # not a network blip: the next press plays the persona's
             # "unavailable" clip at once (T1.43). The messages huxley-watch
@@ -762,9 +793,13 @@ class Application:
             refused = find_refusal_code(messages)
             if refused is not None:
                 self._refusal_code = refused
-            # The status below, and every one after it, says what to fix.
-            problem = find_problem(messages)
-            self.server.problem = problem
+            # The status below, and every one after it, says what to fix:
+            # this failure's own reason, else the problem that still stands.
+            # A network blip or no answer doesn't fix a key, a setup or the
+            # credit: only a connect (or, for credit, an answer) clears it,
+            # so the beep stays quiet and huxley-watch doesn't flap.
+            problem = find_problem(messages) or self._problem
+            self._set_problem(problem)
             await logger.aexception("connection_failed", refused=refused, problem=problem)
             await self.state_machine.trigger("failed")
             await self.server.send_status(
@@ -792,7 +827,13 @@ class Application:
         self._active_language = self._resolved_persona.language_code
         self.coordinator.set_ui_strings(self._resolved_persona.ui_strings or None)
         with turn_waits_forbidden():
-            await self.skill_registry.reconfigure_all(self._build_skill_context)
+            # A skill whose tools OpenAI would now refuse (a language's
+            # tools) is turned off like a failed setup (T1.75).
+            await self.skill_registry.reconfigure_all(
+                self._build_skill_context,
+                on_skill_disabled=self._on_skill_setup_error,
+                on_teardown_error=self._on_skill_teardown_error,
+            )
         await logger.ainfo(
             "app.language_applied",
             language=self._resolved_persona.language_code,
@@ -874,7 +915,7 @@ class Application:
         if self._refusal_code is not None:
             await logger.ainfo("app.refusal_cleared", code=self._refusal_code)
             self._refusal_code = None
-            self.server.problem = None
+            self._set_problem(None)
         await self.coordinator.on_response_done()
 
     async def _on_response_refused(self, code: str) -> None:
@@ -886,8 +927,17 @@ class Application:
             # AudioServer, now the new persona's.
             return
         self._refusal_code = code
-        self.server.problem = find_problem(code)
+        self._set_problem(find_problem(code))
         await self.coordinator.on_response_refused(code)
+
+    def _set_problem(self, problem: str | None) -> None:
+        """Set what only the owner can fix and copy it to the client's
+        `status`/`hello`, unless this app is dying: the AudioServer is
+        then the next persona's (T1.13)."""
+        if self._shutting_down:
+            return
+        self._problem = problem
+        self.server.problem = problem
 
     async def _schedule_reconnect(self, trigger: str) -> None:
         """Start the reconnect loop unless one already runs (an attempt
@@ -910,7 +960,8 @@ class Application:
         CONVERSING on success or back to IDLE on failure. The loop
         watches the resulting state to decide whether to keep retrying.
         After 3 consecutive failures an audible beep plays before every
-        subsequent attempt so a blind user knows the device is alive.
+        subsequent attempt so a blind user knows the device is alive,
+        unless a problem only the owner can fix stands (T1.75).
         """
         await logger.ainfo("session_auto_reconnect")
 
@@ -928,6 +979,12 @@ class Application:
             return is_connected()
 
         async def announce() -> None:
+            # "Still trying" is for an outage that may pass. A problem only
+            # the owner can fix won't, and the person can't act on it: no
+            # sound they didn't ask for (a press still gets the clip).
+            if self._problem is not None:
+                await logger.ainfo("app.reconnect_cue_skipped", problem=self._problem)
+                return
             await self.server.send_audio(no_signal_tone_pcm())
 
         def should_continue() -> bool:
@@ -1107,7 +1164,8 @@ class Application:
         """A press found no voice session: the double beep the reconnect
         loop plays ("no session, retrying"), short, while the button is
         held. When the outage is real (the provider refused the account,
-        or the session has been down `_UNAVAILABLE_AFTER_S`) and the
+        a problem only the owner can fix stands, or the session has been
+        down `_UNAVAILABLE_AFTER_S`) and the
         persona has a clip, the release then plays it: the walkie answers
         after release, and a clip played during the press would be talked
         over."""
@@ -1115,6 +1173,9 @@ class Application:
         down = round(down_s, 1) if down_s is not None else 0.0
         if self._refusal_code is not None:
             unavailable: str | None = f"refused:{self._refusal_code}"
+        elif self._problem is not None:
+            # A wrong key or a refused config won't pass in a minute.
+            unavailable = f"problem:{self._problem}"
         elif down_s is not None and down_s >= _UNAVAILABLE_AFTER_S:
             unavailable = "down_long"
         else:
