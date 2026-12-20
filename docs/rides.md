@@ -93,7 +93,8 @@ Shaped like Uber's own Rides MCP tools (estimate, book, cancel), so the day Uber
   - **Search**: the page's own destination box, answered by Uber's `PudoLocationSearch`, ranked near the pickup ("Parque Los Fundadores" gave Villavicencio first, then Bogotá).
   - **Book**: press "Pedir <ride type>". Expect a confirm-pickup screen after it and handle that one; anything else unexpected stops the flow.
   - **Status**: the page polls Uber's `GetStatus` itself; read its answers.
-  - **Session**: Uber rotates cookies, so the session is written back after every use.
+  - **Session**: Uber rotates cookies, so the session is written back after every use. A lost session is not a redirect: Uber still draws the trip and lists the rides, and hides the prices behind a "Inicia sesión para ver" box. That box means signed out.
+  - **Waiting**: wait for the priced rides or that box, never for the network to go quiet (the map polls forever).
 - **`UberMcp`** (later): Uber's Rides MCP once `book_ride` ships and is open to individuals.
 
 **Where the browser runs**: inside the skill's process on the Pi, launched when a quote is asked and closed 5 minutes after the trip ends. Preconditions: Mario's person file has `protected: true` (a guest's Huxley is capped at 400 MB and Chromium would get the whole Huxley killed mid-trip), and the spike measures Chromium's memory on the Pi. Playwright is an optional extra of the skill, so nobody else's install pulls it; the browser itself is an install step on the Pi. A separate service only if restarts mid-trip turn out to hurt; `RideService` is the seam for it.
@@ -104,7 +105,7 @@ Shaped like Uber's own Rides MCP tools (estimate, book, cancel), so the day Uber
 
 ## What isn't known yet (in this order)
 
-1. **Headless with his session**: does m.uber.com quote with no check, on the Mac and then on the Pi, how long does it take, and how much memory does Chromium take there? Free to test (quotes only). [`scripts/uber_web_spike.py`](../scripts/uber_web_spike.py).
+1. **Headless with his session**: does m.uber.com quote with no check once signed in? Free to test (quotes only). [`scripts/uber_web_spike.py`](../scripts/uber_web_spike.py). **Signed out, answered 2026-12-19**: no check from Uber, headless, on the Mac and on the Pi (Ubuntu 24.04 arm64, Playwright's headless Chromium, no extra system packages). Same page both places: pickup street, destination, route and rides, prices behind the sign-in box. On the Pi: page 1.2 to 1.5 s, search by name 6 to 7.5 s (mostly the page becoming usable and Uber's suggestions), rides 0.3 to 0.7 s: about 3 s a quote by coordinates, about 9 s by name, inside the 25 s cap. Chromium 333 to 368 MB (proportional memory), so `protected: true` is needed, as expected. Search ranked the Villavicencio park first again. Left for his session: the prices, and whether a signed-in headless browser gets a check.
 2. **How long the session lasts** before Uber asks to sign in again.
 3. **After "Pedir"**: the confirm-pickup screen, what the page shows while searching and once matched (driver, car, plate, minutes), and through to the end. Needs one real ride, on Mario's explicit OK each time.
 4. **Cancelling**: the free window and fee in Colombia, and how Uber's cancel screen says it.

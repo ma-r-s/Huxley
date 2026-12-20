@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -51,8 +52,17 @@ TIMEZONE = "America/Bogota"
 DEFAULT_FROM = (4.142, -73.626)
 
 SIGNED_IN = 'button[aria-label="Open profile menu"]'
+# Signed out, Uber still draws the trip and lists the rides, but hides the
+# prices behind this box instead of redirecting to its sign-in page.
+PRICES_NEED_SIGN_IN = "Inicia sesión para ver"
+PRICED_OPTION = '[role="option"]:has-text("COP")'
 CHALLENGE_WORDS = ("captcha", "robot", "verifica que eres", "verify you are")
-NOT_PLACES = ("Fija la ubicación", "Ver más resultados", "Set location on map")
+NOT_PLACES = (
+    "Fija la ubicación",
+    "Ver más resultados",
+    "Buscar en otra ciudad",
+    "Set location on map",
+)
 PRICE = re.compile(r"([\d.]+)\s*COP")
 MINUTES = re.compile(r"(\d+)\s*min\b")
 
@@ -118,56 +128,104 @@ def _parse_option(text: str) -> dict[str, Any]:
 
 
 def _ride_options(page: Page) -> list[dict[str, Any]]:
-    page.wait_for_selector('[role="option"]:has-text("COP")', timeout=20000)
-    texts = page.locator('[role="option"]:has-text("COP")').all_inner_texts()
-    return [_parse_option(t) for t in texts]
+    """Waits for priced rides or Uber's sign-in box, whichever comes first (the
+    map keeps polling, so the network never goes idle)."""
+    priced = page.locator(PRICED_OPTION)
+    box = page.get_by_text(PRICES_NEED_SIGN_IN)
+    priced.or_(box).first.wait_for(timeout=20000)
+    if box.count() and not priced.count():
+        raise StopError("signed_out", "prices hidden behind Uber's sign-in box")
+    return [_parse_option(t) for t in priced.all_inner_texts()]
 
 
-def _search(page: Page, query: str) -> list[str]:
+def _search(page: Page, query: str, steps: dict[str, float]) -> list[str]:
+    """Uber's own destination box: type, wait for its suggestions, take the
+    first real place, then wait for the page to move on (no fixed sleeps)."""
+    mark = time.monotonic()
     box = page.get_by_role("combobox").nth(1)
     box.click()
     box.fill(query)
-    page.wait_for_timeout(2500)
     options = page.locator('[role="listbox"] [role="option"]')
+    first_word = re.compile(re.escape(query.split()[0]), re.IGNORECASE)
+    options.filter(has_text=first_word).first.wait_for(timeout=10000)
+    steps["search_suggestions_s"] = time.monotonic() - mark
     texts = [t.replace("\n", " | ") for t in options.all_inner_texts()]
     places = [t for t in texts if "COP" not in t and not t.startswith(NOT_PLACES)]
     if not places:
         raise StopError("no_place", query)
+    mark = time.monotonic()
     options.filter(has_text=places[0].split(" | ")[0]).first.click()
-    page.wait_for_timeout(1500)
+    page.wait_for_url(re.compile(r"drop(%5B|\[)0"), timeout=10000)
+    steps["search_pick_s"] = time.monotonic() - mark
     if "/product-selection" not in page.url:
-        search = page.get_by_role("button", name=re.compile("^(Buscar|Search)$"))
-        if search.count():
-            search.first.click()
+        mark = time.monotonic()
+        page.get_by_role("button", name=re.compile("^(Buscar|Search)$")).first.click()
+        page.wait_for_url(re.compile("/product-selection"), timeout=10000)
+        steps["search_go_s"] = time.monotonic() - mark
     return places
 
 
-def quote(browser: Browser, origin: tuple[float, float], to: str) -> dict[str, Any]:
-    if not SESSION.exists():
-        raise SystemExit(f"No session at {SESSION}: run `login` first")
-    context = browser.new_context(storage_state=str(SESSION), locale=LOCALE, timezone_id=TIMEZONE)
+def _chromium_rss_mb() -> int:
+    """Resident memory of Playwright's headless Chromium processes, in MB (ps
+    works the same on macOS and Linux; your own Chrome and the sign-in window
+    are not counted)."""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,rss=,command="], capture_output=True, text=True)
+    total_kb = 0
+    for line in out.stdout.splitlines():
+        pid, rss, command = [*line.strip().split(None, 2), "", "", ""][:3]
+        if "ms-playwright" not in command or "headless" not in command or not rss.isdigit():
+            continue
+        # Linux: proportional memory (shared pages split between processes),
+        # the honest total; elsewhere RSS, which counts shared pages each time.
+        rollup = Path(f"/proc/{pid}/smaps_rollup")
+        pss = (
+            [ln for ln in rollup.read_text().splitlines() if ln.startswith("Pss:")]
+            if rollup.exists()
+            else []
+        )
+        total_kb += int(pss[0].split()[1]) if pss else int(rss)
+    return total_kb // 1024
+
+
+def quote(
+    browser: Browser, origin: tuple[float, float], to: str, *, anonymous: bool = False
+) -> dict[str, Any]:
+    if not anonymous and not SESSION.exists():
+        raise SystemExit(f"No session at {SESSION}: run `login` first (or --anonymous)")
+    session = None if anonymous else str(SESSION)
+    context = browser.new_context(storage_state=session, locale=LOCALE, timezone_id=TIMEZONE)
     page = context.new_page()
     steps: dict[str, float] = {}
     started = time.monotonic()
-    result: dict[str, Any] = {"from": origin, "to_query": to}
+    result: dict[str, Any] = {"from": origin, "to_query": to, "anonymous": anonymous}
     try:
         pickup = urllib.parse.quote(_place_param(*origin))
         target = _point(to)
         if target:
             drop = urllib.parse.quote(_place_param(*target))
-            page.goto(f"{BASE}/go/product-selection?pickup={pickup}&drop%5B0%5D={drop}")
+            page.goto(
+                f"{BASE}/go/product-selection?pickup={pickup}&drop%5B0%5D={drop}",
+                wait_until="domcontentloaded",
+            )
         else:
-            page.goto(f"{BASE}/go/drop?pickup={pickup}")
+            page.goto(f"{BASE}/go/drop?pickup={pickup}", wait_until="domcontentloaded")
         steps["load_s"] = time.monotonic() - started
-        page.wait_for_load_state("networkidle", timeout=20000)
         _check(page)
         if not target:
             mark = time.monotonic()
-            result["suggestions"] = _search(page, to)
+            result["suggestions"] = _search(page, to, steps)
             steps["search_s"] = time.monotonic() - mark
         mark = time.monotonic()
-        result["options"] = _ride_options(page)
-        steps["options_s"] = time.monotonic() - mark
+        try:
+            result["options"] = _ride_options(page)
+        finally:
+            steps["options_s"] = time.monotonic() - mark
+            result["chromium_rss_mb"] = _chromium_rss_mb()
+            result["rides_listed"] = [
+                re.sub(r"\d+$", "", t.splitlines()[0]).strip()
+                for t in page.locator('[role="option"]').all_inner_texts()
+                if t.strip()
+            ]
         result["places"] = _url_places(page)
         result["outcome"] = "quoted"
     except StopError as stop:
@@ -176,13 +234,17 @@ def quote(browser: Browser, origin: tuple[float, float], to: str) -> dict[str, A
     except Exception as exc:  # the spike reports, it doesn't crash
         result["outcome"] = "failed"
         result["detail"] = f"{type(exc).__name__}: {exc}"[:300]
+    landed = urllib.parse.urlparse(page.url)
+    result["landed"] = f"{landed.hostname}{landed.path}"
+    result["title"] = page.title()
     if result["outcome"] != "quoted":
         page.screenshot(path=str(SHOT))
         result["screenshot"] = str(SHOT)
     steps["total_s"] = time.monotonic() - started
     result["steps"] = {k: round(v, 2) for k, v in steps.items()}
-    context.storage_state(path=str(SESSION))
-    SESSION.chmod(0o600)
+    if not anonymous:
+        context.storage_state(path=str(SESSION))
+        SESSION.chmod(0o600)
     context.close()
     return result
 
@@ -256,6 +318,9 @@ def main() -> int:
         help="pickup LAT,LNG (default: Villavicencio centre)",
     )
     q.add_argument("--show", action="store_true", help="show the browser window")
+    q.add_argument(
+        "--anonymous", action="store_true", help="no session: what Uber shows a signed-out browser"
+    )
     args = parser.parse_args()
 
     with sync_playwright() as pw:
@@ -265,7 +330,8 @@ def main() -> int:
         if origin is None:
             parser.error("--from must be LAT,LNG")
         browser = pw.chromium.launch(headless=not args.show)
-        result = quote(browser, origin, args.to)
+        HOME_DIR.mkdir(parents=True, exist_ok=True)
+        result = quote(browser, origin, args.to, anonymous=args.anonymous)
         browser.close()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["outcome"] == "quoted" else 3

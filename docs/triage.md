@@ -6856,6 +6856,8 @@ Measured on his phone the same day (call log, usage stats):
 
 **Checked 2026-12-19** (his Chrome, no booking): the quote page takes plain coordinates for both ends and names the pickup street itself; Uber's own place search ranks matches near the pickup first; the page's calls are `PudoLocationSearch`, `Products` and `GetStatus` (it polls status itself).
 
+**Spike, signed out** (2026-12-19, [`scripts/uber_web_spike.py`](../scripts/uber_web_spike.py) `quote --anonymous`): headless, no check from Uber on the Mac or the Pi; the Pi needs no extra system packages for Playwright's headless Chromium. On the Pi a quote takes about 3 s by coordinates and about 9 s by place name; Chromium takes 333 to 368 MB, so his person file needs `protected: true`. Signed out, Uber hides prices behind a sign-in box instead of redirecting. Next: the same quote with his session (he signs in himself in `login`; no QR sign-in exists, only phone or email plus a code, Google or Apple).
+
 ## T1.72: Through the front, a turn counts as heard when the watch never got it (2026-12-19)
 
 **Status**: `queued` · **Effort**: S (half a day: the front answers pings only with the client's pong; a test with a client that stops answering)
