@@ -60,6 +60,39 @@ final class AudioIO: @unchecked Sendable {
 
     init(feed: RingFeed) {
         self.feed = feed
+        // What can stop the speaker under a reply, for the log: the system taking the audio
+        // session away, or an engine stopped by a route or configuration change.
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) {
+            [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+            let type = raw == nil ? "unknown" : began ? "began" : "ended"
+            let reason = note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt ?? 0
+            self?.queue.async { [weak self] in
+                guard let self else { return }
+                self.log.notice(
+                    "audio.session.interrupted type=\(type, privacy: .public) reason=\(reason) scheduled=\(self.scheduled) out_running=\(self.outEngine?.isRunning ?? false)"
+                )
+                // The engines stop with it: what the speaker had queued is gone.
+                if began { self.dropQueued("interrupted") }
+            }
+        }
+        center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) {
+            [weak self] note in
+            let engine = note.object.map { ObjectIdentifier($0 as AnyObject) }
+            self?.queue.async { [weak self] in
+                guard let self else { return }
+                let which =
+                    engine == self.outEngine.map { ObjectIdentifier($0) } ? "out"
+                    : engine == self.inEngine.map { ObjectIdentifier($0) } ? "in" : "other"
+                self.log.notice(
+                    "audio.engine.config_changed engine=\(which, privacy: .public) scheduled=\(self.scheduled) out_running=\(self.outEngine?.isRunning ?? false)"
+                )
+                // An engine stops itself before posting this: the speaker's queue is gone.
+                if which == "out" { self.dropQueued("config_changed") }
+            }
+        }
     }
 
     // MARK: Session
@@ -110,7 +143,7 @@ final class AudioIO: @unchecked Sendable {
             outEngine?.stop()
             outEngine = nil
             player = nil
-            scheduled = 0
+            dropQueued("deactivated")
             do {
                 try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
                 log.notice("audio.session.deactivated")
@@ -179,8 +212,23 @@ final class AudioIO: @unchecked Sendable {
         }
     }
 
+    /// The speaker lost what it had queued (its engine stopped or went away): those buffers'
+    /// completions may never come, or come late from a dead engine, so `scheduled` would
+    /// never get back to 0 and the app would think it's still playing (holding `Awake` and
+    /// skipping the session renewals). Starts the count over; on `queue`.
+    private func dropQueued(_ why: String) {
+        generation += 1
+        let had = scheduled
+        scheduled = 0
+        feed.level = 0
+        guard had > 0 else { return }
+        log.notice("audio.out.cut why=\(why, privacy: .public) queued=\(had)")
+        onPlayingChanged?(false)
+    }
+
     private func ensureOutput() -> Bool {
         if let outEngine, outEngine.isRunning { return true }
+        if outEngine != nil { dropQueued("engine_stopped") }
         let engine = AVAudioEngine()
         let node = AVAudioPlayerNode()
         engine.attach(node)
@@ -195,7 +243,6 @@ final class AudioIO: @unchecked Sendable {
         }
         outEngine = engine
         player = node
-        scheduled = 0
         log.notice("audio.out.started")
         return true
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 @main
 struct HuxleyApp: App {
@@ -53,8 +54,11 @@ struct HuxleyApp: App {
             #if DEBUG
                 if UserDefaults.standard.bool(forKey: "probe") { return }
             #endif
-            // Inactive (wrist down, Always On) keeps the reply going; only leaving the app
-            // (background) lets go of the socket and the mic.
+            Logger(subsystem: "com.marioruiz.huxley", category: "talk")
+                .notice("talk.scene_phase \(String(describing: phase), privacy: .public)")
+            // Inactive (wrist down, Always On) keeps the reply going (Awake keeps the app
+            // running meanwhile); only leaving the app (background) lets go of the socket
+            // and the mic.
             if phase == .active { model.scene(active: true) }
             if phase == .background { model.scene(active: false) }
         }

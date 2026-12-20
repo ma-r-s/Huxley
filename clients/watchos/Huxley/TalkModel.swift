@@ -41,6 +41,8 @@ final class TalkModel {
 
     @ObservationIgnored let feed = RingFeed()
     @ObservationIgnored private let audio: AudioIO
+    /// Keeps the app running with the screen off while a press or a reply is under way.
+    @ObservationIgnored private let awake = Awake()
     @ObservationIgnored private let config = ServerConfig.load()
     @ObservationIgnored private lazy var front = Front(config: config)
     /// Made at the first `location.wanted`: nothing touches Core Location before.
@@ -169,6 +171,7 @@ final class TalkModel {
         if active {
             tasks["leave"]?.cancel()
             dispatch(.becameActive)
+            awake.appBecameActive()
             replaceSocketIfCut()
             connect()
             consumeTalkRequest()
@@ -310,7 +313,25 @@ final class TalkModel {
             hint.cancel()
         }
         guard !demo else { return }
+        awake.update(why: busy)
         for effect in effects { run(effect) }
+    }
+
+    /// What is under way that dimming the screen must not cut (empty: nothing): a press that
+    /// counts (not a sleeve brushing the screen), a question waiting for its reply, a reply,
+    /// a stream or a live call. Named, so the log says which one held the app awake.
+    private var busy: [String] {
+        var why: [String] = []
+        switch talk.press {
+        case .none, .holding(false, _): break
+        case .holding(true, _), .releasing, .queued: why.append("press")
+        }
+        if talk.thinking { why.append("thinking") }
+        if talk.voice { why.append("voice") }
+        if talk.playing { why.append("playing") }
+        if talk.streamId != nil { why.append("stream") }
+        if talk.live { why.append("live") }
+        return why
     }
 
     private func run(_ effect: Talk.Effect) {

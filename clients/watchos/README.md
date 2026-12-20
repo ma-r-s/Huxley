@@ -20,6 +20,8 @@ screen, speak, let go, hear the answer from the watch. Same server, same persona
 - The corner button, once something has been said, shows what was said. No settings: the
   persona is yours, chosen on the phone, and the watch follows.
 - Replies show as captions, two lines at most, in step with the voice.
+- A reply keeps playing when the screen dims or the wrist drops: while Huxley is busy the
+  app holds an extended runtime session (`Huxley/Awake.swift`), so watchOS doesn't suspend it.
 - A question that doesn't go through buzzes and says so.
 - Where you are, only when Huxley prices a ride: the server asks, the watch answers with
   one fix (when-in-use permission, asked the first time).

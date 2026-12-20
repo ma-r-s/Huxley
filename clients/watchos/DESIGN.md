@@ -111,6 +111,16 @@ buzz is the only way to know.
   revocation seen on watchOS 26). In Always On the app can't renew, so the socket dies
   silently; a wrist raise past 36 s at rest starts a fresh one at once (seen on the watch:
   otherwise ready for 0.7 s, then Connecting, then a 2 s wait).
+- **Screen off.** watchOS suspends an app soon after the screen dims (no touch for a while,
+  or the wrist down) unless it runs a background session, and the `audio` background mode
+  doesn't keep a `.playAndRecord` reply going through the speaker. Seen 2026-12-20: a 27 s
+  reply, all of it on the watch within 2 s, stopped when the screen dimmed. So while
+  something is under way (a press that counts, a question waiting for its reply, a reply
+  playing) the app holds a frontmost extended runtime session (`Awake`): mindfulness, for
+  its hour (self care stops at 10 minutes), and the app stays in front, so a wrist raise
+  comes back to it. It ends 10 s after the last busy moment, or when you leave the app.
+  Logged `awake.*`, with every scene phase (`talk.scene_phase`) and anything that stops
+  the speaker (`audio.session.interrupted`, `audio.engine.config_changed`).
 - Replaced by another client (the phone app; close 1001), it does not reconnect on its own,
   or the two would evict each other forever: the next press or wrist raise does. Meanwhile
   the screen shows ready, not "Connecting".
