@@ -368,8 +368,8 @@ class UberWeb:
         save_session: Callable[[str], Awaitable[None]],
         data_dir: Path,
         logger: SkillLogger,
-        locale: str = "es-CO",
-        timezone: str = "America/Bogota",
+        locale: str = "en",
+        timezone: str | None = None,  # None: the machine's
     ) -> None:
         self._load_session = load_session
         self._save_session = save_session

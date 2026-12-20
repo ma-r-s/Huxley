@@ -78,6 +78,22 @@ async def test_a_pickup_said_is_searched_near_the_last_fix(rider: Rider) -> None
     assert out["ok"] and len(rider.watch.asked) == 1
 
 
+async def test_the_last_fix_is_kept_across_a_restart(rider: Rider) -> None:
+    # Nobody types their coordinates: a pickup said by name, with no fix
+    # now, is searched near the last one, even after a restart.
+    await rider.boot()
+    await rider.call("ride_quote", destination="the airport")
+    await rider.boot(locates=False)
+    out = await rider.call("ride_quote", destination="the airport", pickup="the bakery")
+    assert out["ok"]
+
+
+async def test_no_fix_ever_and_no_area_asks_where(rider: Rider) -> None:
+    await rider.boot(locates=False)
+    said = await rider.say("ride_quote", destination="the airport", pickup="the bakery")
+    assert said == "I couldn't get your location. Where should it pick you up?"
+
+
 async def test_saved_places_by_name(rider: Rider) -> None:
     rider.config = {"places": {"Home": {"lat": 10.01, "lng": -70.02}}}
     await rider.boot()

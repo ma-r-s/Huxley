@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import json
 import math
+import os
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, fields
@@ -266,6 +267,11 @@ class RidesSkill:
         ctx.subscribe_client_event("device", self._on_device)
         raw = await ctx.storage.get_setting("trip")
         self._trip = _Trip.load(raw) if raw else None
+        # Where a pickup said by name is searched when no fix comes now:
+        # the last one kept, so nobody has to type their coordinates.
+        kept = await ctx.storage.get_setting("last_fix")
+        with contextlib.suppress(ValueError):
+            self._last_fix = _point(json.loads(kept)) if kept else self._last_fix
         if self._trip is not None and self._trip.phase in OPEN:
             self._start_watch()
         await ctx.logger.ainfo(
@@ -332,8 +338,10 @@ class RidesSkill:
             save_session=partial(ctx.secrets.set, "uber_session"),
             data_dir=ctx.persona_data_dir / "rides",
             logger=ctx.logger,
-            locale=str(opts.get("locale", "es-CO")),
-            timezone=str(opts.get("timezone", "America/Bogota")),
+            # The page in the persona's language, on the person's clock (the
+            # process TZ the front writes): nothing here is one person's.
+            locale=str(opts.get("locale") or ctx.language or "en"),
+            timezone=str(opts.get("timezone") or os.environ.get("TZ") or "") or None,
         )
 
     def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> asyncio.Task[None]:
@@ -565,6 +573,8 @@ class RidesSkill:
         if problem is not None or lat is None or lng is None:
             return "no_location"
         self._last_fix = Point(lat, lng)
+        if self._ctx is not None:
+            await self._ctx.storage.set_setting("last_fix", json.dumps({"lat": lat, "lng": lng}))
         return self._last_fix
 
     async def _on_location(self, data: dict[str, Any]) -> None:
