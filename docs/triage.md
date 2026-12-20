@@ -7004,3 +7004,21 @@ Small and inside one function, so no critic before code; a reviewer reads the di
 **Fix**: the server's own zone, not one app's. The front reads this machine's zone when it starts (`TZ`, `/etc/timezone`, `/etc/localtime`; `host_timezone` in `config.py`; `timezone` in `front.toml` overrides it) and renders a person who has none with it: persona, skills, news place and the process `TZ`. A server on UTC leaves the persona's own. The phone's zone at join still wins (for testers elsewhere). A first fix made the watch post its zone like the phone app (5730a6b9); Mario: the server should know, not each client. Reverted in the same commit as this one. `huxley-users show` says "the server's zone" instead of "no timezone".
 
 Tests: front 297 (server zone used, theirs wins, the system's zone from `/etc/timezone`, `/etc/localtime` and `TZ`, UTC is none). Docs: `docs/multi-user.md`, `server/front/front.example.toml`.
+
+## T1.77: Rides for anyone who installs Huxley (2026-12-20)
+
+**Status**: `queued` (2026-12-20: designed; the sign-in path is Mario's call) · **Effort**: M (about 3 days with sign-in from a computer, 4 to 5 from the phone)
+
+**Validated**: Mario, 2026-12-20: "Make it so when I publish the [Uber] skill, someone can set it up easily for their own everything." Today rides works for exactly one person: his Uber session was made on his Mac by `scripts/uber_web_spike.py login` and copied into his Huxley's secrets by hand; his person file was edited to `protected: true` for the browser's memory; only the watch app gives a location.
+
+**Already not his** (9983df3d, 979518a1): Uber's page follows the persona's language and the person's clock; the last location is kept, so no coordinates in the config; a person with no zone runs in the server's zone, not a persona file's city.
+
+**Left, each needed for a stranger:**
+
+1. **Sign-in without a Mac (Mario's call).** (a) From a computer: a small helper (`uvx huxley-rides-login`) opens a window, they sign in to Uber themselves, and it sends the session to their Huxley with a one-time code shown on the phone's Skills page; half a day, needs any computer with a screen (a self-hoster used one to run `install.sh`). (b) From the phone: their Huxley opens Uber's sign-in in its headless browser and the Skills page shows it live (screenshots out, taps and typing in) until they're in; 2 days, nothing but the phone, and unknown whether Uber's sign-in tolerates a headless browser (quotes do). Either way they type their own password and code; Huxley never sees them as text and never solves a check.
+2. **The browser on an install.** `install.sh` syncs without the `web` extra and never installs Chromium. Add `--extra web`, `playwright install chromium-headless-shell`, and its system libraries with the other system packages (Playwright's own list, by distro; the Orange Pi needed none, Raspberry Pi OS Lite will). Not fatal: a failed browser leaves rides saying "the browser isn't installed".
+3. **Memory.** A person's Huxley is capped at 400 MB; the browser takes 370 to 560 MB while in use. The `home` preset (their own machine, nobody to protect) goes uncapped like `household`.
+4. **Location from the phone app.** Only the watch answers `location.wanted`; most people would use the phone. The app answers it with the browser's location (asked the first time, foreground only, https), the same message the watch sends.
+5. **Turning it on.** The Skills page already shows `config_schema` (T1.69): ride type and fare cap; the session comes from step 1, never typed.
+
+**Risk to say on the skill's page**: it drives Uber's own web page with each person's account, not an API Uber offers; Uber can change the page or refuse it, and a booking is real money. The fare cap and the plain-yes rule stay.
