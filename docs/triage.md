@@ -6966,7 +6966,7 @@ Fresh critic, 2026-12-20, after the item was parked; kept for when it comes back
 
 ## T1.75: A rejected session config leaves the user talking to OpenAI's stock assistant (2026-12-20)
 
-**Status**: `done` (2026-12-20, eb216829 + merge; not deployed to the Pi yet) · **Effort**: M
+**Status**: `done` (2026-12-20, eb216829, merged d61e563c; not deployed to the Pi yet) · **Effort**: M
 
 **Problem.** `connect()` sends `session.update` and logs `session_connected` without waiting for OpenAI to accept it (`server/runtime/src/huxley/voice/openai_realtime.py`, `connect`). A refusal leaves only a `session.rx.error` line (the generic branch of the `ErrorEvent` handling); nothing reads `session.updated`. One bad field makes OpenAI drop the WHOLE update, so the session runs on its defaults: an English "helpful, witty" prompt, no tools, no transcription, and OpenAI's own speech detection, which starts an answer by itself after 500 ms of silence (mid-press, since the client sends audio only while held).
 
