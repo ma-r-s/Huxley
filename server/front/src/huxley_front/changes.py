@@ -54,7 +54,7 @@ DB_KEYS = {
     "until": "expires_on",
 }
 # Edited as a whole (`edit`), never one value at a time.
-WHOLE_ONLY = frozenset({"overlay"})
+WHOLE_ONLY = frozenset({"overlay", "skills_off"})
 SECRET_ENV = frozenset({"HUXLEY_CONNECT_SECRET"})
 
 

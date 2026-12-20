@@ -32,6 +32,9 @@ Mario sets. No file: a guest, every setting at its default.
     overlay:                    # merged onto a persona: maps merge, lists replace, null deletes
       abuelos:
         skills: {news: {location: Somewhere}}
+    skills_off:                 # written by the front: what they had set in a skill they
+      abuelos:                  # turned off in the app, given back when they turn it on
+        stocks: {watchlist: [AAPL]}
 
 A preset (`PRESETS`) only fills in a new file; nothing reads it later.
 
@@ -103,9 +106,8 @@ _BOOLS = (
     "manage_skills",
     "lan",
 )
-FILE_KEYS = frozenset(
-    {"ring", "keep_logs", "personas", "persona", "spotify", "page", "env", "overlay", *_BOOLS}
-)
+_FILE_ONLY = ("ring", "keep_logs", "personas", "persona", "spotify", "page", "env")
+FILE_KEYS = frozenset({*_FILE_ONLY, "overlay", "skills_off", *_BOOLS})
 
 
 class PersonFileError(ValueError):
@@ -129,6 +131,7 @@ class PersonSettings:
     page: str | None = None
     env: Mapping[str, str] = field(default_factory=dict)
     overlay: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    skills_off: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
 
     @property
     def ring_name(self) -> str:
@@ -238,6 +241,14 @@ def load_settings(path: Path) -> PersonSettings:
             raise _fail(path, f"overlay: {name} must be a mapping")
         overlay[str(name)] = changes
 
+    off_raw = raw.get("skills_off") or {}
+    if not isinstance(off_raw, dict) or not all(
+        isinstance(kept, dict) and all(isinstance(v, dict) for v in kept.values())
+        for kept in off_raw.values()
+    ):
+        raise _fail(path, "skills_off must map a persona to skills to their settings")
+    skills_off = {str(name): dict(kept) for name, kept in off_raw.items()}
+
     settings = PersonSettings(
         ring=ring,
         protected=raw.get("protected", False),
@@ -254,6 +265,7 @@ def load_settings(path: Path) -> PersonSettings:
         page=page,
         env=env,
         overlay=overlay,
+        skills_off=skills_off,
     )
     if settings.ring == STABLE and (personas is None or persona is None):
         # The front's offer and default are the edge ring's: a persona

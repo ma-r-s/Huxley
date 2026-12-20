@@ -129,6 +129,36 @@ def test_turned_off_and_on_again_it_is_as_it_was(cfg: FrontConfig, db: Database)
     assert load_settings(settings_path(cfg, person.id)).overlay == {}
 
 
+def test_what_they_set_comes_back_when_they_turn_it_on_again(
+    cfg: FrontConfig, db: Database
+) -> None:
+    """Their Huxley drops a skill's settings when it's turned off; a
+    newcomer's watchlist was gone after off and on (T1.69)."""
+    person = add(db)
+    _write_settings(cfg, person, {"manage_skills": True})
+    render_person(cfg, person)
+    _change(cfg, person, lambda block: block.update(stocks={"watchlist": ["AAPL", "MSFT"]}))
+    skills.keep(cfg, db, person, "chief")
+    _change(cfg, person, lambda block: block.pop("stocks"))
+    assert skills.keep(cfg, db, person, "chief") == ["stocks"]
+    assert load_settings(settings_path(cfg, person.id)).skills_off == {
+        "chief": {"stocks": {"watchlist": ["AAPL", "MSFT"]}}
+    }
+    render_person(cfg, person)
+    assert "stocks" not in _running(cfg, person)  # off stays off
+    back = skills.starting_config(cfg, person, "chief", "stocks")
+    assert back == {"watchlist": ["AAPL", "MSFT"]}
+    _change(cfg, person, lambda block: block.update(stocks=back))
+    skills.keep(cfg, db, person, "chief")
+    assert load_settings(settings_path(cfg, person.id)).skills_off == {}
+    # A skill the persona comes with: their change to it comes back too.
+    _change(cfg, person, lambda block: block["news"].update(location="Lisbon"))
+    skills.keep(cfg, db, person, "chief")
+    _change(cfg, person, lambda block: block.pop("news"))
+    skills.keep(cfg, db, person, "chief")
+    assert skills.starting_config(cfg, person, "chief", "news")["location"] == "Lisbon"
+
+
 def test_a_skill_the_persona_lacks_follows_them_when_they_move(
     cfg: FrontConfig, db: Database
 ) -> None:

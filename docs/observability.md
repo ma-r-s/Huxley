@@ -633,6 +633,7 @@ The front ([multi-user.md](./multi-user.md), `server/front/`) logs JSON lines to
 | `front.ws.upstream_refused` (error) | Their Huxley refused the connect secret: their `huxley.env` and the database disagree (`huxley-users render <id> --restart`). | `status` |
 | `front.skills.kept` | A skill they changed in the app is in their person file now, so the next render keeps it (T1.69). `skills` empty: nothing differed. | `person`, `persona`, `skills` |
 | `front.skills.not_written` (warning) / `front.skills.keep_failed` (error) | Their Huxley never wrote the change (20 s), or it couldn't be kept: the next render undoes it. | `person`, `persona`, `error` |
+| `front.skills.set_aside` | A skill they turned off had settings of theirs: kept in their person file (`skills_off`) until they turn it on (`set_aside`), or given back now (`given_back`). | `person`, `persona`, `set_aside`, `given_back` |
 | `front.skills.no_settings` (warning) | A skill was turned on without its usual settings (their city, their timezone): it may fail its setup. | `person`, `skill`, `error` |
 | `front.ws.signed_out` | An open call's person was revoked, wiped or their invite ended: closed `4401`. | `reason` |
 | `front.ws.forward_failed` / `front.ws.task_failed` (error) / `front.ws.watch_failed` | Their Huxley went away while the front was sending; a part of the call failed unexpectedly (the call ends, `by=front_error`); the every-5-s check couldn't read the database (next tick). | `error`; `task`, `error`; `error` |
