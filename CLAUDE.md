@@ -31,6 +31,7 @@ Huxley/                              # repo root
 │   │   ├── search/                  #   huxley-skill-search (ddgs: Yandex, Yahoo, then mixed; page excerpts; no API key)
 │   │   ├── phone/                   #   huxley-skill-phone (the user's phone battery, reported by hotspot-keeper; charge reminders; calls by name when the phone is the device)
 │   │   ├── reminders/               #   huxley-skill-reminders (scheduled reminders, persistent, retry escalation)
+│   │   ├── rides/                   #   huxley-skill-rides (order an Uber from the watch, on a plain yes; Uber's web page via Playwright, the `web` extra; T1.71)
 │   │   ├── stocks/                  #   huxley-skill-stocks (Alpha Vantage; reference third-party-shape skill)
 │   │   ├── system/                  #   huxley-skill-system (volume, time)
 │   │   ├── telegram/                #   huxley-skill-telegram (MTProto comms)
@@ -78,7 +79,7 @@ Huxley/                              # repo root
 │   ├── self-hosting.md              # T1.69: the guide for a regular person with a Raspberry Pi and a phone (after install.sh)
 │   ├── development.md               # running Huxley from source on a laptop
 │   ├── personas/{README,abuelos,basic,chief,librarian,buddy}.md
-│   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders,whatsapp}.md
+│   ├── skills/{README,authoring,installing,index,audiobooks,news,phone,radio,search,spotify,telegram,timers,reminders,rides,whatsapp}.md
 │   ├── sounds.md                    # sound UX architecture (PlaySound, AudioStream, synthesis pipeline)
 │   └── research/sonic-ux.md
 ├── install.sh                       # T1.69: the one command for a Raspberry Pi; running it again updates
@@ -118,6 +119,7 @@ uv run --package huxley-skill-stocks pytest server/skills/stocks/tests          
 uv run --package huxley-skill-spotify pytest server/skills/spotify/tests         # spotify skill
 uv run --package huxley-skill-phone pytest server/skills/phone/tests             # phone skill
 uv run --package huxley-skill-whatsapp pytest server/skills/whatsapp/tests       # whatsapp skill
+uv run --package huxley-skill-rides pytest server/skills/rides/tests             # rides skill (scripts/rides_quote.py: a real quote, never books)
 uv run --package huxley-messaging pytest server/messaging/tests                  # shared by telegram + whatsapp
 uv run --package huxley-watch pytest server/watch/tests                          # huxley-watch
 uv run --package huxley-watch huxley-watch [--once] [--config FILE]              # the caregiver's page (127.0.0.1:8780) + alerts; server/watch/README.md

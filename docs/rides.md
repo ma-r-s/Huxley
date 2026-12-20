@@ -1,6 +1,6 @@
 # Rides from the watch (T1.71)
 
-**Status**: design, 2026-12-19, after a critic pass (changes at the end). **For**: Mario's own Huxley (huxley-front, `mario`), on the watch app. **Research**: [research/uber-rides.md](./research/uber-rides.md) (why there is no API route).
+**Status**: built 2026-12-20 (build order 1 to 5: location, the skill on `FakeRides`, `UberWeb` quote and search checked against Uber with his session); booking through the page is untested until the first real ride. The skill as built: [skills/rides.md](./skills/rides.md). Design 2026-12-19, after a critic pass (changes at the end). **For**: Mario's own Huxley (huxley-front, `mario`), on the watch app. **Research**: [research/uber-rides.md](./research/uber-rides.md) (why there is no API route).
 
 The goal: on the watch, "order an Uber to the airport", and Huxley knows where you are, says the price, books on a plain yes, and tells you what matters until you're there.
 
@@ -57,7 +57,7 @@ Owns the conversation and the trip; knows nothing about browsers.
 
 - **While he's in the app**: a change worth saying becomes one announcement through `inject_turn_and_wait` in a spawned task (never awaited inside the poll loop), with a short expiry (90 s) and the `rides:trip` key. When it's heard, the watcher compares what was said with the state now and says the difference if there is one. WhatsApp's `_announce` (`server/skills/whatsapp/src/huxley_skill_whatsapp/skill.py`) does exactly this; same shape.
 - **When he comes back**: the watch sends `client_event device` on every new connection, and the front already lets it through. The skill subscribes to it and, if a trip is open and its state changed since he last heard it, builds the line then, from the state at that moment. No long-queued text: a line queued at arrival could never say "arrived 2 minutes ago".
-- **"Heard" has to be true**: today, through the front, it isn't (T1.72). Until that's fixed, "heard" on the watch can mean "sent into a connection that already died", and the next-connection line is the backstop.
+- **"Heard" has to be true**: through the front it wasn't (T1.72, fixed 2026-12-20: the server's ping now goes through to the watch). The next-connection line stays the backstop.
 
 What gets said: driver found (name, car, colour, plate, minutes), about a minute away, arrived, driver cancelled (and that it's looking again, if Uber does), no driver, finished (price). Not said: every minute of the countdown, "trip started".
 
@@ -68,7 +68,7 @@ What gets said: driver found (name, car, colour, plate, minutes), about a minute
 - A fare cap (config, pesos): above it, it says the price and doesn't offer to book.
 - One open trip at a time.
 - The price at booking time must match the quote (within 10%), else it says the new price and asks again.
-- A quote takes at most 25 s, with a spoken line if it can't (the waiting cue stops at 30 s, and the runtime has no tool timeout). The browser stays warm while a ride is being set up.
+- A quote takes at most 28 s (built 2026-12-20; 25 s in the design), with a spoken line if it can't (the waiting cue stops at 30 s, and the runtime has no tool timeout). The browser stays warm while a ride is being set up.
 - No coordinates in tool results or logs, and no Uber URLs in logs (they carry coordinates).
 - Every failure has a spoken line; nothing fails silently.
 
@@ -78,12 +78,16 @@ What gets said: driver found (name, car, colour, plate, minutes), about a minute
 
 ```python
 class RideService(Protocol):
-    async def search(self, query: str, near: Point) -> list[Place]: ...
-    async def quote(self, pickup: Point, to: Place, ride_type: str | None) -> Quote: ...
-    async def book(self, quote: Quote) -> TripRef: ...
-    async def status(self, trip: TripRef | None) -> TripState: ...  # None: whatever trip is active
-    async def cancel(self, trip: TripRef, *, fee_ok: bool) -> CancelResult: ...
+    async def warm(self) -> None: ...  # the browser starts while the watch finds its fix
+    async def search(self, query: str, near: Point) -> Place: ...  # Uber's first answer
+    async def quote(self, pickup: Point, to: Place) -> Quote: ...  # every ride with a price
+    async def book(self, quote: Quote, ride: str, *, max_price: int | None = None) -> TripRef: ...
+    async def status(self, *, fresh: bool = False) -> TripState: ...  # the active trip, if any
+    async def cancel(self, *, confirm: bool, fee: str | None = None) -> CancelResult: ...  # False: the fee only
+    async def close(self) -> None: ...
 ```
+
+As built (2026-12-20): the skill picks the ride type from the quote, so `quote` takes none; `status` and `cancel` act on the one active trip, as Uber's page does.
 
 Shaped like Uber's own Rides MCP tools (estimate, book, cancel), so the day Uber opens booking it's a new implementation and a config line.
 
@@ -109,21 +113,31 @@ Shaped like Uber's own Rides MCP tools (estimate, book, cancel), so the day Uber
 2. **How long the session lasts** before Uber asks to sign in again.
 3. **After "Pedir"**: the confirm-pickup screen, what the page shows while searching and once matched (driver, car, plate, minutes), and through to the end. Needs one real ride, on Mario's explicit OK each time.
 4. **Cancelling**: the free window and fee in Colombia, and how Uber's cancel screen says it.
-5. **Watch location**: how long a fix takes, with and without the iPhone near.
+5. **Watch location**: how long a fix takes, with and without the iPhone near. In the simulator: answered, denied and `no_fix` (8 s) all work. The first ask shows the permission prompt and the 8 s run while it's up, so the very first ride likely gets "where should it pick you up?".
 6. **The tone and the wrist**: whether a playing stream keeps the watch's connection alive with the wrist down.
 
 ## Build order
 
-1. The spike: quote headless on the Mac, then on the Pi (time and memory).
-2. T1.72: the front passes the "heard" check through to the watch.
-3. Watch location on demand, front allowlist, private log fields, protocol doc.
-4. The skill on `FakeRides`: tools, the yes check, the booking guard, watcher, return line, tone, storage, tests.
-5. `UberWeb` quote and search; then book and status after the first real ride.
+1. The spike: quote headless on the Mac, then on the Pi (time and memory). Done 2026-12-19.
+2. T1.72: the front passes the "heard" check through to the watch. Done 2026-12-20.
+3. Watch location on demand, front allowlist, private log fields, protocol doc. Done 2026-12-20.
+4. The skill on `FakeRides`: tools, the yes check, the booking guard, watcher, return line, tone, storage, tests. Done 2026-12-20 (84 tests, after the critic below).
+5. `UberWeb` quote and search (done 2026-12-20: 6.3 s a quote by name on the Mac through the skill's own code, `scripts/rides_quote.py`); book and status written from Uber's own query fields, checked against the first real ride's trace.
 6. Enabled in Mario's person file only, with `protected: true`.
 
 ## Not doing
 
 Push notifications, an iPhone app, Uber's API (closed), booking for someone else, scheduled rides, stealth.
+
+## Critic pass on the build (2026-12-20): what changed
+
+- **The price check before pressing** reused the quote's cached prices (kept 60 s, while a yes is taken for 45 s), so it never saw a new price; and a second quote to the same place from elsewhere could reuse the first pickup's page. Booking now always reads the price again for exactly that pickup and destination, and quotes match the pickup as well as the destination.
+- **An active trip at Uber is checked right before pressing**, so `failed`, `unknown` or a trip booked in the app can't lead to a second ride; `ride_status` asks Uber again after `failed`, `unknown` or `gone` and picks the trip back up.
+- **One reading without the trip is not the end**: two in a row, the second from a fresh page. The ending inferred from it is `gone` ("Uber doesn't show your ride anymore"), never "cancelled", which is only what he cancels himself. The 90 s grace for a press never seen runs from the press.
+- **Cancelling checks the fee he was told**; the fare cap holds at booking (it could be passed by up to 10%).
+- **A driver cancelling and "about a minute away" are said** (they were in this design and missing from the build).
+- **A booking cut off mid-turn is still followed**, a failure inside the watcher counts as a missed reading instead of stopping it, and asking for the status or the watch reconnecting starts a watcher if none runs.
+- **The same news isn't said twice**: a status he asks for withdraws the queued announcement of it.
 
 ## Critic pass (2026-12-19): what changed
 

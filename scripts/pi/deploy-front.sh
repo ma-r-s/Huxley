@@ -47,7 +47,9 @@ uv="$HOME/.local/bin/uv"
 cd "$HOME/huxley-front"
 git fetch -q origin front
 git checkout -q --detach "$commit"
-"$uv" sync -q --all-packages --frozen
+"$uv" sync -q --all-packages --extra web --frozen
+# The rides skill's browser (T1.71, docs/skills/rides.md): fetched once, a check after.
+.venv/bin/playwright install chromium-headless-shell >/dev/null
 mkdir -p "$HOME/.config/huxley-front" "$HOME/.config/systemd/user" "$HOME/huxley-people" "$HOME/.local/bin" "$HOME/.local/share/huxley-front"
 chmod 700 "$HOME/.config/huxley-front" "$HOME/huxley-people" "$HOME/.local/share/huxley-front"
 cp scripts/pi/huxley-front.service scripts/pi/huxley-person@.service scripts/pi/huxley-people.slice "$HOME/.config/systemd/user/"
