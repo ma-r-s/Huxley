@@ -16,9 +16,6 @@ import android.os.PowerManager;
 final class PhoneVoice {
     private PhoneVoice() {}
 
-    /** At least this share of the media volume, for as long as the phrase lasts. */
-    private static final int AT_LEAST_PERCENT = 60;
-
     private static Runnable stopCurrent; // guarded by the class
 
     /** He pressed the button: quiet at once, or the mic hears the phone, not him. */
@@ -47,7 +44,7 @@ final class PhoneVoice {
             p.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK);
             int max = am.getStreamMaxVolume(stream);
             int cur = am.getStreamVolume(stream);
-            int least = Volume.index(AT_LEAST_PERCENT, max);
+            int least = Volume.index(Volume.HEARD_PERCENT, max); // for as long as the phrase lasts
             if (cur < least) {
                 before = cur;
                 am.setStreamVolume(stream, least, 0);

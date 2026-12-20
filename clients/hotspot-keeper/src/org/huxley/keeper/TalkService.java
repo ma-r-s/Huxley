@@ -231,6 +231,9 @@ public final class TalkService extends Service {
     private Opus.Encoder enc; // this press's, on an Opus socket
     private boolean encFailed; // this press goes on as PCM
     private long micAt;
+    private volatile long pressAt; // the last press, for the volume keys' log (read on the main thread)
+    private volatile long ownVolumeAt; // when we last changed the volume ourselves
+    private android.content.BroadcastReceiver volumeKeys; // during a session
     private long lastFrameAt;
     private double floorDb = -60;
     private double peakDb = -120;
@@ -336,8 +339,9 @@ public final class TalkService extends Service {
         }
         handledStartId = startId;
         press++;
+        pressAt = SystemClock.elapsedRealtime();
         log.i("talk.press n=" + press + " live=" + (ws != null && ready) + " stream=" + streamActive
-                + " speaking=" + modelSpeaking);
+                + " speaking=" + modelSpeaking + " vol=" + mediaVolume());
         if (sessionAt == 0) startSession();
         if (ending) { // handing over to Gemini: he needn't hear the rest
             if (leave != null) leave.run();
@@ -381,7 +385,8 @@ public final class TalkService extends Service {
         PhoneVoice.stop();
         lostAt = getSharedPreferences("talk", MODE_PRIVATE).getLong("lost_at", 0);
         ending = false;
-        volumeFloor();
+        volumeFloor(); // a failure said before the tone (no signal, Gemini) must be heard
+        watchVolumeKeys();
         upBytes = downBytes = 0;
         decodeFails = 0;
         breakOpus = false;
@@ -406,6 +411,7 @@ public final class TalkService extends Service {
 
     private void playListenTone() {
         tonePending = false;
+        volumeFloor(); // he must hear that it listens, also after a wait for the server
         toneAt = SystemClock.elapsedRealtime();
         guardUntil = toneAt + Tones.LISTEN.length / 2 * 1000L / SR + TONE_GUARD_MS;
         player.write(Tones.LISTEN);
@@ -486,7 +492,7 @@ public final class TalkService extends Service {
         stopMic();
         log.i("talk.end n=" + press + " why=" + why + " ms=" + t
                 + " speech_ms=" + speechMs + " voice_db=" + (speech ? Math.round(quiet.voiceDb()) : 0) + " floor_db=" + Math.round(floorDb)
-                + " peak_db=" + Math.round(peakDb) + " connected=" + ready);
+                + " peak_db=" + Math.round(peakDb) + " connected=" + ready + " vol=" + mediaVolume());
         if ("mic_silenced".equals(why) || "mic_failed".equals(why)) {
             // No usable mic (a call, another app, audioserver trouble). The
             // press is dropped by leaving; the session ends after the tone.
@@ -1151,31 +1157,108 @@ public final class TalkService extends Service {
     }
 
     /**
-     * The volume keys can take the media volume (what the tones and answers
-     * play at) to nothing, and he can't see it: every press starts at the
-     * floor at least, unmuted.
+     * The volume keys sit just above the power button: his fingers take the
+     * media volume (what the tones and answers play at) down to nothing
+     * several times a day, and he can't see it. Every press starts at the
+     * press level at least (Volume.pressIndex), unmuted, before the tone.
      */
     private void volumeFloor() {
         try {
             int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            int cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-            int floor = Volume.index(0, max);
+            android.content.SharedPreferences p = getSharedPreferences("talk", MODE_PRIVATE);
+            int voice = p.getInt("voice_level", -1);
+            long age = System.currentTimeMillis() - p.getLong("voice_at", 0);
+            int floor = Volume.pressIndex(voice, age, max);
+            // A muted stream reads 0: unmuted first, it is back where he had it.
             boolean muted = audio.isStreamMute(AudioManager.STREAM_MUSIC);
+            if (muted) {
+                ownVolumeAt = SystemClock.elapsedRealtime();
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+            }
+            int cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
             if (cur >= floor && !muted) return;
-            if (muted) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
-            if (cur < floor) audio.setStreamVolume(AudioManager.STREAM_MUSIC, floor, 0);
-            log.i("talk.volume_floor was=" + cur + " muted=" + muted + " now=" + Math.max(cur, floor) + " max=" + max);
+            if (cur < floor) {
+                ownVolumeAt = SystemClock.elapsedRealtime();
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, floor, 0);
+            }
+            log.i("talk.volume_floor was=" + cur + " muted=" + muted + " now=" + Math.max(cur, floor) + " max=" + max
+                    + " voice=" + voice + (voice >= 0 ? " voice_age_min=" + age / 60_000 : ""));
+            reportVolume(); // mid-session the server would step "louder" from the old level
         } catch (RuntimeException e) {
             log.w("talk.volume_floor_failed err=" + e.getClass().getSimpleName());
         }
     }
 
-    /** The server's set_volume: the media volume Huxley plays at, never below the floor. */
+    /**
+     * Every change of the media volume while he uses it, with the time since
+     * his press: whether his fingers are on the volume keys as he presses
+     * (the keys sit just above the power button), and whether they undo
+     * volumeFloor before the tone. Ours are logged too, as talk.volume_floor.
+     */
+    private void watchVolumeKeys() {
+        if (volumeKeys != null) return;
+        volumeKeys = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                if (i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) != AudioManager.STREAM_MUSIC) return;
+                long now = SystemClock.elapsedRealtime();
+                long ms = pressAt == 0 ? -1 : now - pressAt;
+                // Ours fire the same broadcast; Android may merge quick steps into one.
+                String by = now - ownVolumeAt < 1_000 ? " by=us" : "";
+                if ("android.media.STREAM_MUTE_CHANGED_ACTION".equals(i.getAction())) {
+                    log.i("talk.volume_key muted=" + i.getBooleanExtra("android.media.EXTRA_STREAM_VOLUME_MUTED", false)
+                            + " ms=" + ms + by);
+                } else {
+                    int to = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
+                    int was = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
+                    if (to != was) log.i("talk.volume_key now=" + to + " was=" + was + " ms=" + ms + by);
+                }
+            }
+        };
+        IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+        f.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
+        try {
+            registerReceiver(volumeKeys, f, Context.RECEIVER_NOT_EXPORTED);
+        } catch (RuntimeException e) {
+            volumeKeys = null;
+            log.w("talk.volume_keys_failed err=" + e.getClass().getSimpleName());
+        }
+    }
+
+    private void unwatchVolumeKeys() {
+        if (volumeKeys == null) return;
+        try {
+            unregisterReceiver(volumeKeys);
+        } catch (IllegalArgumentException ignored) {
+            // already gone with the service
+        }
+        volumeKeys = null;
+    }
+
+    /** "cur/max" of the media volume, "?" if it can't be read: for the logs. */
+    private String mediaVolume() {
+        try {
+            return audio.getStreamVolume(AudioManager.STREAM_MUSIC) + "/"
+                    + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    + (audio.isStreamMute(AudioManager.STREAM_MUSIC) ? "m" : "");
+        } catch (RuntimeException e) {
+            return "?";
+        }
+    }
+
+    /**
+     * The server's set_volume: the media volume Huxley plays at, never below
+     * the floor. Kept as his word for 12 h: a press lifts the volume to it,
+     * quieter or louder than usual (volumeFloor, Volume.pressIndex).
+     */
     private void setVolume(int level) {
         if (level < 0) return;
         int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         int index = Volume.index(level, max);
+        getSharedPreferences("talk", MODE_PRIVATE).edit().putInt("voice_level", Math.min(100, level))
+                .putLong("voice_at", System.currentTimeMillis()).apply();
         try {
+            ownVolumeAt = SystemClock.elapsedRealtime();
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
             log.i("talk.volume level=" + level + " index=" + index + " max=" + max);
             reportVolume(); // the floor may have changed it: "louder" steps from what it is
@@ -1321,6 +1404,7 @@ public final class TalkService extends Service {
             heardDump = null;
         }
         disarmCall();
+        unwatchVolumeKeys();
         sessionAt = 0;
         inSession = onlyStream = false;
         live = null;
@@ -1373,6 +1457,7 @@ public final class TalkService extends Service {
                 finishSession("crash");
             } catch (RuntimeException ignored) {
                 // the session is lost; the next hold starts a new one
+                unwatchVolumeKeys();
                 sessionAt = 0;
                 inSession = onlyStream = false;
                 live = null;
