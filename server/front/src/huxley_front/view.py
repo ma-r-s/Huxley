@@ -120,6 +120,7 @@ def describe(
             "daily_limit_usd": None if person.status == ELSEWHERE else person.daily_usd,
             "total_limit_usd": None if person.status == ELSEWHERE else person.total_usd,
             "until": person.expires_on,
+            "everyone_month_usd": cfg.monthly_all_usd,
         },
         "problems": problems,
         "changes": [
@@ -324,8 +325,13 @@ def render_text(view: dict[str, Any]) -> str:
     limits = (
         "no limits (app calls only)"
         if money["daily_limit_usd"] is None
-        else f"limits ${money['daily_limit_usd']:g}/day, ${money['total_limit_usd']:g} in all"
+        else f"limits ${money['daily_limit_usd']:g} a day, ${money['total_limit_usd']:g} in all"
         + (f", until {money['until']}" if money["until"] else "")
+        + (
+            f", within everyone's ${money['everyone_month_usd']:g} a month"
+            if money.get("everyone_month_usd")
+            else ""
+        )
     )
     row(
         "money",

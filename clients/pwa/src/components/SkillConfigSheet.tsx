@@ -383,6 +383,11 @@ export function SkillConfigSheet({
   // diverged from the snapshot since Save fired.
   const lastSavedRef = useRef<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
+  // Keys typed but not sent yet: the one Save sends them with the rest
+  // (a newcomer pressed Save, read "All changes saved." and the key
+  // had never been sent: it needed its own button).
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
+  const typedKeys = Object.entries(keyDrafts).filter(([, v]) => v);
   // The switch's new position, shown at once: the server's answer
   // takes a few seconds (it restarts the persona), and a switch that
   // doesn't move gets tapped again, which turns it back.
@@ -429,7 +434,7 @@ export function SkillConfigSheet({
   // dirty (some draft differs from the on-disk value). Comparing as
   // JSON-strings lets us treat nested objects + arrays uniformly
   // without a deep-equals helper.
-  const isDirty = useMemo(() => {
+  const configDirty = useMemo(() => {
     for (const f of plainFields) {
       // What the form showed before any typing (a default fills an
       // unset field), so an untouched form is never "unsaved".
@@ -442,9 +447,19 @@ export function SkillConfigSheet({
     }
     return false;
   }, [drafts, plainFields, skill.current_config]);
+  const isDirty = configDirty || typedKeys.length > 0;
 
   const handleSaveConfig = () => {
     if (!isDirty || saving || writesDisabled) return;
+    for (const [key, value] of typedKeys) onSetSecret(skill.name, key, value);
+    setKeyDrafts({});
+    // A save turns the skill on: sending the settings does (unchanged
+    // ones too, when it's off); a key alone wouldn't.
+    if (!configDirty && skill.enabled) {
+      lastSavedRef.current = { ...drafts };
+      setSaving(true);
+      return;
+    }
     const out: Record<string, unknown> = {};
     for (const f of plainFields) {
       const parsed = parseValue(f.kind, drafts[f.name]);
@@ -475,12 +490,6 @@ export function SkillConfigSheet({
     setSaving(true);
     setTurning(!skill.enabled);
     onSetEnabled(skill.name, !skill.enabled);
-  };
-  const handleSetSecret = (key: string, value: string) => {
-    if (writeGate) return;
-    lastSavedRef.current = { ...drafts };
-    setSaving(true);
-    onSetSecret(skill.name, key, value);
   };
   const handleDeleteSecret = (key: string) => {
     if (writeGate) return;
@@ -529,8 +538,9 @@ export function SkillConfigSheet({
           </div>
           <button
             style={S.toggle(shownEnabled)}
+            role="switch"
             aria-label={t("skills.toggleAria", "Toggle skill")}
-            aria-pressed={shownEnabled}
+            aria-checked={shownEnabled}
             disabled={writeGate}
             onClick={handleToggle}
           >
@@ -559,7 +569,7 @@ export function SkillConfigSheet({
         {fields.length === 0 && (
           <div style={S.emptyState}>
             {t("skills.noConfig", "This skill has no configurable settings.")}
-            {skill.package?.startsWith("huxley-skill-") && (
+            {!plain && skill.package?.startsWith("huxley-skill-") && (
               <>
                 {" "}
                 <a
@@ -602,7 +612,10 @@ export function SkillConfigSheet({
             field={field}
             isSet={secretsSet.has(field.name)}
             disabled={writeGate}
-            onSet={(value) => handleSetSecret(field.name, value)}
+            draft={keyDrafts[field.name] ?? ""}
+            onDraft={(value) =>
+              setKeyDrafts((prev) => ({ ...prev, [field.name]: value }))
+            }
             onDelete={() => handleDeleteSecret(field.name)}
           />
         ))}
@@ -619,7 +632,7 @@ export function SkillConfigSheet({
           </div>
         )}
       </div>
-      {plainFields.length > 0 && (
+      {fields.length > 0 && (
         <div style={S.footer}>
           <div style={S.footerInner}>
             <span
@@ -784,7 +797,8 @@ interface SecretFieldRowProps {
   field: FieldDescriptor;
   isSet: boolean;
   disabled: boolean;
-  onSet: (value: string) => void;
+  draft: string; // typed, sent by the page's Save
+  onDraft: (value: string) => void;
   onDelete: () => void;
 }
 
@@ -792,22 +806,20 @@ function SecretFieldRow({
   field,
   isSet,
   disabled,
-  onSet,
+  draft,
+  onDraft,
   onDelete,
 }: SecretFieldRowProps) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(!isSet);
+  // Saved (a new skills_state says so): back to Update / Clear.
+  useEffect(() => {
+    if (isSet && !draft) setEditing(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSet]);
   const inputStyle = {
     ...S.input,
     ...(disabled ? S.inputDisabled : {}),
-  };
-
-  const handleSave = () => {
-    if (!draft) return;
-    onSet(draft);
-    setDraft("");
-    setEditing(false);
   };
 
   return (
@@ -841,25 +853,18 @@ function SecretFieldRow({
           autoComplete="new-password"
           placeholder={t("skills.secretPlaceholder", "Paste the secret value")}
           disabled={disabled}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => onDraft(e.target.value)}
         />
       ) : null}
       <div style={S.secretActions}>
         {editing && (
           <>
-            <button
-              style={S.secretBtn}
-              onClick={handleSave}
-              disabled={disabled || !draft}
-            >
-              {t("skills.secretSave", "Save secret")}
-            </button>
             {isSet && (
               <button
                 style={S.secretBtn}
                 onClick={() => {
                   setEditing(false);
-                  setDraft("");
+                  onDraft("");
                 }}
                 disabled={disabled}
               >

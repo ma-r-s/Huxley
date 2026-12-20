@@ -42,17 +42,17 @@ If something doesn't go like this, run the same command again: it continues wher
 
 In the app, tap **Skills** at the top, then a skill, then its switch. It's ready in a few seconds. Settings, like a key, can be filled in before or after.
 
-| Skill                                              | What it does                                  | What it needs                                                                     |
-| -------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
-| **News**                                           | Weather and headlines for where you are       | Nothing                                                                           |
-| **Search**                                         | Looks things up on the web                    | Nothing                                                                           |
-| **Timers**                                         | "Tell me in ten minutes"                      | Nothing                                                                           |
-| **Reminders**                                      | At a day and time, once or repeating          | The app open, to hear them                                                        |
-| **System**                                         | The time, the volume                          | Nothing                                                                           |
-| **Radio**                                          | Comes with seven stations                     | Nothing                                                                           |
-| **Audiobooks**                                     | Reads your books, remembers where you stopped | Book files copied to the Pi ([how](./docs/self-hosting.md#audiobooks))            |
-| **Stocks**                                         | Stock prices                                  | A [free key](https://www.alphavantage.co/support/#api-key), pasted in the app     |
-| **Spotify**, **Telegram**, **WhatsApp**, **Phone** | Music, messages, calls, your phone's battery  | [More setup](./docs/self-hosting.md#skills-that-need-an-account), in the terminal |
+| Skill                                                         | What it does                                          | What it needs                                                                     |
+| ------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **News**                                                      | Weather and headlines for where you are               | Nothing                                                                           |
+| **Search**                                                    | Looks things up on the web                            | Nothing                                                                           |
+| **Timers**                                                    | "Tell me in ten minutes"                              | Nothing                                                                           |
+| **Reminders**                                                 | At a day and time, once or repeating                  | The app open, to hear them                                                        |
+| **System**                                                    | The time, the volume                                  | Nothing                                                                           |
+| **Radio**                                                     | Comes with seven stations                             | Nothing                                                                           |
+| **Audiobooks**                                                | Reads your books, remembers where you stopped         | Book files copied to the Pi ([how](./docs/self-hosting.md#audiobooks))            |
+| **Stocks**                                                    | Stock prices                                          | A [free key](https://www.alphavantage.co/support/#api-key), pasted in the app     |
+| **Spotify**, **Telegram**, **WhatsApp**, **Phone**, **Rides** | Music, messages, calls, your phone's battery, an Uber | [More setup](./docs/self-hosting.md#skills-that-need-an-account), in the terminal |
 
 The name at the top right is who you're talking to: **Chief** (quick and to the point), **Librarian** (calm, for reading and research) or **Buddy** (for kids). Tap it to change. [Make your own](./docs/self-hosting.md#your-own-persona) with one text file.
 

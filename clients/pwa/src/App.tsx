@@ -1217,11 +1217,14 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
                       role="alert"
                       style={{ color: "var(--hux-fg)", opacity: 0.9 }}
                     >
-                      {t(
-                        isFront && !front.manageSkills
-                          ? "problem.guest"
-                          : `problem.${ws.problem}`,
-                      )}
+                      <WithCommand
+                        text={t(
+                          isFront && !front.manageSkills
+                            ? "problem.guest"
+                            : `problem.${ws.problem}`,
+                        )}
+                        command="huxley-users key"
+                      />
                     </div>
                   )
                 ) : (
@@ -1805,5 +1808,27 @@ function InstallProgressOverlay({
         )}
       </div>
     </div>
+  );
+}
+
+// A command inside a hint, as it's typed: the hint line is set in
+// capitals, and a newcomer typed HUXLEY-USERS KEY on the Pi (T1.69).
+function WithCommand({ text, command }: { text: string; command: string }) {
+  const at = text.indexOf(command);
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <code
+        style={{
+          textTransform: "none",
+          letterSpacing: 0,
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        }}
+      >
+        {command}
+      </code>
+      {text.slice(at + command.length)}
+    </>
   );
 }

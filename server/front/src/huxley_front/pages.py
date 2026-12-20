@@ -51,7 +51,7 @@ def join_page(
     """
     action = f"/join/{escape(token)}"
     head = (
-        '<meta property="og:title" content="Your invite to try Huxley">'
+        '<meta property="og:title" content="Your link to Huxley">'
         '<meta property="og:description" content="A voice assistant you talk to like a walkie-talkie.">'
     )
     switch = (
@@ -80,7 +80,7 @@ def join_page(
         body = (
             "<div class=ring aria-hidden=true></div>"
             f"<h1 class=title>Hi {escape(name)}</h1>"
-            "<p class=lede>Your invite to try Huxley, a voice assistant you talk to like a walkie-talkie.</p>"
+            "<p class=lede>Your link to Huxley, a voice assistant you talk to like a walkie-talkie.</p>"
             f'<form method=post action="{action}">'
             "<input type=hidden id=tz name=tz>"
             f"{switch}"

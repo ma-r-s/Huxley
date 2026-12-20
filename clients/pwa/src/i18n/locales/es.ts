@@ -146,6 +146,8 @@ const es = {
         phone:
           "Te recuerda cargar tu teléfono Android. Necesita la app acompañante de Huxley en el teléfono.",
         radio: "Pone emisoras de radio. Trae unas cuantas: pregunta cuáles.",
+        rides:
+          "Pide un Uber cuando dices que sí al precio. Hay que prepararlo en el computador donde corre Huxley.",
         reminders:
           "Te recuerda algo en un día y una hora, una vez o siempre. Lo oyes mientras la app está abierta.",
         search: "Busca en internet y te cuenta lo que encontró.",

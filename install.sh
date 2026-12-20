@@ -128,7 +128,16 @@ get_code() {
 }
 
 ask_key() {
-  grep -qs '^HUXLEY_OPENAI_API_KEY=.' "$CONFIG/openai.env" && return
+  if grep -qs '^HUXLEY_OPENAI_API_KEY=.' "$CONFIG/openai.env"; then
+    # Saved before (an update): still say when OpenAI refuses it now.
+    local verdict
+    if ! verdict="$(huxley-users key --check 2>&1)"; then
+      say ""
+      say "Your OpenAI key: ${verdict:-OpenAI refuses it.}"
+      say "  To change it: huxley-users key"
+    fi
+    return
+  fi
   step "2 of 4: Your OpenAI key"
   say "Huxley's voice is OpenAI's, paid by you as you use it: roughly half a cent an answer."
   say "  1. Make an account and add some credit (\$5 is plenty to start):"
@@ -244,16 +253,16 @@ start() {
   # People already here get the new code once they're not mid-conversation.
   huxley-users render --restart --when-idle --wait 5 || true
   # The first https request makes the certificate, which takes a moment.
-  printf '  Checking %s' "$ADDRESS"
+  printf '  Trying %s from here' "$ADDRESS"
   for i in $(seq 1 12); do
     if curl -sf -o /dev/null --max-time 10 "$ADDRESS/api/health"; then
-      printf ' works\n'
+      printf ': it answers.\n'
       return
     fi
     printf '.'
     sleep 5
   done
-  printf ' no answer yet\n'
+  printf ': no answer yet.\n'
   if [ -n "${HUXLEY_ADDRESS:-}" ]; then
     say "  Point $ADDRESS at http://127.0.0.1:$PORT on this computer, WebSockets included."
     say "  docs/self-hosting.md, \"Your own https address\", says how."

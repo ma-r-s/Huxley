@@ -83,7 +83,7 @@ from huxley_front.people import (
     settings_path,
 )
 from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
-from huxley_front.view import container_state, describe, render_text
+from huxley_front.view import container_state, describe, local_time, render_text
 from huxley_front.walkie import (
     WalkieError,
     bench_mark,
@@ -264,7 +264,8 @@ def cmd_list(cfg: FrontConfig, db: Database, units: Units, args: argparse.Namesp
         errors = sum(r.errors for r in mine)
         today_usd = sum(r.usd for r in mine if r.day == today)
         total = sum(r.usd for r in mine)
-        seen = (p.last_seen_at or "never")[:16].replace("T", " ")
+        # Their clock, as `show` and `logs` have it.
+        seen = local_time(p.last_seen_at, p.timezone) if p.last_seen_at else "never"
         limits = f"{p.daily_usd:g}/d {p.total_usd:g}"
         print(
             f"{p.id:<16} {(p.name or '-')[:16]:<16} {p.status:<8} {seen:<17} {replies:>7} {errors:>6} "

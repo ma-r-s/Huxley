@@ -28,7 +28,8 @@ A name works if only one person has it; otherwise use the id that `list` shows.
 Most skills turn on with a tap in the app. These need more:
 
 - **Audiobooks.** [Below](#audiobooks).
-- **Stocks.** Get a free key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key) and paste it in the app: Skills > Stocks.
+- **Stocks.** Get a free key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key). In the app, Skills > Stocks: paste it, add your stocks, press **Save**.
+- **Rides.** Orders an Uber. It runs a browser on the Pi (about 500 MB while in use) and needs your Uber sign-in. [The guide](./skills/rides.md#config).
 - **Spotify.** Needs Premium, a Spotify developer account and Docker on the Pi. [The guide](./skills/spotify.md#setup). Allow an hour.
 - **Telegram.** Needs a second phone number for Huxley to sign in with. [The guide](./skills/telegram.md#persona-config).
 - **WhatsApp.** Needs a separate program that speaks to WhatsApp, which Huxley doesn't install. [What it has to do](./skills/whatsapp.md#the-service).
@@ -48,7 +49,7 @@ huxley-books/
 
 The file's name is the title Huxley knows it by. A book that came as many MP3 files plays as that many books: join them into one first (for example with [m4b-tool](https://github.com/sandreas/m4b-tool)). Free books: [LibriVox](https://librivox.org/).
 
-To copy them from a Mac (Terminal) or Windows (PowerShell), with the Pi's user and name:
+To copy them from a Mac (Terminal) or Windows (PowerShell): first go to the folder that holds the author folders (type `cd `, a space, then drag that folder into the window and press Enter), then, with the Pi's user and name:
 
 ```bash
 scp -r "Jane Austen" pi@raspberrypi.local:huxley-books/
@@ -60,7 +61,13 @@ From a USB stick plugged into the Pi, in its Terminal (the stick's name is under
 cp -r /media/$USER/*/"Jane Austen" ~/huxley-books/
 ```
 
-Then in the app, turn Audiobooks off and on again, and ask Huxley _"What books do you have?"_
+To check, on the Pi:
+
+```bash
+ls -R ~/huxley-books
+```
+
+Each audio file under an author's folder is one book. Then in the app, turn Audiobooks off and on again, and ask Huxley _"What books do you have?"_
 
 ### Following the developers' guides
 
@@ -159,6 +166,8 @@ and [open an issue](https://github.com/ma-r-s/Huxley/issues) with what you find.
 huxley-users list   # for each person there: huxley-users wipe <id> --yes
 ```
 
+If you used Tailscale:
+
 ```bash
 sudo tailscale funnel reset
 ```
@@ -186,7 +195,7 @@ The same command with a new address moves an existing install. Send only port 87
 **With Caddy**, when your router can forward ports 80 and 443 to the Pi and the domain points at your home's address. Caddy gets the certificate and passes WebSockets through by itself:
 
 ```bash
-sudo apt install caddy
+sudo apt update && sudo apt install -y caddy
 ```
 
 ```bash
@@ -225,7 +234,7 @@ sudo cloudflared --config ~/.cloudflared/config.yml service install
 | `~/.local/share/huxley-front`     | Who has access, what it cost. Back this up too                                                          |
 | `~/.config/systemd/user/huxley-*` | The services that start it with the computer                                                            |
 
-Plus uv, bun, Tailscale and some system packages (the list is `PACKAGES` in [install.sh](../install.sh)), and the command `huxley-users`.
+Plus uv, bun, Tailscale (unless you gave your own address) and some system packages (the list is `PACKAGES` in [install.sh](../install.sh)), and the command `huxley-users`.
 
 ## How it's built
 

@@ -147,6 +147,8 @@ const fr = {
           "Vous rappelle de charger votre téléphone Android. Il faut l'application compagnon de Huxley.",
         radio:
           "Joue des stations de radio. Quelques-unes sont déjà là : demandez lesquelles.",
+        rides:
+          "Commande un Uber quand vous acceptez le prix. À préparer sur l'ordinateur où tourne Huxley.",
         reminders:
           "Vous rappelle quelque chose à un jour et une heure, une fois ou régulièrement. Vous l'entendez quand l'application est ouverte.",
         search: "Cherche sur le web et vous dit ce qu'il a trouvé.",

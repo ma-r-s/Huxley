@@ -154,6 +154,8 @@ const en = {
         phone:
           "Reminds you to charge your Android phone. Needs Huxley's companion app on it.",
         radio: "Plays radio stations. It comes with a few: ask which ones.",
+        rides:
+          "Orders an Uber when you say yes to the price. Needs setting up on the computer running Huxley.",
         reminders:
           "Reminds you of something at a day and time, once or every time. You hear it while the app is open.",
         search: "Looks things up on the web and tells you what it found.",
