@@ -6913,7 +6913,17 @@ skills:
 
 ### Critic notes (Gate 2)
 
-Pending.
+Fresh critic, 2026-12-20, after the item was parked; kept for when it comes back.
+
+- **"No runtime change" is half true.** Tools reach OpenAI only at connect; `register()` reads `tools` before setup and the index runs after `setup_all`/`reconfigure_all`. So `setup()` must wait for every server (in parallel, ~5 s deadline) and `tools` must be a snapshot, or a reconnect brings back T1.67's "offered but SkillNotFoundError". Every Skills-panel toggle reloads the persona and respawns every server.
+- **A clash can't be refused from a skill**: `_index_current_tools` keeps the first owner silently and `get_all_tool_definitions` still sends both names. A ~10-line SDK fix logs it and drops the loser.
+- **One bad schema voids the whole session config** (confirmed live, became T1.75). Sanitize schemas (object at top level, strip `$schema`/`title`, cap lengths).
+- **Security (blocking):** `set_skill_config` replaces a skill's block and turns it on, and the front forwards it for `manage_skills`; with `mcp` installed, `command: sh` is code execution on the Pi from the app. stdio `command/args/env` must come only from an operator-owned file, and `set_skill_config` for `mcp` refused in runtime and front. `current_config` is scrubbed only at the top level (`skills_state.py`), so a URL with a key inside reaches clients (no live case today: no persona nests a secret).
+- **MCP SDK v2 (`mcp` 2.4)**: the task that opens the client must close it; `streamable_http_client` takes an `httpx` client, not `headers=`; a dropped HTTP connection closes the whole client; a timed-out call may still finish. Pin `mcp>=2.4,<3`. One reconnect policy: `restart_on_crash=False`, the skill owns the loop.
+- **Pi memory**: stdio children share the person's `MemoryMax=400M`; an OOM kill likely takes Huxley itself. Prefer shared HTTP servers.
+- **Voice**: injected turns have no wait cue, so a slow call is dead air; descriptions come in English (per-tool overrides in the persona's language); outputs and descriptions are untrusted third-party text.
+- **Alternatives**: OpenAI Realtime's native remote MCP (~30 lines, but OpenAI-only, bypasses Huxley's coordinator and logs); one persona entry per server via a loader alias (gets per-skill disable and a Skills-panel row per server for free).
+- **Accept against a real server someone uses** (Home Assistant's MCP: HTTP, static bearer), not `fetch` (duplicates search, can reach loopback services).
 
 ### Definition of Done (proposed, locked after the critic)
 
@@ -6947,3 +6957,36 @@ Pending.
 - Latency: Realtime's first audio is 0.8-0.9 s (T1.25 probe). What a chain costs, and whether streaming text-to-speech gets close.
 - A fallback that switches when Realtime fails, or a per-persona choice, or both.
 - D4's redesign of the `VoiceProvider` protocol, whose shape leaks OpenAI's events.
+
+---
+
+## T1.75: A rejected session config leaves the user talking to OpenAI's stock assistant (2026-12-20)
+
+**Status**: `in_progress` (2026-12-20) · **Effort**: S
+
+**Problem.** `connect()` sends `session.update` and logs `session_connected` without waiting for OpenAI to accept it (`server/runtime/src/huxley/voice/openai_realtime.py`, `connect`). A refusal leaves only a `session.rx.error` line (the generic branch of the `ErrorEvent` handling); nothing reads `session.updated`. One bad field makes OpenAI drop the WHOLE update, so the session runs on its defaults: an English "helpful, witty" prompt, no tools, no transcription, and OpenAI's own speech detection, which starts an answer by itself after 500 ms of silence (mid-press, since the client sends audio only while held).
+
+**Why it matters.** Any persona, grandpa's included, would get a stranger with no skills, no audio clue that anything is wrong, and no `connection_failed` for huxley-watch to alert on. The likely triggers are T1.25's kind: OpenAI drops a voice, retires `whisper-1`, or refuses a skill's tool schema (the T1.73 critic found the registry can send a duplicate tool name after setup).
+
+### Validation (Gate 1)
+
+Live probe 2026-12-20, `gpt-realtime-2.1-mini`, no response created ($0), each case on a fresh session, the session's state read back with a no-op update:
+
+- Valid config: `session.updated`; persona prompt, `tools: [get_time]`, `turn_detection: null`, transcription `whisper-1`/`es`.
+- Voice `no_such_voice`: `invalid_value` at `session.audio.output.voice`. Afterwards: default prompt, `tools: []`, `server_vad` with `create_response: true`, transcription off.
+- Tool name `bad name!`: `invalid_value` at `session.tools[0].name`. Same defaults kept.
+
+### Design
+
+`connect()` waits up to 10 s, right after sending the update and before the receive loop starts, for `session.updated` or `error`. An `error` closes the socket and raises `session_config_rejected: <code> at <param>: <message>`; no answer raises `session_config_unconfirmed`. `_enter_connecting` already turns a raise into `connection_failed` (huxley-watch alerts on it), the failed status, the reconnect loop, the double beep on a press and the persona's "unavailable" clip once it has been down long enough. Success logs `session.configured` (tools, voice).
+
+Small and inside one function, so no critic before code; a reviewer reads the diff.
+
+### Definition of Done
+
+- A rejected or unconfirmed `session.update` fails `connect()` loudly, with the socket closed and no receive task left.
+- `session.configured` on success; `docs/observability.md` lists the new events.
+- Tests: rejected raises and closes; unconfirmed raises after the timeout; applied connects as before; the test fakes answer `session.update` like OpenAI does.
+- ruff, mypy strict, runtime pytest green.
+- Not deployed to the Pi without Mario's go (grandpa's production).
+- Out of scope: the registry's duplicate tool name after setup (now fails loudly instead of silently).
