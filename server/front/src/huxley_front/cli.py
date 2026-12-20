@@ -49,12 +49,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -71,7 +73,7 @@ from huxley_front import openai_key
 from huxley_front.changes import ChangeError, Plan, apply, parse, plan, read_raw, shown
 from huxley_front.config import DEFAULT_CONFIG_PATH, FrontConfig, load_config
 from huxley_front.db import ELSEWHERE, Database, Person, clean_name, local_day, now_utc
-from huxley_front.idle import NOT_RUNNING, check
+from huxley_front.idle import NOT_RUNNING, Check, check
 from huxley_front.logtail import event_line, follow, last_lines, zone_of
 from huxley_front.ops import OpsError, Where, admin, health, soloist_clash, unit_in, where
 from huxley_front.parity import NOTE, compare
@@ -84,13 +86,8 @@ from huxley_front.people import (
     settings_path,
 )
 from huxley_front.person_file import RINGS, PersonFileError, PersonSettings, load_settings
-from huxley_front.skill_secrets import (
-    SecretError,
-    check_name,
-    persona_with,
-    read_value,
-    secrets_file,
-)
+from huxley_front.skill_secrets import MAX_BYTES as MAX_SECRET_BYTES
+from huxley_front.skill_secrets import SecretError, check_name, planned, read_value
 from huxley_front.skill_secrets import write as write_secret
 from huxley_front.view import container_state, describe, local_time, render_text
 from huxley_front.walkie import (
@@ -109,7 +106,7 @@ from huxley_front.walkie import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
 
 log = structlog.get_logger()
@@ -671,39 +668,88 @@ def cmd_secret(cfg: FrontConfig, db: Database, units: Units, args: argparse.Name
     """A skill's secret from stdin into their Huxley (skill_secrets.py). A
     running Huxley is stopped around the write once they're idle: a skill
     may write its own copy back (rides keeps Uber's rotating cookies)."""
-    person = _person(db, args.who)
+    # Their id only: a name or email could match someone else, and this
+    # can be a session that pays for rides.
+    person = db.person(args.who)
+    if person is None:
+        msg = f"no one has the id {args.who!r} (huxley-users list shows ids)"
+        raise CliError(msg)
     _not_elsewhere(person, "secret")
     skill, key = check_name("skill", args.skill), check_name("key", args.key)
-    persona = persona_with(cfg, person, skill)
     value = None
     if args.action == "set":
         if sys.stdin.isatty():
             msg = f"pipe the value in: ... | huxley-users secret set {person.id} {skill} {key}"
             raise CliError(msg)
-        value = read_value(sys.stdin.read())
-    path = secrets_file(cfg, person, persona, skill)
-    running = person.status == "active" and check(cfg, person).note != NOT_RUNNING
+        value = read_value(sys.stdin.read(MAX_SECRET_BYTES + 2))
+    what = "set" if value is not None else "cleared"
+    plans = planned(cfg, person, skill, key, value)  # read and checked before anything stops
+    if not plans:
+        print(f"{skill}.{key} for {person.id}: already {what}, nothing to do")
+        return 0
+    running = person.status == "active" and _secret_check(cfg, person).note != NOT_RUNNING
     if running:
         deadline = time.monotonic() + 60 * args.wait
-        while (why := check(cfg, person).busy) is not None:
+        while (why := _secret_check(cfg, person).busy) is not None:
             if time.monotonic() >= deadline:
                 print(f"{person.id}: still busy after {args.wait:g} min ({why}): nothing written")
                 return EXIT_BUSY
             print(f"{person.id}: waiting, {why}")
             time.sleep(POLL_SECONDS)
-        units.run("stop", units.unit(person.id))
-    try:
-        changed = write_secret(path, key, value)
-    finally:
-        if running:
-            units.run("start", units.unit(person.id))
-    what = "set" if value is not None else "cleared"
-    if changed:
-        db.record_change(person.id, f"secret {skill}.{key}", None, json.dumps(what), by="cli")
-    log.info("front.secret", person=person.id, skill=skill, key=key, persona=persona, did=what)
-    again = ", their Huxley restarted" if running else ""
-    print(f"{what} {skill}.{key} for {person.id} (persona {persona}){again}")
+    unit = units.unit(person.id)
+    started = 0
+    with _signals_raise():  # ssh hanging up mid-way still starts them again
+        try:
+            if running:
+                stopped = units.run("stop", unit)
+                if stopped != 0:
+                    msg = f"couldn't stop {person.id}'s Huxley ({stopped}): nothing written"
+                    raise CliError(msg)
+            for plan in plans:
+                write_secret(plan)
+        finally:
+            if running:
+                started = units.run("start", unit)
+    for plan in plans:
+        log.info(
+            "front.secret", person=person.id, skill=skill, key=key, persona=plan.persona, did=what
+        )
+    db.record_change(person.id, f"secret {skill}.{key}", None, json.dumps(what), by="cli")
+    where = ", ".join(plan.persona for plan in plans)
+    again = ", their Huxley restarted" if running and started == 0 else ""
+    print(f"{what} {skill}.{key} for {person.id} (persona {where}){again}")
+    if started != 0:
+        print(
+            f"their Huxley didn't start again ({started}): huxley-users restart {person.id} --now",
+            file=sys.stderr,
+        )
+        return 1
     return 0
+
+
+def _secret_check(cfg: FrontConfig, person: Person) -> Check:
+    try:
+        return check(cfg, person)
+    except OpsError as exc:
+        msg = f"can't tell whether {person.id} is busy ({exc}): nothing written"
+        raise CliError(msg) from exc
+
+
+@contextlib.contextmanager
+def _signals_raise() -> Iterator[None]:
+    """SIGTERM and SIGHUP raise instead of ending the process, so a
+    `finally` still runs (an ssh that hangs up sends SIGHUP)."""
+
+    def stop(signum: int, _frame: object) -> None:
+        msg = f"interrupted ({signal.Signals(signum).name})"
+        raise CliError(msg)
+
+    old = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
 
 
 def _zone(person: Person) -> ZoneInfo | None:
