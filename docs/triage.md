@@ -6979,7 +6979,7 @@ Fresh critic, 2026-12-20, after the item was parked; kept for when it comes back
 
 ## T1.75: A rejected session config leaves the user talking to OpenAI's stock assistant (2026-12-20)
 
-**Status**: `done` (2026-12-20, eb216829, merged d61e563c; not deployed to the Pi yet) · **Effort**: M
+**Status**: `done` (2026-12-20, eb216829, merged d61e563c; live on the Pi since 14:05Z at cf9b58e) · **Effort**: M
 
 **Problem.** `connect()` sends `session.update` and logs `session_connected` without waiting for OpenAI to accept it (`server/runtime/src/huxley/voice/openai_realtime.py`, `connect`). A refusal leaves only a `session.rx.error` line (the generic branch of the `ErrorEvent` handling); nothing reads `session.updated`. One bad field makes OpenAI drop the WHOLE update, so the session runs on its defaults: an English "helpful, witty" prompt, no tools, no transcription, and OpenAI's own speech detection, which starts an answer by itself after 500 ms of silence (mid-press, since the client sends audio only while held).
 
@@ -7046,7 +7046,7 @@ Fresh critic, 2026-12-20, on a first draft that also withheld refused skills rem
 - [x] Docs: protocol.md (`problem: config`, `/health problem`), observability.md, architecture.md, skills/authoring.md, personas/README.md, development.md, huxley-watch README.
 - [x] ruff, mypy strict, pytest green (SDK, runtime, watch, front, reminders, phone); PWA `bun run check`.
 - [x] Mario's yes (2026-12-20: "if you think it's correct, just ship it"); merged into local `main`. `/health` `problem` came from main's T1.69 fix (the server's copy) in the merge; this branch's duplicate from the app was dropped.
-- [ ] Not deployed to the Pi without Mario's go (grandpa's production). huxley-watch's two new items touch the "Huxley improvement plan" session's area.
+- [x] On the Pi (Mario's go, 2026-12-20 "Deploy it"): grandpa's Huxley by `safe-deploy.sh` at cf9b58e, 14:05:03Z, verdict GOOD at 14:05:49Z (the same eight skills ok, no restart by itself, the phone's address answers); the first session after it: `session.configured` 30 of 30 tools, voice coral. huxley-watch pulled to cf9b58e8 and restarted (its two new items are in the "Huxley improvement plan" session's area). The front and the edge ring went to the same commit a minute earlier with T1.77's deploy, so Mario's own Huxley has it too.
 
 **Lessons.** OpenAI reports one bad field at a time, so a heal must send again and read the answer again, not guess the rest. A wait added inside `connect()` widened an old disconnect race from milliseconds to a round trip to OpenAI: only the fresh code review caught it. Main had added `/health` `problem` the same day from another side (T1.69): one source kept.
 
