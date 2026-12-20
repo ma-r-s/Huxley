@@ -50,9 +50,11 @@ skills:
     max_accuracy_m: 150 # a worse fix asks where to pick you up
     places: # "home", "my office": name to coordinates
       home: { lat: 0.0, lng: 0.0 }
-    area: { lat: 0.0, lng: 0.0 } # where a pickup said by name is searched without a fix
-    uber: { locale: es-CO, timezone: America/Bogota }
+    area: { lat: 0.0, lng: 0.0 } # optional: before the first fix, where a pickup said by name is searched
+    uber: { locale: es-CO, timezone: America/Bogota } # optional overrides
 ```
+
+Nothing in it is one person's by default: Uber's page opens in the persona's language (`en`, `es`; checked on the real page with the same prices, ride names in that language) on the person's clock (the process `TZ`, which huxley-front writes from their zone), and the last location the watch gave is kept (`last_fix` in the skill's storage), so a pickup said by name ("pick me up at the bakery") is searched near it even with no fix now or after a restart. `area` only matters before the first fix.
 
 `provider: fake` runs a scripted Uber (`fake: {search_s, to_pickup_s, wait_s, trip_s, delay_s, fault}`; faults `no_driver`, `unknown`, `signed_out`, `challenge`) for smoke tests.
 
@@ -68,6 +70,6 @@ skills:
 
 ```bash
 uv run --package huxley-skill-rides pytest server/skills/rides/tests
-uv run python scripts/rides_quote.py --to "Aeropuerto Vanguardia"   # a real quote, never books
+uv run python scripts/rides_quote.py --to "Aeropuerto Vanguardia"   # a real quote, never books (--locale en: the page in English)
 uv run python scripts/rides_quote.py --status                        # the trip Uber shows now
 ```

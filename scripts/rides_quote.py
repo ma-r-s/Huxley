@@ -51,6 +51,8 @@ async def run(args: argparse.Namespace) -> int:
         save_session=_save,
         data_dir=HOME_DIR / "runs",
         logger=_Log(),  # type: ignore[arg-type]
+        locale=args.locale,
+        timezone="America/Bogota",
     )
     started = time.monotonic()
     try:
@@ -87,6 +89,7 @@ def main() -> int:
     parser.add_argument("--to", help="a place to search, as you'd say it")
     parser.add_argument("--from", dest="origin", help="pickup LAT,LNG (default: a public square)")
     parser.add_argument("--status", action="store_true", help="the trip Uber shows now")
+    parser.add_argument("--locale", default="es-CO", help="the page's language (es-CO, en, es)")
     args = parser.parse_args()
     if not args.status and not args.to:
         parser.error("--to or --status")
