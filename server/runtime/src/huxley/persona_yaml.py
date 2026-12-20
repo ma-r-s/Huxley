@@ -134,6 +134,9 @@ def set_skill_config(
     block at once, so partial-merge semantics would surprise users
     (deleted-on-form key would silently survive).
 
+    A `None` value means unset: the key is left out (the app sends
+    `null` for a field emptied on the form).
+
     Comments inside the skill's block are NOT preserved by this
     operation — replacing the CommentedMap drops them. If users want
     inline comments, they must hand-edit the YAML; the PWA workflow
@@ -145,5 +148,6 @@ def set_skill_config(
         data["skills"] = skills
     new_block = CommentedMap()
     for k, v in config.items():
-        new_block[k] = v
+        if v is not None:
+            new_block[k] = v
     skills[skill_name] = new_block

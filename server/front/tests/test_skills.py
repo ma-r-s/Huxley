@@ -159,6 +159,29 @@ def test_what_they_set_comes_back_when_they_turn_it_on_again(
     assert skills.starting_config(cfg, person, "chief", "news")["location"] == "Lisbon"
 
 
+def test_a_save_keeps_what_the_form_doesnt_show(cfg: FrontConfig, db: Database) -> None:
+    """Their Huxley replaces a skill's whole block on a save (review of
+    T1.69: a save while off lost what was set aside; a save while on lost
+    keys a render added)."""
+    person = add(db)
+    _write_settings(cfg, person, {"manage_skills": True})
+    render_person(cfg, person)
+    news = _running(cfg, person)["news"]
+    saved = skills.saved_config(cfg, person, "chief", "news", {"location": "Lisbon"})
+    assert saved == {**news, "location": "Lisbon"}
+    emptied = skills.saved_config(cfg, person, "chief", "news", {"location": None})
+    assert "location" not in emptied and set(emptied) == set(news) - {"location"}
+    # Off, with a watchlist set aside: a save of the currency keeps it.
+    _change(cfg, person, lambda block: block.update(stocks={"watchlist": ["AAPL"]}))
+    skills.keep(cfg, db, person, "chief")
+    _change(cfg, person, lambda block: block.pop("stocks"))
+    skills.keep(cfg, db, person, "chief")
+    assert skills.saved_config(cfg, person, "chief", "stocks", {"currency": "EUR"}) == {
+        "watchlist": ["AAPL"],
+        "currency": "EUR",
+    }
+
+
 def test_a_skill_the_persona_lacks_follows_them_when_they_move(
     cfg: FrontConfig, db: Database
 ) -> None:
@@ -234,11 +257,16 @@ async def test_the_screen_works_only_for_who_manages_them(
     _change(cfg, person, lambda block: block.pop("news"))
     await ws.send_json({"type": "set_skill_enabled", "skill": "news", "enabled": True})
     await _eventually(lambda: len(fake.received) >= 4)
+    # A save sends the form's fields; the rest of the block goes along.
+    await ws.send_json({"type": "set_skill_config", "skill": "news", "config": {"location": "X"}})
+    await _eventually(lambda: len(fake.received) >= 5)
     await ws.close()
     await fake.stop()
     # News goes back on with its place, not empty.
-    last = json.loads(fake.received[-1])
-    assert last["type"] == "set_skill_config"
-    assert last["config"]["location"] == "San Francisco"
+    back = json.loads(fake.received[3])
+    assert back["type"] == "set_skill_config"
+    assert back["config"]["location"] == "San Francisco"
+    saved = json.loads(fake.received[4])
+    assert saved["config"] == {**back["config"], "location": "X"}
     kinds = [json.loads(m)["type"] for m in fake.received[:2]]
     assert kinds == ["get_skills_state", "set_skill_enabled"]

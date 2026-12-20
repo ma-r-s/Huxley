@@ -104,6 +104,21 @@ def starting_config(cfg: FrontConfig, person: Person, persona: str, skill: str) 
     return merge(start, kept) if kept else start
 
 
+def saved_config(
+    cfg: FrontConfig, person: Person, persona: str, skill: str, sent: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What a save from the app becomes: the fields it sent (`None`: the
+    field was emptied) over what the skill has now, or gets back when
+    turned on. Their Huxley replaces the whole block, which would drop
+    what the form doesn't show (a timezone a render added) and, for a
+    skill that's off, what was set aside."""
+    running = _running(cfg, person, persona)
+    base = running.get(skill) if skill in running else None
+    if not isinstance(base, dict):
+        base = starting_config(cfg, person, persona, skill) if skill not in running else {}
+    return merge(base, sent)
+
+
 def keep(cfg: FrontConfig, db: Database, person: Person, persona: str) -> list[str]:
     """Put the skills their Huxley runs now into their overlay. Returns
     the skills whose overlay changed (nothing written when none did).

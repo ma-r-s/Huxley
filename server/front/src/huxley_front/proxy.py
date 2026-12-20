@@ -503,8 +503,29 @@ class Call:
         return True
 
     async def with_settings(self, kind: str, obj: dict[str, Any], data: str) -> str:
-        """Turning a skill on sends its usual settings along (skills.starting_config)."""
+        """Turning a skill on sends its usual settings along (skills.starting_config);
+        a save keeps what the form doesn't show (skills.saved_config)."""
         name = obj.get("skill")
+        sent = obj.get("config")
+        if kind == "set_skill_config" and isinstance(name, str) and isinstance(sent, dict):
+            try:
+                config = await asyncio.to_thread(
+                    skills.saved_config, self.front.cfg, self.person, self.persona, name, sent
+                )
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                logger.warning(
+                    "front.skills.no_settings",
+                    person=self.person.id,
+                    skill=name[:40],
+                    error=f"{type(exc).__name__}: {exc}"[:200],
+                )
+                return data
+            kept = sorted(set(config) - set(sent))
+            if kept:
+                logger.info(
+                    "front.skills.save_kept", person=self.person.id, skill=name[:40], kept=kept
+                )
+            return json.dumps({"type": "set_skill_config", "skill": name, "config": config})
         if (
             kind != "set_skill_enabled"
             or obj.get("enabled") is not True

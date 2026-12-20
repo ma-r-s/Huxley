@@ -390,7 +390,13 @@ export function SkillConfigSheet({
   const shownEnabled = turning ?? skill.enabled;
   useEffect(() => {
     if (turning === null) return undefined;
-    const id = setTimeout(() => setTurning(null), 20000);
+    // No answer (the write or the reload failed): the switch goes back
+    // and can be tapped again.
+    const id = setTimeout(() => {
+      setTurning(null);
+      setSaving(false);
+      lastSavedRef.current = null;
+    }, 20000);
     return () => clearTimeout(id);
   }, [turning]);
 
@@ -442,10 +448,14 @@ export function SkillConfigSheet({
     const out: Record<string, unknown> = {};
     for (const f of plainFields) {
       const parsed = parseValue(f.kind, drafts[f.name]);
-      // Skip undefined to avoid writing literal `undefined` (which
-      // becomes `null` in JSON) — leaves the field unset on disk.
-      if (parsed === undefined) continue;
-      out[f.name] = parsed;
+      if (parsed !== undefined) {
+        out[f.name] = parsed;
+      } else if (skill.current_config[f.name] !== undefined) {
+        // Emptied: `null` unsets it. A field that was empty is left out,
+        // so a front laying the save over the skill's settings keeps
+        // what it holds there (set aside while the skill was off).
+        out[f.name] = null;
+      }
     }
     // Snapshot the drafts AT save time so the post-reload reconciliation
     // can tell which fields the user touched after Save fired (those
@@ -565,7 +575,7 @@ export function SkillConfigSheet({
           </div>
         )}
 
-        {!skill.enabled && turning === null && fields.length > 0 && (
+        {!skill.enabled && turning === null && plainFields.length > 0 && (
           <div style={S.offHint}>
             {t(
               "skills.offHint",
