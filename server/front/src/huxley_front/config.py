@@ -8,12 +8,18 @@ the person units, never by the front.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from huxley_front.person_file import PRESETS
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 DEFAULT_CONFIG_PATH = Path("~/.config/huxley-front/front.toml")
 
@@ -115,6 +121,11 @@ class FrontConfig:
     admin_port: int = 8791
     admin_peers: tuple[str, ...] = ()
     admin_hosts: tuple[str, ...] = ()
+    # The zone of someone who has none of their own yet (their phone sends
+    # theirs when they join): this server's, read from the system when the
+    # front starts (`load_config`), unless set here. None (a server on UTC):
+    # their persona's own.
+    timezone: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -144,13 +155,47 @@ def _path(value: Any) -> Path:
 
 
 def load_config(path: Path | None = None) -> FrontConfig:
-    """Read the TOML file. A missing file gives the defaults."""
+    """Read the TOML file. A missing file gives the defaults; a missing
+    `timezone`, this server's own."""
     target = (path or DEFAULT_CONFIG_PATH).expanduser()
     raw: dict[str, Any] = {}
     if target.is_file():
         with target.open("rb") as fh:
             raw = tomllib.load(fh)
-    return config_from_dict(raw)
+    cfg = config_from_dict(raw)
+    if "timezone" not in raw:
+        cfg = replace(cfg, timezone=host_timezone())
+    return cfg
+
+
+# Zones that say nothing about where anyone is: a server on these keeps
+# each persona's own until a person's phone says.
+_NOWHERE = frozenset({"UTC", "GMT", "UCT", "Universal", "Zulu", "Greenwich"})
+
+
+def host_timezone(etc: Path = Path("/etc"), env: Mapping[str, str] | None = None) -> str | None:
+    """This machine's zone name: `TZ`, then `/etc/timezone` (Debian,
+    Raspberry Pi OS), then where `/etc/localtime` points (macOS, most
+    Linux). UTC and zones the system doesn't know count as none."""
+    env = os.environ if env is None else env
+    found = [env.get("TZ", "").lstrip(":")]
+    with contextlib.suppress(OSError):
+        found.append((etc / "timezone").read_text(encoding="utf-8").strip())
+    try:
+        target = str((etc / "localtime").readlink())
+    except OSError:
+        target = ""
+    if "zoneinfo/" in target:
+        found.append(target.split("zoneinfo/", 1)[1])
+    for name in found:
+        if not name or name in _NOWHERE or name.startswith("Etc/") or len(name) > 64:
+            continue
+        try:
+            ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+        return name
+    return None
 
 
 def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
@@ -167,6 +212,8 @@ def config_from_dict(raw: dict[str, Any]) -> FrontConfig:
             known[key] = tuple(str(v) for v in value)
         elif key == "public_origin":
             known[key] = str(value).rstrip("/")
+        elif key == "timezone":
+            known[key] = str(value) or None
         elif key == "personas":
             known[key] = tuple(
                 PersonaOffer(

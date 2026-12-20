@@ -507,13 +507,6 @@ final class TalkModel {
                 let me = try await self.front.me(session: token)
                 self.me = me
                 if self.persona == nil { self.persona = me.persona }
-                if let zone = TimeZoneSync.toSend(
-                    front: me.timezone, device: TimeZone.current.identifier)
-                {
-                    // Like the phone app: theirs from the device, once (docs/multi-user.md).
-                    let sent = await self.front.setTimezone(zone, session: token)
-                    if sent { self.me?.timezone = zone }
-                }
             } catch {
                 self.log.notice("talk.me_failed")
                 self.tasks["me"] = nil

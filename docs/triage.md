@@ -6995,12 +6995,12 @@ Small and inside one function, so no critic before code; a reviewer reads the di
 - Not deployed to the Pi without Mario's go (grandpa's production).
 - Out of scope: the registry's duplicate tool name after setup (now fails loudly instead of silently).
 
-## T1.76: A person's time zone from the watch
+## T1.76: A person's time zone is the server's until theirs is known
 
-**Status**: `done` (2026-12-20, 5730a6b9) · **Effort**: S
+**Status**: `done` (2026-12-20, commit below) · **Effort**: S
 
-**Problem**: Mario's Huxley ran on New York time with New York news: he was added before the app sent a time zone and only uses the watch, and the watch sent its zone only when joining as a new person (it always joins someone who already exists, so it was ignored). The model then offered "JFK, LaGuardia or Newark?" for a ride in Colombia (T1.71). Anyone who starts on the watch, or whose person was added by `huxley-users add` and signed in on another device, keeps the persona's own zone.
+**Problem**: Mario's Huxley ran on New York time with New York news (Chief's own `persona.yaml`): he was added before the join form sent a zone, and he only uses the watch, which joins someone who already exists, so its zone was ignored. The model then offered "JFK, LaGuardia or Newark?" for a ride in Colombia (T1.71). Anyone added by `huxley-users add` who signs in on a watch, or who joined before the form sent a zone, keeps a persona file's city.
 
-**Fix**: the watch does what the phone app does (`ensureTimezone`): after `/api/me`, if the front has no zone, `POST /api/me/timezone` with the watch's own, once (`TimeZoneSync` in HuxleyKit, 3 tests). Nothing new on the server. Mario's set by hand (`timezone=America/Bogota`).
+**Fix**: the server's own zone, not one app's. The front reads this machine's zone when it starts (`TZ`, `/etc/timezone`, `/etc/localtime`; `host_timezone` in `config.py`; `timezone` in `front.toml` overrides it) and renders a person who has none with it: persona, skills, news place and the process `TZ`. A server on UTC leaves the persona's own. The phone's zone at join still wins (for testers elsewhere). A first fix made the watch post its zone like the phone app (5730a6b9); Mario: the server should know, not each client. Reverted in the same commit as this one. `huxley-users show` says "the server's zone" instead of "no timezone".
 
-Docs: `docs/multi-user.md` (where a zone comes from), `clients/watchos/README.md`.
+Tests: front 297 (server zone used, theirs wins, the system's zone from `/etc/timezone`, `/etc/localtime` and `TZ`, UTC is none). Docs: `docs/multi-user.md`, `server/front/front.example.toml`.

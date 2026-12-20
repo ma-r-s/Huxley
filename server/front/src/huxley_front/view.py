@@ -259,7 +259,7 @@ def render_text(view: dict[str, Any]) -> str:
                 view["name"] or "(no name yet)",
                 view["status"],
                 f"port {view['port']}",
-                view["timezone"] or "no timezone",
+                view["timezone"] or "the server's zone",
             )
         )
     ]

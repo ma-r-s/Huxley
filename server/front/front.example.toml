@@ -30,6 +30,11 @@ session_days = 180        # how long a sign-in lasts (pushed out by use)
 # Your name: who people are told to ask for a link or more time.
 owner_name = "the owner"
 
+# The zone of someone who has none of their own yet (their phone sends
+# theirs when they join). Default: this server's own (TZ, /etc/timezone,
+# /etc/localtime); a server on UTC leaves each persona's own.
+# timezone = "America/Bogota"
+
 # The owner's People page (admin.py): its own listener, off unless set.
 # Bind it to the box's Tailscale address; only the owner's own devices'
 # tailnet addresses get an answer (never the box's own: containers on the

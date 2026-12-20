@@ -318,7 +318,7 @@ def env_text(person: Person, cfg: FrontConfig, settings: PersonSettings | None =
     lines.append("HUXLEY_LOG_FILE=logs/huxley.log")
     if settings.keep_days is not None:
         lines.append(f"HUXLEY_LOG_KEEP_DAYS={settings.keep_days}")
-    lines.append(f"TZ={person.timezone or 'UTC'}")
+    lines.append(f"TZ={person.timezone or cfg.timezone or 'UTC'}")
     lines += [f"{key}={value}" for key, value in sorted(settings.env.items())]
     return "\n".join(lines) + "\n"
 
@@ -371,7 +371,8 @@ def render_into(cfg: FrontConfig, person: Person, settings: PersonSettings, root
         raw = yaml.safe_load((src_dir / "persona.yaml").read_text(encoding="utf-8"))
         rendered = render_persona(
             raw,
-            timezone=person.timezone,
+            # Theirs, or this server's until a device of theirs says.
+            timezone=person.timezone or cfg.timezone,
             cfg=cfg,
             name=person.name,
             settings=settings,
