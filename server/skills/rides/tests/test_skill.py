@@ -504,3 +504,16 @@ async def test_news_he_just_asked_for_isnt_said_again(rider: Rider) -> None:
     rider.turns.open.set()
     await asyncio.sleep(0.05)
     assert rider.turns.said == []
+
+
+async def test_several_places_of_a_kind_are_asked_about_before_a_price(rider: Rider) -> None:
+    rider.uber.several["the hospital"] = ["General Hospital", "North Clinic Hospital"]
+    await rider.boot()
+    result = await rider.call("ride_quote", destination="the hospital")
+    assert result["say"] == "I found General Hospital and North Clinic Hospital. Which one?"
+    assert result["choices"] == ["General Hospital", "North Clinic Hospital"]
+    rider.clock.advance(10)
+    assert (await rider.say("ride_book", answer="yes")).startswith("There's no price")
+    said = await rider.say("ride_quote", destination="North Clinic Hospital")
+    assert said.startswith("Economy from")
+    assert "North Clinic Hospital" in said

@@ -26,6 +26,7 @@ _LINES: dict[str, dict[str, str]] = {
         "no_location": "I couldn't get your location. Where should it pick you up?",
         "location_denied": "The watch isn't allowed to share your location. Allow it for Huxley in the watch's settings, or tell me where to pick you up.",
         "no_place": "I couldn't find {query} near you on Uber. Can you say it another way?",
+        "choose": "I found {places}. Which one?",
         "slow": "Uber is taking too long to answer. Try again in a moment, or use the Uber app.",
         "signed_out": "Uber signed me out, so I can't order rides until you sign in again on your computer.",
         "challenge": "Uber wants a check I can't do. Use the Uber app for this one.",
@@ -78,6 +79,7 @@ _LINES: dict[str, dict[str, str]] = {
         "no_location": "No pude saber dónde estás. ¿Dónde te recogen?",
         "location_denied": "El reloj no tiene permiso para compartir tu ubicación. Dale permiso a Huxley en los ajustes del reloj, o dime dónde te recogen.",
         "no_place": "No encontré {query} cerca de ti en Uber. ¿Me lo dices de otra forma?",
+        "choose": "Encontré {places}. ¿Cuál?",
         "slow": "Uber se está demorando mucho. Intenta en un momento, o usa la app de Uber.",
         "signed_out": "Uber me cerró la sesión; no puedo pedir carros hasta que vuelvas a entrar desde tu computador.",
         "challenge": "Uber pide una verificación que no puedo hacer. Usa la app de Uber para este.",
@@ -197,7 +199,9 @@ def tools(language: str) -> list[ToolDefinition]:
                 "Llámala en cuanto pida un Uber o un precio, con el destino como lo dijo "
                 "('el aeropuerto', 'casa', una dirección): ella busca el más cercano a donde "
                 "está. No preguntes cuál ni dónde está, y no supongas su ciudad por otras "
-                "instrucciones. Primero di que lo estás buscando "
+                "instrucciones. Si el resultado trae `choices` (varios lugares de ese tipo), "
+                "di su `say` y espera; luego llámala otra vez con el que elija, tal como está "
+                "en la lista. Primero di que lo estás buscando "
                 "(puede tardar 20 segundos o más). Luego di el `say` del resultado tal cual y espera "
                 "su respuesta. Nunca pide el carro.",
                 {
@@ -250,7 +254,9 @@ def tools(language: str) -> list[ToolDefinition]:
             "tool knows and you don't) to a place, before booking. Call it as soon as they ask "
             "for an Uber or a price, with the destination as they said it ('the airport', "
             "'home', an address): it finds the one nearest to them. Don't ask which one or "
-            "where they are, and don't assume their city from other instructions. Say first "
+            "where they are, and don't assume their city from other instructions. If the "
+            "result has `choices` (several places of that kind), say its `say` and wait; then "
+            "call it again with the one they pick, exactly as listed. Say first "
             "that you're looking (it can take 20 seconds or more). Then "
             "say the result's `say` exactly as given and wait for the user's answer. Never "
             "books.",

@@ -32,6 +32,7 @@ from huxley_skill_rides.service import (
     BookingUnknownError,
     CancelResult,
     Car,
+    ChoiceNeededError,
     Phase,
     Place,
     Point,
@@ -195,6 +196,50 @@ def nearby_first(places: list[dict[str, Any]], area: str) -> list[dict[str, Any]
     if not city:
         return places
     return sorted(places, key=lambda r: city not in str(r.get("addressLine2") or "").casefold())
+
+
+# Categories every kind of place has: they say nothing about what it is.
+_PLAIN = frozenset(
+    {
+        "areas_and_buildings", "landmark", "place", "address_point", "shops_and_services",
+        "professional_place", "company", "route", "street", "segment", "multi_unit", "residence",
+    }
+)  # fmt: skip
+
+
+def spoken_name(result: dict[str, Any]) -> str:
+    """A result's name as said: "Cinemark | Centro Comercial X" -> "Cinemark, Centro Comercial X"."""
+    parts = [p.strip() for p in str(result.get("addressLine1") or "").split("|")]
+    return ", ".join(p for p in parts if p)
+
+
+def choices(places: list[dict[str, Any]], terms: str, area: str) -> list[str]:
+    """When his words name a kind of place ("hospital", "cine") and several
+    in his city fit it, their names (up to 3), to ask which one: Uber's
+    first is just one of them. Empty: the first is the one he means (one
+    fits, an address, or he said its name, as after he picks)."""
+    words = fold(terms).split()
+    if not words or any(ch.isdigit() for ch in terms):
+        return []
+    city = area.split(",")[0].strip().casefold()
+    local = [p for p in places if city in str(p.get("addressLine2") or "").casefold()]
+    if not local or fold(spoken_name(local[0])) == fold(terms):
+        return []
+    # The first one's own kinds (theater, hospital...): a comic shop
+    # called "Cinemania" is not a cinema.
+    kinds = {str(c) for c in local[0].get("categories") or []} - _PLAIN
+    found: list[str] = []
+    for p in local:
+        name = spoken_name(p)
+        tokens = fold(name).split()
+        if fold(name) in (fold(f) for f in found):
+            continue
+        if not all(any(t.startswith(w) for t in tokens) for w in words):
+            continue
+        if kinds and not kinds & {str(c) for c in p.get("categories") or []}:
+            continue
+        found.append(name)
+    return found[:3] if len(found) > 1 else []
 
 
 def option_place(text: str) -> dict[str, str]:
@@ -400,6 +445,10 @@ class UberWeb:
                 )
                 if not places:
                     raise RideError("no_place", query)
+                several = choices(places, terms, self._pickup_area)
+                if several:
+                    await self._log.ainfo("rides.uber.choices", count=len(several))
+                    raise ChoiceNeededError(several)
                 first = str(places[0]["addressLine1"])
                 self._products = None
                 option = page.locator('[role="listbox"] [role="option"]').filter(has_text=first)

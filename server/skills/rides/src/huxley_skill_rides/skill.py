@@ -43,6 +43,7 @@ from huxley_skill_rides.fake import FakeRides
 from huxley_skill_rides.service import (
     BookingUnknownError,
     Car,
+    ChoiceNeededError,
     FeeChangedError,
     Phase,
     Place,
@@ -372,6 +373,13 @@ class RidesSkill:
 
     async def _failure(self, exc: RideError, *, tool: str, query: str = "") -> ToolResult:
         assert self._logger is not None
+        if isinstance(exc, ChoiceNeededError):
+            # Not a failure: several places fit his words, so he picks.
+            await self._logger.ainfo("rides.choices", tool=tool, count=len(exc.choices))
+            line = texts.say(
+                "choose", self._language, places=texts.listing(exc.choices, self._language)
+            )
+            return _result({"ok": True, "say": line, "choices": exc.choices})
         await self._logger.awarning(
             "rides.failed", tool=tool, kind=exc.kind, detail=exc.detail[:200] or None
         )

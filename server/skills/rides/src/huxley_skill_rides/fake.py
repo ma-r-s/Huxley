@@ -16,6 +16,7 @@ from huxley_skill_rides.service import (
     BookingUnknownError,
     CancelResult,
     Car,
+    ChoiceNeededError,
     FeeChangedError,
     Phase,
     Place,
@@ -64,6 +65,8 @@ class FakeRides:
         self.cancelled = 0
         self.closed = False
         self.gone = False  # the trip vanishes from Uber (a driver's or Uber's cancel)
+        # A kind of place with several near him: its query -> the names to ask from.
+        self.several: dict[str, list[str]] = {}
         self.override: TripState | None = None  # what status says instead, while set
         self.reads: list[bool] = []  # `fresh` of every status read
 
@@ -96,6 +99,8 @@ class FakeRides:
         await self._work()
         if query.strip().lower() in ("nowhere", "ningun lado"):
             raise RideError("no_place", query)
+        if query.strip().lower() in self.several:
+            raise ChoiceNeededError(self.several[query.strip().lower()])
         return Place(query.strip().title(), "Faketown", Point(near.lat + 0.02, near.lng + 0.01))
 
     def _options(self) -> tuple[RideOption, ...]:

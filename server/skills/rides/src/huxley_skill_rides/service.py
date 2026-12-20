@@ -116,6 +116,15 @@ class BookingUnknownError(RideError):
         super().__init__("unknown", detail)
 
 
+class ChoiceNeededError(RideError):
+    """His words fit several places of one kind ("the hospital", "a
+    cinema"): nothing is picked; `choices` are their names, to ask which."""
+
+    def __init__(self, choices: list[str]) -> None:
+        super().__init__("choose", ", ".join(choices))
+        self.choices = choices
+
+
 class PriceChangedError(RideError):
     """The price moved more than the allowed share since the quote: nothing
     was pressed, and `quote` is the new one to ask about."""

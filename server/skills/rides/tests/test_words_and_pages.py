@@ -13,6 +13,7 @@ from huxley_skill_rides.service import Car, Phase, Point
 from huxley_skill_rides.skill import _CANCEL_WORDS, _choose
 from huxley_skill_rides.uber_web import (
     _minutes,
+    choices,
     matching,
     nearby_first,
     option_place,
@@ -291,3 +292,59 @@ def test_the_pages_own_list_counts_only_with_every_word_said() -> None:
     assert matching(listed, "hospital") == []  # an older list: never the airport
     assert matching(listed, "Aeropuerto vanguardia") == listed[:1]
     assert matching(listed, "") == []
+
+
+# -- which one (2026-12-20: "the hospital" fits three near him) -----------------
+
+
+def _r(name: str, area: str, *kinds: str) -> dict[str, object]:
+    return {"addressLine1": name, "addressLine2": area, "categories": ["landmark", *kinds]}
+
+
+TOWN = "Springfield, Region"
+HOSPITALS = [
+    _r("Springfield General Hospital", "Main St, Springfield, Region"),
+    _r("Hospital of the People North", "Oak Ave, Springfield, Region", "hospital"),
+    _r("Hospital of the People South", "Elm St, Springfield, Region", "hospital"),
+    _r("Hospital Plaza", "Capital, Other Region", "hospital"),  # another city
+    _r("Springfield General Hospital", "2nd St, Springfield, Region"),  # same name twice
+]
+CINEMAS = [
+    _r("Cinemark | Mall One", "1st St, Springfield, Region", "theater", "entertainment"),
+    _r("Cinemas Plaza", "2nd St, Springfield, Region", "theater", "entertainment"),
+    _r("CINEMANIA COMICS", "3rd St, Springfield, Region", "shops_and_services"),
+    _r("Cinema Four", "4th St, Springfield, Region", "theater"),
+    _r("Cinema Five", "5th St, Springfield, Region", "theater"),
+]
+
+
+def test_several_of_a_kind_near_him_are_asked_about() -> None:
+    assert choices(HOSPITALS, "hospital", TOWN) == [
+        "Springfield General Hospital",
+        "Hospital of the People North",
+        "Hospital of the People South",
+    ]
+
+
+def test_only_places_of_the_first_ones_kind_and_three_at_most() -> None:
+    assert choices(CINEMAS, "cinema", TOWN) == [
+        "Cinemark, Mall One",
+        "Cinemas Plaza",
+        "Cinema Four",
+    ]
+
+
+def test_one_that_fits_is_not_asked_about() -> None:
+    airports = [
+        _r("Aeropuerto Town", "Springfield, Region", "airport"),
+        _r("Air Base Airport", "Springfield, Region"),
+        _r("Airport Far Away", "Capital, Other Region", "airport"),
+    ]
+    assert choices(airports, "airport", TOWN) == []
+    assert choices(airports, "aeropuerto", TOWN) == []
+
+
+def test_the_name_he_picked_and_addresses_are_not_asked_about() -> None:
+    assert choices(HOSPITALS, "Springfield General Hospital", TOWN) == []
+    assert choices(CINEMAS, "Cinemark, Mall One", TOWN) == []
+    assert choices(HOSPITALS, "Calle 25 # 24-39 hospital", TOWN) == []
