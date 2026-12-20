@@ -88,7 +88,10 @@ buzz is the only way to know.
   under no app's name: Settings, Action Button, Choose Action, **Control**; then back, the
   new Control row, **Talk to Huxley**.
 - **Complications** (circular, corner, inline): open Huxley. The rectangular one (Smart
-  Stack, Modular faces) opens it listening.
+  Stack, Modular faces) opens it listening. Two to pick from, per face: **Huxley**, the "h" on
+  a coral disc (and a coral card), and **Huxley Light**, the coral "h" with nothing behind it
+  (and the Smart Stack's grey card), for a face the coral disc shouts on. Light is round and
+  rectangular only: the corner and inline ones have no coral behind them anyway.
 - **Digital Crown**: Huxley's volume, from the first moment (the screen takes the Crown's focus
   itself; without that nothing moved until a touch). While it turns, a slim level with a speaker
   shows beside the Crown, filling up as it gets louder, ending above the words. It is the only

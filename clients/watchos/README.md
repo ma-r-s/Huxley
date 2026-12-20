@@ -14,7 +14,8 @@ screen, speak, let go, hear the answer from the watch. Same server, same persona
   button; also an App Shortcut for Siri and Shortcuts) opens the app already listening; run
   again, it sends.
 - **Complications**: circular, corner and inline open the app; the rectangular one (Smart
-  Stack, Modular faces) opens it listening.
+  Stack, Modular faces) opens it listening. **Huxley Light** is the same without the coral
+  behind the "h" (round and rectangular).
 - **Digital Crown**: Huxley's volume.
 - The corner button, once something has been said, shows what was said. No settings: the
   persona is yours, chosen on the phone, and the watch follows.
