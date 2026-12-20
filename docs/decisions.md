@@ -853,6 +853,16 @@ Alternatives: make a user turn acquire DIALOG in the FocusManager (the AVS way, 
 
 **Consequences**: The walkie's speaker stream drops to about a sixteenth of the bytes. The PWA is untouched (it never asks). Clients that opt in must handle a hello without `audio_params` (PCM fallback), and should reset their decoder on `audio_clear` and their encoder on `ptt_start`. The server needs the system libopus (`brew install opus`, `apt install libopus0`). Up to 60 ms of padding ends each sound (`server.tx.opus_flush`). Audio for an opus connection before its hello is dropped, and the coordinator still counts it as played.
 
+## 2026-12-20: Actions and live behavior are native skills; MCP only ever for reading (T1.73)
+
+**Context**: Huxley stays a general framework (Mario, 2026-12-20), so loading MCP servers as skills was proposed (T1.73) to reach the tools everyone else uses. Mario's objection: he doesn't trust the voice model to act through generic tools, and MCP doesn't fit what Huxley does live. Checked against the code: an MCP tool and a Huxley tool look the same to the model (a name and a JSON schema), so the protocol isn't the risk; where the guards live is. The WhatsApp skill's `confirm_send` (`server/skills/whatsapp/src/huxley_skill_whatsapp/skill.py`) refuses a yes that came before the question could have been heard, a second yes after a cut-off answer and a yes for another contact, and keeps one draft at a time. A generic WhatsApp MCP server's `send_message(recipient, message)` sends on the first call, after the model has looked up a chat id. MCP is call and answer: no audio stream, no speaking first once someone can hear, no claim on the mic.
+
+**Decision**: anything that acts in the world (sends, calls, deletes, pays, reaches another person) or is live (audio, proactive speech, the mic) is a native skill with its guards in code, not in the prompt. MCP, if it comes, is read-only: a server's tool is offered only when the server marks it read-only and the persona lists it. T1.73 is parked until someone wants a specific read-only source.
+
+**Alternatives**: MCP for everything behind allowlists (the guards would live in the model's judgment); MCP actions behind a generic two-step confirm (a generic wrapper can't know the action's specifics, like which contact or whether it already went out, and the id lookups before the call still cost round trips in a voice turn).
+
+**Consequences**: every new action costs a Python skill; that is the price of trusting it with a person who can't see what happened. A smarter model shortens the lookup chains, not the need for guards in code. Revisit only for people who can check an action's result on a screen.
+
 ## 2026-12-13: Huxley at home is the front with one person, reached over Tailscale Funnel (T1.69)
 
 **Context**: Mario wants a regular person with a Raspberry Pi and a phone to install Huxley and add phones easily. Today only his Mac can install the front, onto his Pi, behind his domain. Phones give a page the microphone only over https.

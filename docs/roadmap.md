@@ -45,7 +45,7 @@ Make Huxley what it claims to be in [`vision.md`](./vision.md): a framework anyo
 - **Voice provider abstraction**: extract OpenAI Realtime as one implementation of a `VoiceProvider` interface. Trigger: a credible second provider exists. Not speculative.
 - **More side-effect kinds**: state changes, image output. Trigger: a real skill needs them.
 - **Skill discovery aids**: `huxley list-installed-skills`, `huxley enable foo` CLIs that mutate `persona.yaml`. Polish, not blocking anything.
-- **MCP compatibility shim**: optional adapter so existing MCP servers can be loaded as Huxley skills. Whole separate project; only if the ecosystem wants it.
+- **MCP servers as skills** (T1.73, parked): read-only lookups only; actions and live behavior stay native skills ([ADR 2026-12-20](./decisions.md#2026-12-20-actions-and-live-behavior-are-native-skills-mcp-only-ever-for-reading-t173)). Waits for a specific read-only source someone wants.
 
 ### Speculative shapes — not committed work
 
@@ -79,7 +79,7 @@ This sits on top of the SDK and the marketplace registry — the build agent's o
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Multi-tenant / SaaS              | Different product. One person → one agent.                                                                                                                                                                         |
 | Wake-word as framework feature   | Persona-level concern; framework supports any client input model                                                                                                                                                   |
-| Cross-language skill authoring   | Python-only for v1. MCP shim handles cross-language someday.                                                                                                                                                       |
+| Cross-language skill authoring   | Python-only. MCP could bring read-only tools written in other languages (T1.73, parked).                                                                                                                                                       |
 | Closed-source / SaaS marketplace | Skills are open-source, distributed via PyPI. v1 directory is a static markdown page in this repo (`docs/skills/index.md`); v2 is a curated GitHub repo with `index.json`. No server-hosted catalog, no paid tier. |
 | Multi-user voice                 | One person at a time. Multi-voice = different system entirely.                                                                                                                                                     |
 

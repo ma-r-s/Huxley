@@ -6872,7 +6872,9 @@ Measured on his phone the same day (call log, usage stats):
 
 ## T1.73: MCP servers as skills (`huxley-skill-mcp`) (2026-12-20)
 
-**Status**: `in_progress` (2026-12-20, Gate 2) · **Effort**: M (2-3 days)
+**Status**: `deferred` (2026-12-20, parked: see below) · **Effort**: M (2-3 days)
+
+**Parked (2026-12-20).** Mario doesn't trust the voice model to act through generic tools, and the code agrees: what makes an action safe lives in the skill's code (WhatsApp's `confirm_send` refuses a yes that came before the question could be heard, a second yes after a cut-off answer, a yes for another contact), while a generic MCP `send_message` sends on the first call; and MCP has nothing live (no audio, no speaking first, no mic). The rule ([ADR](./decisions.md#2026-12-20-actions-and-live-behavior-are-native-skills-mcp-only-ever-for-reading-t173)): actions and live behavior are native skills; MCP only ever for reading, and only tools the server marks read-only. Revive this when someone wants a specific read-only source (a calendar, notes, a sensor); until then it fails Gate 1's "a problem we have today". The design below then shrinks to read-only, and the critic's notes below still apply.
 
 **Problem.** Every capability Huxley has is a Python package written against Huxley's own SDK (12 skills today). The tool ecosystem everyone else uses, MCP servers (calendars, mail, files, home, thousands of them; Alexa+ and OpenClaw both load them), can't be used, and nothing written for Huxley works anywhere else.
 
