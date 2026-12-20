@@ -145,6 +145,12 @@ The part every phone goes through first:
 journalctl --user -u huxley-front -n 50 -o cat
 ```
 
+If that says _"insufficient permissions"_ (your user isn't in the `adm` group, as the Pi's first user is):
+
+```bash
+sudo journalctl _SYSTEMD_USER_UNIT=huxley-front.service -n 50 -o cat
+```
+
 and [open an issue](https://github.com/ma-r-s/Huxley/issues) with what you find. None of them shows your key or a link; they do show names.
 
 ## Removing it
