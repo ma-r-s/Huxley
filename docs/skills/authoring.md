@@ -169,7 +169,7 @@ _CONFIG_SCHEMA = {
         "watchlist": {
             "type": "array",
             "items": {"type": "string"},
-            "title": "Default watchlist",
+            "title": "Your stocks",
             "x-huxley:help": "Ticker symbols to summarize when the user asks 'how's my watchlist'.",
             "default": [],
         },

@@ -224,7 +224,7 @@ Minimal example (for `huxley-skill-stocks`):
     "watchlist": {
       "type": "array",
       "items": { "type": "string" },
-      "title": "Default watchlist",
+      "title": "Your stocks",
       "description": "Ticker symbols to summarize when the user asks 'how's my watchlist'."
     },
     "currency": {

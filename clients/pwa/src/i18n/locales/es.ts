@@ -132,6 +132,10 @@ const es = {
         "Huxley no puede responder ahora. Avísale a quien te envió el enlace.",
     },
     skills: {
+      turningOn: "Activando…",
+      turningOff: "Desactivando…",
+      offHint:
+        "Puedes llenar esto antes de activarla. Guardar los ajustes la activa.",
       // What each shipped skill does, for someone who never read a manual.
       plain: {
         audiobooks:

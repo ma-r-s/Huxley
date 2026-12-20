@@ -140,6 +140,10 @@ const en = {
       guest: "Huxley can't answer right now. Tell whoever sent you the link.",
     },
     skills: {
+      turningOn: "Turning on…",
+      turningOff: "Turning off…",
+      offHint:
+        "You can fill these in before turning it on. Saving the settings turns it on.",
       // What each shipped skill does, for someone who never read a manual.
       plain: {
         audiobooks:

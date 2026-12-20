@@ -297,7 +297,11 @@ export function SkillsSheet({
         )}
 
         {tab === "installed" && (
-          <InstalledTab skillsState={skillsState} onPickSkill={onPickSkill} />
+          <InstalledTab
+            skillsState={skillsState}
+            onPickSkill={onPickSkill}
+            plain={installedOnly}
+          />
         )}
         {tab === "marketplace" && (
           <MarketplaceTab
@@ -314,9 +318,10 @@ export function SkillsSheet({
 interface InstalledProps {
   skillsState: SkillsState | null;
   onPickSkill: (skill: SkillSummary) => void;
+  plain?: boolean;
 }
 
-function InstalledTab({ skillsState, onPickSkill }: InstalledProps) {
+function InstalledTab({ skillsState, onPickSkill, plain }: InstalledProps) {
   const { t } = useTranslation();
   if (skillsState === null) {
     return (
@@ -341,6 +346,7 @@ function InstalledTab({ skillsState, onPickSkill }: InstalledProps) {
         <SkillCard
           key={skill.name}
           skill={skill}
+          plain={plain}
           onClick={() => onPickSkill(skill)}
         />
       ))}
@@ -351,9 +357,10 @@ function InstalledTab({ skillsState, onPickSkill }: InstalledProps) {
 interface CardProps {
   skill: SkillSummary;
   onClick: () => void;
+  plain?: boolean;
 }
 
-function SkillCard({ skill, onClick }: CardProps) {
+function SkillCard({ skill, onClick, plain }: CardProps) {
   const { t } = useTranslation();
   return (
     <button
@@ -379,12 +386,14 @@ function SkillCard({ skill, onClick }: CardProps) {
             t("skillsSheet.card.noDescription", "No description provided."),
         })}
       </div>
-      <div style={S.cardMeta}>
-        <span>{skill.author ?? "—"}</span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {skill.version ? `v${skill.version}` : ""}
-        </span>
-      </div>
+      {!plain && (
+        <div style={S.cardMeta}>
+          <span>{skill.author ?? "—"}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums" }}>
+            {skill.version ? `v${skill.version}` : ""}
+          </span>
+        </div>
+      )}
     </button>
   );
 }

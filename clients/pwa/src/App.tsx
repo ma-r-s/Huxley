@@ -1375,6 +1375,7 @@ function HuxleyApp({ front }: { front: FrontMe | null }) {
                 }
                 writesDisabledHint={t("skills.writesDisabledHint")}
                 sheetClassName={sheetClass}
+                plain={isFront}
               />
             );
           })()}

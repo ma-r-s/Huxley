@@ -204,6 +204,13 @@ const S = {
     padding: "24px 0",
     lineHeight: 1.45,
   },
+  offHint: {
+    fontFamily: "var(--hux-sans)",
+    fontSize: 13,
+    color: "var(--hux-fg-dim)",
+    marginBottom: 16,
+    lineHeight: 1.45,
+  },
   metaRow: {
     fontFamily: "var(--hux-sans)",
     fontSize: 12,
@@ -297,6 +304,9 @@ interface Props {
   writesDisabled?: boolean;
   writesDisabledHint?: string;
   sheetClassName?: string;
+  // For people, not skill authors (front mode): no package names,
+  // schema versions or entry points.
+  plain?: boolean;
 }
 
 // Convert a config value to its in-form draft representation.
@@ -332,6 +342,7 @@ export function SkillConfigSheet({
   writesDisabled = false,
   writesDisabledHint,
   sheetClassName = "hux-sheet",
+  plain = false,
 }: Props) {
   const { t } = useTranslation();
   const fields = useMemo(
@@ -372,6 +383,16 @@ export function SkillConfigSheet({
   // diverged from the snapshot since Save fired.
   const lastSavedRef = useRef<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
+  // The switch's new position, shown at once: the server's answer
+  // takes a few seconds (it restarts the persona), and a switch that
+  // doesn't move gets tapped again, which turns it back.
+  const [turning, setTurning] = useState<boolean | null>(null);
+  const shownEnabled = turning ?? skill.enabled;
+  useEffect(() => {
+    if (turning === null) return undefined;
+    const id = setTimeout(() => setTurning(null), 20000);
+    return () => clearTimeout(id);
+  }, [turning]);
 
   // Reset drafts when the underlying skill changes (server pushes
   // a fresh skills_state after a write — we want the form to mirror
@@ -394,8 +415,9 @@ export function SkillConfigSheet({
     });
     lastSavedRef.current = null;
     setSaving(false);
+    setTurning(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skill.name, skill.current_config, fields]);
+  }, [skill.name, skill.current_config, skill.enabled, fields]);
 
   // The plain-config Save button only enables when the form is
   // dirty (some draft differs from the on-disk value). Comparing as
@@ -403,9 +425,14 @@ export function SkillConfigSheet({
   // without a deep-equals helper.
   const isDirty = useMemo(() => {
     for (const f of plainFields) {
-      const current = skill.current_config[f.name];
+      // What the form showed before any typing (a default fills an
+      // unset field), so an untouched form is never "unsaved".
+      const shown = parseValue(
+        f.kind,
+        toDraft(f, skill.current_config[f.name]),
+      );
       const parsed = parseValue(f.kind, drafts[f.name]);
-      if (JSON.stringify(parsed) !== JSON.stringify(current)) return true;
+      if (JSON.stringify(parsed) !== JSON.stringify(shown)) return true;
     }
     return false;
   }, [drafts, plainFields, skill.current_config]);
@@ -436,6 +463,7 @@ export function SkillConfigSheet({
     if (writeGate) return;
     lastSavedRef.current = { ...drafts };
     setSaving(true);
+    setTurning(!skill.enabled);
     onSetEnabled(skill.name, !skill.enabled);
   };
   const handleSetSecret = (key: string, value: string) => {
@@ -464,7 +492,7 @@ export function SkillConfigSheet({
       <div style={S.body}>
         <h2 style={S.title}>{prettyLabel(skill.name)}</h2>
         <div style={S.subtitle}>
-          {skill.package && (
+          {!plain && skill.package && (
             <span>
               {skill.package}
               {skill.version ? ` v${skill.version}` : ""}
@@ -475,9 +503,13 @@ export function SkillConfigSheet({
         <div style={S.enableRow}>
           <div style={S.enableLabel}>
             <span style={S.enableLabelTitle}>
-              {skill.enabled
-                ? t("skills.enabled", "Enabled")
-                : t("skills.disabled", "Disabled")}
+              {turning !== null
+                ? turning
+                  ? t("skills.turningOn", "Turning on…")
+                  : t("skills.turningOff", "Turning off…")
+                : skill.enabled
+                  ? t("skills.enabled", "Enabled")
+                  : t("skills.disabled", "Disabled")}
             </span>
             <span style={S.enableLabelHint}>
               {t(`skills.plain.${skill.name}`, {
@@ -486,12 +518,13 @@ export function SkillConfigSheet({
             </span>
           </div>
           <button
-            style={S.toggle(skill.enabled)}
+            style={S.toggle(shownEnabled)}
             aria-label={t("skills.toggleAria", "Toggle skill")}
+            aria-pressed={shownEnabled}
             disabled={writeGate}
             onClick={handleToggle}
           >
-            <span style={S.toggleKnob(skill.enabled)} />
+            <span style={S.toggleKnob(shownEnabled)} />
           </button>
         </div>
 
@@ -532,12 +565,21 @@ export function SkillConfigSheet({
           </div>
         )}
 
+        {!skill.enabled && turning === null && fields.length > 0 && (
+          <div style={S.offHint}>
+            {t(
+              "skills.offHint",
+              "You can fill these in before turning it on. Saving the settings turns it on.",
+            )}
+          </div>
+        )}
+
         {plainFields.map((field) => (
           <PlainFieldRow
             key={field.name}
             field={field}
             value={drafts[field.name]}
-            disabled={!skill.enabled || writeGate}
+            disabled={writeGate}
             onChange={(v) =>
               setDrafts((prev) => ({ ...prev, [field.name]: v }))
             }
@@ -549,21 +591,23 @@ export function SkillConfigSheet({
             key={field.name}
             field={field}
             isSet={secretsSet.has(field.name)}
-            disabled={!skill.enabled || writeGate}
+            disabled={writeGate}
             onSet={(value) => handleSetSecret(field.name, value)}
             onDelete={() => handleDeleteSecret(field.name)}
           />
         ))}
 
-        <div style={S.metaRow}>
-          <span>
-            {t("skills.dataSchemaVersion", "Data schema version")}:{" "}
-            {skill.data_schema_version}
-          </span>
-          <span>
-            {t("skills.entryPointName", "Entry-point name")}: {skill.name}
-          </span>
-        </div>
+        {!plain && (
+          <div style={S.metaRow}>
+            <span>
+              {t("skills.dataSchemaVersion", "Data schema version")}:{" "}
+              {skill.data_schema_version}
+            </span>
+            <span>
+              {t("skills.entryPointName", "Entry-point name")}: {skill.name}
+            </span>
+          </div>
+        )}
       </div>
       {plainFields.length > 0 && (
         <div style={S.footer}>
@@ -581,9 +625,9 @@ export function SkillConfigSheet({
                   : t("skills.savedHint", "All changes saved.")}
             </span>
             <button
-              style={S.saveBtn(isDirty && skill.enabled && !writeGate)}
+              style={S.saveBtn(isDirty && !writeGate)}
               onClick={handleSaveConfig}
-              disabled={!isDirty || !skill.enabled || writeGate}
+              disabled={!isDirty || writeGate}
             >
               {saving
                 ? t("skills.saving", "Saving…")
