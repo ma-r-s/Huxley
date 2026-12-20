@@ -4,7 +4,9 @@ that act on them (`restart`, `logs`)."""
 from __future__ import annotations
 
 import json
+import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
@@ -44,11 +46,16 @@ def _secrets(cfg: FrontConfig, person: Person) -> None:
     (root / "secrets.env").write_text(f"HUXLEY_CONNECT_SECRET={person.connect_secret}\n")
 
 
+# More of their /health, for one test (reset by the `running` fixture).
+EXTRA: dict[str, object] = {}
+
+
 @pytest.fixture
 def running(db: Database, cfg: FrontConfig) -> Iterator[Person]:
     """A tester whose Huxley answers /health, only with their secret."""
     person = add(db)
     _secrets(cfg, person)
+    EXTRA.clear()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -56,7 +63,7 @@ def running(db: Database, cfg: FrontConfig) -> Iterator[Person]:
                 self.send_response(401)
                 self.end_headers()
                 return
-            body = {"ok": True, "commit": "abc1234", "persona": "chief", "uptime_s": 4000}
+            body = {"ok": True, "commit": "abc1234", "persona": "chief", "uptime_s": 4000, **EXTRA}
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps(body).encode())
@@ -170,3 +177,27 @@ def test_logs_one_readable_line_per_event(
     ]
     assert main(["--config", config, "logs", person.id, "-n", "1", "--raw"]) == 0
     assert json.loads(capsys.readouterr().out)["event"] == "cost.response_done"
+
+
+def test_show_says_openai_refuses_and_ignores_their_own_skill_saves(
+    cfg: FrontConfig,
+    db: Database,
+    tmp_path: Path,
+    running: Person,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A newcomer's `show` said "problems none" while every press failed on
+    a wrong key, and "pending" after skills they changed in the app, which
+    were already live (T1.69)."""
+    EXTRA["problem"] = "key"
+    old = time.time() - 5000  # rendered before it started
+    os.utime(person_dir(cfg, running.id) / "secrets.env", (old, old))
+    persona = person_dir(cfg, running.id) / "personas" / "chief" / "persona.yaml"
+    persona.parent.mkdir(parents=True)
+    persona.write_text("skills: {radio: {}}\n")  # their Huxley wrote it just now
+    config = _config(cfg, tmp_path)
+    db.close()
+    assert main(["--config", config, "show", running.id, "--json"]) == 1
+    view = json.loads(capsys.readouterr().out)
+    assert view["problems"] == ["OpenAI refuses the key: huxley-users key"]
+    assert view["pending"] is None

@@ -1488,7 +1488,8 @@ class AudioServer:
     def _health_fields(self) -> dict[str, object]:
         """The server's part of `/health`: the current client (or the last
         one, `connected: false`), when a firmware client was last
-        connected, and whether the persona's recorder is attached."""
+        connected, whether the persona's recorder is attached, and what
+        OpenAI refuses, while it does (`problem`, as on `status`)."""
         conn = self._conn
         shown = (
             conn if conn is not None else (self._recent_conns[-1] if self._recent_conns else None)
@@ -1513,6 +1514,7 @@ class AudioServer:
             "client": client,
             "walkie_last_seen": iso_utc(firmware_ms) if firmware_ms is not None else None,
             "recording": self._recorder is not None,
+            "problem": self.problem,
         }
 
     def _note_device(self, event: str, data: dict[str, Any]) -> None:

@@ -61,10 +61,20 @@ def container_state(name: str) -> str | None:
     return got[1] or None if got and got[0] == 0 else None
 
 
+PROBLEMS = {
+    "key": "OpenAI refuses the key: huxley-users key",
+    "credit": "the OpenAI account has no credit: add some at platform.openai.com",
+    "limit": "the OpenAI account reached its spending limit: raise it at platform.openai.com",
+}
+
+
 def _rendered_at(root: Path) -> float | None:
     """When their files were last rendered (the newest of them)."""
     newest: float | None = None
-    for path in (root / "huxley.env", root / "secrets.env", *root.glob("personas/*/persona.yaml")):
+    # Not the persona files: their Huxley writes those itself when a skill
+    # is changed in the app, and applies that at once. huxley.env is
+    # rewritten by every render.
+    for path in (root / "huxley.env", root / "secrets.env"):
         try:
             mtime = path.stat().st_mtime
         except OSError:
@@ -186,6 +196,9 @@ def describe(
                 started = time.time() - float(uptime)
                 if rendered is not None and rendered > started + 2:
                     out["pending"] = "settings rendered since it started: a restart picks them up"
+            refused = PROBLEMS.get(str(info.get("problem")))
+            if refused is not None:
+                problems.append(refused)
             if code == 401:
                 problems.append("/health refused the connect secret: it changed since it started")
             elif code != 200:

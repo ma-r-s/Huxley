@@ -4,7 +4,7 @@
 # Installed by scripts/pi/deploy-front.sh (docs/multi-user.md).
 
 [Unit]
-Description=Testers' Huxleys (huxley-front)
+Description=Everyone's Huxleys (huxley-front)
 
 [Slice]
 MemoryHigh=3G

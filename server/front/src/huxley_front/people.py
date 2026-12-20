@@ -193,12 +193,12 @@ def invite_message(cfg: FrontConfig, person: Person, token: str) -> str:
     link = f"{cfg.public_origin}/join/{token}"
     hello = f"Hi {person.name.split()[0]}!" if person.name.strip() else "Hi!"
     return (
-        f"{hello} Here's your personal link to try Huxley, a voice assistant "
+        f"{hello} Here's your personal link to Huxley, a voice assistant "
         "you talk to like a walkie-talkie:\n\n"
         f"{link}\n\n"
         "Open it on your phone (Safari or Chrome). Hold the button, talk, let go. "
         'It runs in the browser; "Add to Home Screen" makes it full screen. '
-        f"The link is just for you and works for {cfg.invite_days} days."
+        f"The link is just for you: open it within {cfg.invite_days} days."
     )
 
 

@@ -3,7 +3,7 @@
 # Installed by scripts/pi/deploy-front.sh. Logs: journalctl --user -u huxley-front -o cat
 
 [Unit]
-Description=huxley-front, the front door for people trying Huxley
+Description=huxley-front: everyone's phones reach their own Huxley through it
 
 [Service]
 Type=simple

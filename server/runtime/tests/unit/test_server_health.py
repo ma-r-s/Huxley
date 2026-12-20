@@ -91,7 +91,15 @@ class TestHealthResponse:
             "client": None,
             "walkie_last_seen": None,
             "recording": False,
+            "problem": None,
         }
+
+    async def test_says_what_openai_refuses(self) -> None:
+        """`huxley-users show` reads this to say a press fails on the key
+        (T1.69: it said "problems none" while every press failed)."""
+        async with _serving(_runtime_part) as (port, server):
+            server.problem = "key"
+            assert (await _health(port))["problem"] == "key"
 
     async def test_query_string_does_not_change_the_route(self) -> None:
         async with _serving(_runtime_part) as (port, _server):

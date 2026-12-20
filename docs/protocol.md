@@ -75,6 +75,7 @@ It's for a server that exactly one trusted process may reach: each person's own 
   },
   "walkie_last_seen": "2026-10-13T00:33:12+00:00",
   "recording": true,
+  "problem": null,
   "injects_waiting": 0,
   "oldest_inject_wait_s": null
 }
@@ -90,6 +91,7 @@ It's for a server that exactly one trusted process may reach: each person's own 
 | `skills` | Each installed skill: `ok` (running in this persona), `failed` (its `setup()` raised; disabled for this run, see [observability](./observability.md#skill-failures)) or `disabled` (installed, not in the persona). `{}` with no persona. From setup only, no probes: a skill whose own connection drops later still says `ok`. |
 | `client` | The current client, `{connected: true, conn_id, audio_format, shell, since}` (`since` = when it connected), or the last one with `connected: false` (`since` = when it left); `null` if none since start. `shell` is from the client's `device` event (`firmware`, `browser`, `home_screen`, `native_app`; a `device.hello` means `firmware`), `null` until it sends one. |
 | `walkie_last_seen` | When a firmware client was last connected (now, while one is); `null` if none since the server started. In memory. |
+| `problem` | What only the owner can fix at OpenAI, while it lasts: `key`, `credit` or `limit` (the same word as on `status`), else `null`. |
 | `recording` | The running persona's recorder is attached ([observability](./observability.md#recordings)). |
 | `injects_waiting`, `oldest_inject_wait_s` | Proactive turns waiting for a client that can hear them, and how long the oldest has waited in seconds (`null` with none). In memory. ([turns.md](./turns.md#proactive-turns-wait-for-a-listener-t144); added T1.44.) |
 
