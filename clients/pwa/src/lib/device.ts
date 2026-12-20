@@ -11,6 +11,7 @@
 
 import { Capacitor } from "@capacitor/core";
 import { isNativeAudioAvailable } from "./audio/native.js";
+import { canLocate } from "./location.js";
 
 // iPhone/iPad, including iPadOS reporting itself as a Mac.
 export const IS_IOS =
@@ -58,5 +59,7 @@ export function deviceSnapshot(): Record<string, unknown> {
     dvh: probePx("height:100dvh"),
     svh: probePx("height:100svh"),
     visibility: document.visibilityState,
+    // "1": it answers `location.wanted` (rides asks while pricing, T1.77).
+    ...(canLocate(Capacitor.isNativePlatform()) ? { location: "1" } : {}),
   };
 }

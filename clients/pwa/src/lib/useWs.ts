@@ -3,6 +3,7 @@
 // stale closures, useState for render-triggering state.
 
 import { useState, useRef, useCallback } from "react";
+import { Capacitor } from "@capacitor/core";
 import type {
   AppState,
   InputMode,
@@ -20,6 +21,7 @@ import type {
 } from "../types.js";
 import { WsLog, type WsLogSnapshot } from "./wsLog.js";
 import { deviceSnapshot, IS_IOS } from "./device.js";
+import { answerLocation, canLocate } from "./location.js";
 import {
   FRONT_ALIVE_WATCHDOG_MS,
   FRONT_CLOSE,
@@ -999,6 +1001,14 @@ export function useWs(opts: UseWsOptions = {}) {
               // The kind is prefixed `server_event:<key>` so log readers
               // can grep them apart from internal dev events.
               pushDevEvent(`server_event:${msg.event}`, msg.data);
+              if (
+                msg.event === "location.wanted" &&
+                canLocate(Capacitor.isNativePlatform())
+              ) {
+                answerLocation(String(msg.data.id ?? ""), (data) =>
+                  sendClientEvent("location", data),
+                );
+              }
               break;
             case "sessions_list":
               // T1.12 — reply to listSessions(). Whole array replaced
