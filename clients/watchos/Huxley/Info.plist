@@ -40,6 +40,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Huxley asks where you are only when you order a ride, to set the pickup.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Huxley listens only when you ask: while you hold the screen, or after a Double Tap.</string>
 	<key>UIAppFonts</key>

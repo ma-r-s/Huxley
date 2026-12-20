@@ -237,7 +237,9 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         _ = t.handle(.socketOpened)
         #expect(t.phase == .connecting)
         let fx = t.handle(.message(hello))
-        #expect(sends(fx).first?.contains(#""event":"device""#) == true)
+        #expect(
+            sends(fx).first
+                == #"{"data":{"audio":"pcm","location":"1","shell":"watch_app"},"event":"device","type":"client_event"}"#)
         #expect(t.link == .ready)
     }
 
@@ -596,5 +598,63 @@ private func sends(_ fx: [Talk.Effect]) -> [String] {
         _ = t.handle(.micEnded)
         #expect(t.press == .queued)
         #expect(t.phase == .connecting)
+    }
+}
+
+/// The server asks where the watch is (the rides skill pricing a ride, T1.71).
+@Suite struct LocationTests {
+    @Test func locationWantedAsksTheAppAndChangesNothing() {
+        var t = ready()
+        let before = t
+        let fx = t.handle(.message(.serverEvent("location.wanted", ["id": "q-7"])))
+        #expect(fx == [.locate(id: "q-7")])
+        #expect(t == before)
+    }
+
+    @Test func otherEventsAndAMissingIdAskNothing() {
+        var t = ready()
+        let before = t
+        #expect(t.handle(.message(.serverEvent("phone.call", ["id": "q-7"]))).isEmpty)
+        #expect(t.handle(.message(.serverEvent("location.wanted", ["id": ""]))).isEmpty)
+        #expect(t.handle(.message(.serverEvent("location.wanted", [:]))).isEmpty)
+        #expect(t == before)
+    }
+
+    @Test func aFixIsSixDecimalsWholeMetresAndAnAge() {
+        let data = LocationAnswer.fix(id: "q-7", latitude: 4.1419, longitude: -73.6339, accuracy: 12.4, age: 0.85)
+        #expect(
+            data == ["id": "q-7", "lat": "4.141900", "lng": "-73.633900", "accuracy_m": "12", "age_ms": "850"])
+        // Exactly what goes on the wire.
+        #expect(
+            ClientMessage.clientEvent(LocationAnswer.event, data).json
+                == #"{"data":{"accuracy_m":"12","age_ms":"850","id":"q-7","lat":"4.141900","lng":"-73.633900"},"event":"location","type":"client_event"}"#
+        )
+    }
+
+    @Test func roundingAndAFixStampedAheadOfNow() {
+        let data = LocationAnswer.fix(id: "a", latitude: -33.4489567, longitude: 151.0000004, accuracy: 12.5, age: -0.02)
+        #expect(data["lat"] == "-33.448957")
+        #expect(data["lng"] == "151.000000")
+        #expect(data["accuracy_m"] == "13")
+        #expect(data["age_ms"] == "0")
+        // A fix from long ago keeps its real age.
+        #expect(LocationAnswer.fix(id: "a", latitude: 0, longitude: 0, accuracy: 0, age: 3600)["age_ms"] == "3600000")
+    }
+
+    @Test func aFixWithNoValidPositionIsNoFix() {
+        let noFix = ["id": "a", "error": "no_fix"]
+        #expect(LocationAnswer.fix(id: "a", latitude: 4, longitude: -73, accuracy: -1, age: 0) == noFix)
+        #expect(LocationAnswer.fix(id: "a", latitude: .nan, longitude: -73, accuracy: 5, age: 0) == noFix)
+        #expect(LocationAnswer.fix(id: "a", latitude: 91, longitude: -73, accuracy: 5, age: 0) == noFix)
+        #expect(LocationAnswer.fix(id: "a", latitude: 4, longitude: -73, accuracy: .infinity, age: 0) == noFix)
+        #expect(LocationAnswer.fix(id: "a", latitude: 4, longitude: -73, accuracy: 5, age: .nan) == noFix)
+    }
+
+    @Test func failuresSayWhy() {
+        #expect(LocationAnswer.failure(id: "q-7", .denied) == ["id": "q-7", "error": "denied"])
+        #expect(LocationAnswer.failure(id: "q-7", .noFix) == ["id": "q-7", "error": "no_fix"])
+        #expect(
+            ClientMessage.clientEvent(LocationAnswer.event, LocationAnswer.failure(id: "q-7", .noFix)).json
+                == #"{"data":{"error":"no_fix","id":"q-7"},"event":"location","type":"client_event"}"#)
     }
 }

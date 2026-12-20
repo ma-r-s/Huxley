@@ -128,6 +128,13 @@ buzz is the only way to know.
 - A press during a call only hangs up (the server starts no turn): no wait after it.
 - A problem buzzes once, when the front first says it (it says why before it closes), and
   not again on the recheck when you come back, until things work again.
+- Location, only when asked: the server sends `server_event location.wanted {id}` while a
+  ride is priced (docs/rides.md), and the watch answers `client_event location {id, lat, lng,
+  accuracy_m, age_ms}` (strings; 6 decimals; an age, never a timestamp, so the clocks needn't
+  agree) or `{id, error: denied | no_fix}`. One Core Location request, best accuracy, when-in-use
+  (the prompt shows the first time); after 8 s the last known fix answers with its real age,
+  else `no_fix`. An ask while one runs gets the same fix. The `device` event says
+  `location: "1"`. Coordinates never reach the log.
 - Sign-in: a personal link's token, spent once by a POST to `/join/{token}` with the front's
   `Origin`; the session cookie goes to the Keychain. Mario's own build carries the token in a
   git-ignored `Config/Local.xcconfig` (the repo is public).

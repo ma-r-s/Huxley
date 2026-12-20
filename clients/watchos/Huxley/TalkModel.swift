@@ -43,6 +43,12 @@ final class TalkModel {
     @ObservationIgnored private let audio: AudioIO
     @ObservationIgnored private let config = ServerConfig.load()
     @ObservationIgnored private lazy var front = Front(config: config)
+    /// Made at the first `location.wanted`: nothing touches Core Location before.
+    @ObservationIgnored private lazy var locator: Locator = {
+        let locator = Locator()
+        locator.onAnswer = { [weak self] data in self?.answerLocation(data) }
+        return locator
+    }()
     @ObservationIgnored private var socket: Socket?
     @ObservationIgnored private var connecting = false
     @ObservationIgnored private var sessionToken: String?
@@ -346,7 +352,25 @@ final class TalkModel {
             log.notice("talk.volume_from_server v=\(v)")
             reportedVolume = Int((v * 100).rounded())
             volume = v
+        case .locate(let id):
+            log.notice("talk.location_wanted id=\(id, privacy: .public)")
+            locator.locate(id: id)
         }
+    }
+
+    /// The answer to `location.wanted`, through the outbox like every other message. Never
+    /// logs where the watch is: only how good and how old the fix is, or why there is none.
+    private func answerLocation(_ data: [String: String]) {
+        let id = data["id"] ?? "-"
+        let accuracy = data["accuracy_m"] ?? "-"
+        let age = data["age_ms"] ?? "-"
+        let error = data["error"] ?? "-"
+        log.notice(
+            "talk.location_answered id=\(id, privacy: .public) accuracy_m=\(accuracy, privacy: .public) age_ms=\(age, privacy: .public) error=\(error, privacy: .public) socket=\(self.socket != nil)"
+        )
+        guard !demo else { return }
+        outbox.append(.clientEvent(LocationAnswer.event, data))
+        flushOutbox()
     }
 
     private func phaseChanged(from old: TalkPhase, to new: TalkPhase) {

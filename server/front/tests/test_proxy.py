@@ -311,10 +311,60 @@ async def test_only_the_apps_own_events_are_passed_on(client: Any, alex: Any) ->
     await ws.send_json({"type": "client_event", "event": "front.wake_lock", "data": {}})
     # A watch's Crown level: "louder" steps from it.
     await ws.send_json({"type": "client_event", "event": "system.volume", "data": {"level": 40}})
-    await _eventually(lambda: len(fake.received) >= 3)
+    # The watch's answer to `location.wanted` (rides, T1.71).
+    await ws.send_json({"type": "client_event", "event": "location", "data": {"id": "a"}})
+    await ws.send_json({"type": "client_event", "event": "location.x", "data": {}})
+    await _eventually(lambda: len(fake.received) >= 4)
     await asyncio.sleep(0.2)
     events = [json.loads(m)["event"] for m in fake.received]
-    assert events == ["mic_acquired", "front.wake_lock", "system.volume"]
+    assert events == ["mic_acquired", "front.wake_lock", "system.volume", "location"]
+    await ws.close()
+
+
+async def test_their_huxleys_ping_is_answered_by_the_app(client: Any, alex: Any) -> None:
+    """T1.72: their Huxley counts a turn as heard when its ping is answered,
+    so the app's pong answers it, not the front's."""
+    _, fake, session = alex
+    ws = await _open(client, session)  # answers pings, as every app does
+    await _until(ws, "hello")
+    reading = asyncio.create_task(ws.receive(timeout=5))  # aiohttp answers while it reads
+    await fake.sockets[0].ping(b"turn-1")
+    await _eventually(lambda: fake.pongs == [b"turn-1"])
+    reading.cancel()
+    await ws.close()
+
+
+async def test_an_app_that_stopped_answering_leaves_the_ping_unanswered(
+    client: Any, alex: Any
+) -> None:
+    """A watch whose network died: the ping reaches nobody who answers, and
+    their Huxley is not told the turn was heard."""
+    _, fake, session = alex
+    ws: aiohttp.ClientWebSocketResponse = await client.ws_connect(
+        "/ws", headers=_headers(session), autoping=False
+    )
+    await _until(ws, "hello")
+    await fake.sockets[0].ping(b"turn-1")
+    msg = await ws.receive(timeout=5)
+    assert (msg.type, msg.data) == (WSMsgType.PING, b"turn-1")  # it got there...
+    await asyncio.sleep(0.5)
+    assert fake.pongs == []  # ...and nobody answered for the app
+    await ws.pong(b"other")  # a pong for no ping of theirs isn't passed on
+    await ws.pong(b"turn-1")  # late, but the app's own
+    await _eventually(lambda: fake.pongs == [b"turn-1"])
+    await ws.close()
+
+
+async def test_the_apps_own_pings_are_answered_by_the_front(client: Any, alex: Any) -> None:
+    _, fake, session = alex
+    ws: aiohttp.ClientWebSocketResponse = await client.ws_connect(
+        "/ws", headers=_headers(session), autoping=False
+    )
+    await _until(ws, "hello")
+    await ws.ping(b"app")
+    msg = await ws.receive(timeout=5)
+    assert (msg.type, msg.data) == (WSMsgType.PONG, b"app")
+    assert fake.pongs == []
     await ws.close()
 
 

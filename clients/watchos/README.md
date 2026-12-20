@@ -20,6 +20,8 @@ screen, speak, let go, hear the answer from the watch. Same server, same persona
   persona is yours, chosen on the phone, and the watch follows.
 - Replies show as captions, two lines at most, in step with the voice.
 - A question that doesn't go through buzzes and says so.
+- Where you are, only when Huxley prices a ride: the server asks, the watch answers with
+  one fix (when-in-use permission, asked the first time).
 
 ## Layout
 
@@ -77,3 +79,5 @@ and a watch holds at most 3 self-built apps at a time.
 `subsystem com.marioruiz.huxley`, categories `talk`, `audio`, `socket`, `front`. On the
 simulator `scripts/run.sh` writes them to `.build/sim.log`; on the watch to `.build/watch.log`.
 Every phase change is `talk.phase a -> b`; first reply audio is `talk.first_audio ms=`.
+A location ask is `talk.location_wanted id=`, its answer `talk.location_answered id= accuracy_m=
+age_ms= error=`; the coordinates themselves are never logged.

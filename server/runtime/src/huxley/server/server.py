@@ -179,9 +179,20 @@ _RESERVED_LOG_KEYS = frozenset(
 )
 
 
+# Fields whose values never reach a log line, whatever the event: a
+# device's position (the watch's `location`, T1.71). Logged as present.
+_PRIVATE_LOG_KEYS = frozenset({"lat", "lng", "latitude", "longitude"})
+
+
 def client_event_log_fields(data: dict[str, Any]) -> dict[str, Any]:
-    """`data` of a client_event, with log-reserved keys renamed `client_<key>`."""
-    return {(f"client_{k}" if k in _RESERVED_LOG_KEYS else k): v for k, v in data.items()}
+    """`data` of a client_event, with log-reserved keys renamed `client_<key>`
+    and private ones (`_PRIVATE_LOG_KEYS`) logged without their value."""
+    return {
+        (f"client_{k}" if k in _RESERVED_LOG_KEYS else k): (
+            "private" if k in _PRIVATE_LOG_KEYS else v
+        )
+        for k, v in data.items()
+    }
 
 
 # T1.21 — keep the last N connection records (after they close) so the

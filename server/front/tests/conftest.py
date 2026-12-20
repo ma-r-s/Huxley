@@ -102,6 +102,7 @@ class FakeHuxley:
         self.queries: list[dict[str, str]] = []
         self.sockets: list[web.WebSocketResponse] = []
         self.transports: list[Any] = []
+        self.pongs: list[bytes] = []
         self._runner: web.AppRunner | None = None
 
     async def _handle(self, request: web.Request) -> web.StreamResponse:
@@ -109,7 +110,7 @@ class FakeHuxley:
             return web.Response(status=401, text="connect secret required\n")
         self.queries.append(dict(request.query))
         self.connected_at.append(asyncio.get_running_loop().time())
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(autoping=False)  # its pongs are recorded
         await ws.prepare(request)
         self.sockets.append(ws)
         self.transports.append(request.transport)
@@ -118,6 +119,10 @@ class FakeHuxley:
         async for msg in ws:
             if msg.type == WSMsgType.TEXT or msg.type == WSMsgType.BINARY:
                 self.received.append(msg.data)
+            elif msg.type == WSMsgType.PONG:
+                self.pongs.append(msg.data)
+            elif msg.type == WSMsgType.PING:
+                await ws.pong(msg.data)
         return ws
 
     async def start(self) -> None:
