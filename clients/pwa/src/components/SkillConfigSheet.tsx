@@ -389,6 +389,8 @@ export function SkillConfigSheet({
   // had never been sent: it needed its own button).
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const typedKeys = Object.entries(keyDrafts).filter(([, v]) => v);
+  // Bumped by each skills_state: a key field that was saved closes.
+  const [stateVersion, setStateVersion] = useState(0);
   // The switch's new position, shown at once: the server's answer
   // takes a few seconds (it restarts the persona), and a switch that
   // doesn't move gets tapped again, which turns it back.
@@ -428,6 +430,7 @@ export function SkillConfigSheet({
     lastSavedRef.current = null;
     setSaving(false);
     setTurning(null);
+    setStateVersion((v) => v + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skill.name, skill.current_config, skill.enabled, fields]);
 
@@ -603,6 +606,7 @@ export function SkillConfigSheet({
             isSet={secretsSet.has(field.name)}
             disabled={writeGate}
             draft={keyDrafts[field.name] ?? ""}
+            stateVersion={stateVersion}
             onDraft={(value) =>
               setKeyDrafts((prev) => ({ ...prev, [field.name]: value }))
             }
@@ -788,6 +792,7 @@ interface SecretFieldRowProps {
   isSet: boolean;
   disabled: boolean;
   draft: string; // typed, sent by the page's Save
+  stateVersion: number; // a new skills_state arrived
   onDraft: (value: string) => void;
   onDelete: () => void;
 }
@@ -797,6 +802,7 @@ function SecretFieldRow({
   isSet,
   disabled,
   draft,
+  stateVersion,
   onDraft,
   onDelete,
 }: SecretFieldRowProps) {
@@ -806,7 +812,7 @@ function SecretFieldRow({
   useEffect(() => {
     if (isSet && !draft) setEditing(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSet]);
+  }, [isSet, stateVersion]);
   const inputStyle = {
     ...S.input,
     ...(disabled ? S.inputDisabled : {}),
