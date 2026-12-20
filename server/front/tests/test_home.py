@@ -14,7 +14,7 @@ from huxley_front import openai_key
 from huxley_front.cli import main
 from huxley_front.config import config_from_dict
 from huxley_front.people import ZONE_TAB, _zone_places, invite, place_for, settings_path
-from huxley_front.person_file import PersonSettings, load_settings
+from huxley_front.person_file import PersonFileError, PersonSettings, load_settings, unit_dropin
 from tests.conftest import REPO
 
 if TYPE_CHECKING:
@@ -42,6 +42,20 @@ def test_a_new_person_starts_with_the_configured_preset(
     assert settings.connect_secret
     assert not settings.lan
     assert not settings.protected
+    # Room for a skill with a browser (rides: 370 to 560 MB more, T1.77).
+    assert settings.memory_mb == 1024
+    dropin = unit_dropin(settings, stable_root=tmp_path)
+    assert dropin is not None and "MemoryMax=1024M" in dropin
+
+
+def test_memory_mb_is_checked_and_protected_has_no_cap(tmp_path: Path) -> None:
+    path = tmp_path / "person.yaml"
+    path.write_text("memory_mb: 100\n")
+    with pytest.raises(PersonFileError, match="memory_mb"):
+        load_settings(path)
+    path.write_text("protected: true\nmemory_mb: 1024\n")
+    dropin = unit_dropin(load_settings(path), stable_root=tmp_path)
+    assert dropin is not None and "MemoryMax=infinity" in dropin and "1024M" not in dropin
 
 
 def test_an_unknown_preset_is_refused() -> None:

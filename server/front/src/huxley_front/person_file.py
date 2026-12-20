@@ -78,7 +78,9 @@ PRESETS: dict[str, dict[str, Any]] = {
         "persona_at_boot": True,
     },
     # Someone on their own (or their family's) server (T1.69, install.sh).
-    HOME: {"persona_at_boot": True, "manage_skills": True},
+    # Memory for a skill with a browser (rides, T1.77): nobody else's
+    # Huxley shares the machine with strangers' here.
+    HOME: {"persona_at_boot": True, "manage_skills": True, "memory_mb": 1024},
 }
 
 # Settings the front writes itself: a person file can't override them.
@@ -106,7 +108,7 @@ _BOOLS = (
     "manage_skills",
     "lan",
 )
-_FILE_ONLY = ("ring", "keep_logs", "personas", "persona", "spotify", "page", "env")
+_FILE_ONLY = ("ring", "keep_logs", "memory_mb", "personas", "persona", "spotify", "page", "env")
 FILE_KEYS = frozenset({*_FILE_ONLY, "overlay", "skills_off", *_BOOLS})
 
 
@@ -121,6 +123,9 @@ class PersonSettings:
     introduce: bool = True
     record: bool = False
     keep_logs: int = 30
+    # Their Huxley's memory cap; None: the unit template's (400 MB), and
+    # `protected` has none at all.
+    memory_mb: int | None = None
     connect_secret: bool = True
     persona_at_boot: bool = False
     manage_skills: bool = False
@@ -205,6 +210,11 @@ def load_settings(path: Path) -> PersonSettings:
     keep = raw.get("keep_logs", 30)
     if not isinstance(keep, int) or isinstance(keep, bool) or keep < 0:
         raise _fail(path, "keep_logs must be a whole number of days, 0 or more (0: every log)")
+    memory = raw.get("memory_mb")
+    if memory is not None and (
+        not isinstance(memory, int) or isinstance(memory, bool) or not 256 <= memory <= 65536
+    ):
+        raise _fail(path, "memory_mb must be a whole number of megabytes, 256 to 65536")
     page = raw.get("page")
     if page is not None and (
         not isinstance(page, str)
@@ -255,6 +265,7 @@ def load_settings(path: Path) -> PersonSettings:
         introduce=raw.get("introduce", True),
         record=raw.get("record", False),
         keep_logs=keep,
+        memory_mb=memory,
         connect_secret=raw.get("connect_secret", True),
         persona_at_boot=raw.get("persona_at_boot", False),
         manage_skills=raw.get("manage_skills", False),
@@ -329,6 +340,8 @@ def unit_dropin(settings: PersonSettings, *, stable_root: Path) -> str | None:
     parts: list[str] = []
     if settings.protected:
         parts.append(PROTECTED_UNIT)
+    elif settings.memory_mb is not None:
+        parts.append(f"[Service]\nMemoryMax={settings.memory_mb}M\n")
     if settings.keep_logs == 0:
         parts.append(KEEP_CONSOLE_UNIT)
     if settings.ring == STABLE:
