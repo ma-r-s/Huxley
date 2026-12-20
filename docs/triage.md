@@ -6867,3 +6867,81 @@ Measured on his phone the same day (call log, usage stats):
 **Solution**: the front's upstream socket with `autoping=False`; a ping from the server is passed to the client, and the front pongs upstream only when the client's pong comes back (or the connection is dropped after the server's own timeout). Test: a fake client that stops answering after the audio, and the inject outcome is not DELIVERED.
 
 **Why it matters now**: T1.71's "tell me when I come back" relies on "heard" being true; until this lands, the rides skill also re-says an unheard change on the next connection.
+
+---
+
+## T1.73: MCP servers as skills (`huxley-skill-mcp`) (2026-12-20)
+
+**Status**: `in_progress` (2026-12-20, Gate 2) · **Effort**: M (2-3 days)
+
+**Problem.** Every capability Huxley has is a Python package written against Huxley's own SDK (12 skills today). The tool ecosystem everyone else uses, MCP servers (calendars, mail, files, home, thousands of them; Alexa+ and OpenClaw both load them), can't be used, and nothing written for Huxley works anywhere else.
+
+**Why it matters.** Mario keeps Huxley a general framework (2026-12-20, after a review of OpenClaw, Pipecat, LiveKit Agents, Home Assistant Voice). A general voice framework where every new capability is a new Python package loses to projects that load any MCP server. The roadmap parks "an MCP compatibility shim, only if the ecosystem wants it"; the ecosystem did.
+
+### Validation (Gate 1)
+
+- No MCP anywhere in `server/` (grep, 2026-12-20); `mcp` is not in `uv.lock`.
+- `docs/roadmap.md:48` parks the shim; `docs/roadmap.md:82` leaves cross-language skills to it.
+- No framework change is needed to host one: the registry already indexes tools a skill offers only after `setup()` (`server/sdk/src/huxley_sdk/registry.py`, `_index_current_tools`, added for the phone skill in T1.67), so a skill can learn its tools from MCP servers at setup.
+
+### Design (Gate 2)
+
+A plain skill, `server/skills/mcp/` (`huxley-skill-mcp`, entry point `mcp`). No SDK or runtime change.
+
+```yaml
+skills:
+  mcp:
+    servers:
+      fetch:
+        command: uvx
+        args: [mcp-server-fetch]
+        tools: [fetch] # allowlist, required
+      calendar:
+        url: https://example/mcp # streamable HTTP
+        secret_headers: { Authorization: calendar_token } # values from ctx.secrets
+        tools: [list_events]
+```
+
+- **setup()**: for each server, a supervised `ctx.background_task` owns the MCP session (stdio or streamable HTTP) for its whole life; `list_tools`; only allowlisted tools are kept. Each becomes a `ToolDefinition` named `<server>__<tool>` (made valid for OpenAI's `^[a-zA-Z0-9_-]{1,64}$`), with the server's description plus its read-only / destructive annotations in words, so `confirm_destructive` and `confirm_if_unclear` see them.
+- **handle()**: `call_tool` with a timeout (15 s), content flattened to text, capped (about 4,000 characters, with a note that it was cut). An MCP error or timeout becomes an output the model says out loud; nothing fails silently.
+- **Failures**: a server that won't start offers no tools, logs why, and the others carry on. A server that dies later is reconnected once on the next call, else the call fails out loud.
+- **Secrets**: env values and headers for a server come from `ctx.secrets`, never from `persona.yaml`.
+- **Logs**: `mcp.server.connected` (server, transport, tools offered, tools hidden), `mcp.server.failed` (server, reason), `mcp.call` (server, tool, ms, bytes, truncated), `mcp.call.failed` (server, tool, reason).
+- **Out of scope for v1**: OAuth sign-in for remote servers, MCP resources / prompts / sampling / elicitation, adding servers from the app (persona.yaml only), offering a server's tools without an allowlist.
+
+### Critic notes (Gate 2)
+
+Pending.
+
+### Definition of Done (proposed, locked after the critic)
+
+- `huxley-skill-mcp` in the workspace with entry point `mcp`, turned on per persona in `persona.yaml`.
+- stdio and streamable HTTP transports.
+- Only allowlisted tools are offered; names are unique and valid for OpenAI; a clash with another skill's tool is refused at setup with a log line.
+- Calls time out, outputs are capped, every failure is spoken.
+- The structured log lines above.
+- Tests: an in-process fake MCP server (connect, allowlist, call, timeout, truncation, a server that dies) and one turn through a real Huxley server, since tests that call `handle()` directly bypass the registry (T1.67).
+- Docs: `docs/skills/mcp.md`, `docs/skills/index.md`, `docs/roadmap.md`, `docs/extensibility.md`, `CLAUDE.md` (layout + test command), README skills table.
+- ruff, mypy strict, pytest green.
+
+---
+
+## T1.74: A second voice path, so one provider can't silence Huxley (2026-12-20)
+
+**Status**: `queued` · **Effort**: L
+
+**Problem.** Huxley has one voice provider: OpenAI Realtime (`server/runtime/src/huxley/voice/`, `openai_realtime.py` plus a test stub). When OpenAI retired the model and the beta interface (2026-05-07 and 05-12), every persona was silent until 2026-10-10 (T1.25), and the test suite stayed green the whole time.
+
+**Why it matters.** Mario keeps Huxley general (2026-12-20), and "no lock-in" is part of its pitch, yet everything a person says goes through one company's one API. Huxley is push-to-talk (project rule), so it doesn't need speech-to-speech: once the button is released, a chain of speech-to-text, any LLM with tools, then text-to-speech fits the interaction and opens other clouds and local models.
+
+### Validation (Gate 1)
+
+- T1.25: the outage, its dates, and that no test pinned the provider's payload.
+- D4 deferred the `VoiceProvider` redesign "until a credible second provider is actually being integrated". This entry is that trigger.
+
+### Open questions before a design
+
+- Which speech-to-text, LLM and text-to-speech. The bar is Abuelo's Spanish; the voice is picked by ear (Mario).
+- Latency: Realtime's first audio is 0.8-0.9 s (T1.25 probe). What a chain costs, and whether streaming text-to-speech gets close.
+- A fallback that switches when Realtime fails, or a per-persona choice, or both.
+- D4's redesign of the `VoiceProvider` protocol, whose shape leaks OpenAI's events.
